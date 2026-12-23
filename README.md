@@ -1,7 +1,5 @@
 # DataRetrieval.jl
 
-[![USGS-category-image](https://img.shields.io/badge/USGS-Core-green.svg)](https://owi.usgs.gov/R/packages.html#core)
-
 DataRetrieval.jl is a Julia alternative to the
 R [dataRetrieval](https://github.com/DOI-USGS/dataRetrieval)
 package for obtaining USGS water data directly from web services.
@@ -12,12 +10,17 @@ Current Julia support includes the USGS Water Data APIs (`WaterData`), the
 Water Quality Portal (`WQP`), and the Network Linked Data Index (`NLDI`).
 
 
-**Note:** DataRetrieval.jl is currently maintained by an AI agent tasked with
-keeping parity with the R
-[dataRetrieval](https://github.com/DOI-USGS/dataRetrieval) package.
-As a result, not all functionality has been human-tested.
-If something appears incorrect, incomplete, or not
-ported as expected, please open an issue.
+This repository is the maintained fork of
+[DOI-USGS/DataRetrieval.jl](https://github.com/DOI-USGS/DataRetrieval.jl),
+which is archived. It is a personal project, not a USGS product; see the
+[disclaimer](DISCLAIMER.md).
+Its functions are ported from the R and Python packages.
+
+**Use of generative AI:** Much of this package was written with AI coding
+tools, including GitHub Copilot and Claude Code, by porting the R and Python
+packages. Automated tests run in continuous integration, but not every function
+has been checked by hand against the originals. If a result looks wrong, please
+[open an issue](https://github.com/thodson-usgs/DataRetrieval.jl/issues).
 
 
 ## Introduction
@@ -45,14 +48,11 @@ pkg> add https://github.com/DOI-USGS/DataRetrieval.jl.git#ba80b09f313d607ee184f3
 
 ## Installation
 
-The package currently must be installed from source. More stable, periodic,
-releases will be made to the 'main' branch while active development will occur
-on the 'dev' branch. To install the package, from the 'main' branch, run the
-following commands in the Julia REPL:
+The package is not yet in the Julia General registry. Install it from GitHub:
 
 ```julia
 julia> ]
-pkg> add https://github.com/DOI-USGS/DataRetrieval.jl.git
+pkg> add https://github.com/thodson-usgs/DataRetrieval.jl.git
 ```
 
 ## Usage
@@ -146,15 +146,21 @@ julia> iv_response.status
 
 ## Documentation
 
-The documentation for the package is currently available on RStudio Connect,
-and can be found [here](https://rconnect.usgs.gov/DataRetrieval-jl/).
-
-Documentation for the "dev" branch is also available, and can be found [here](https://rconnect.usgs.gov/DataRetrieval-jl-dev/).
+The documentation source is in [docs/src](docs/src/index.md).
 
 
 ## Citing `DataRetrieval.jl`
 
-When citing `DataRetrieval.jl` please use:
+To cite the original USGS software release, from which this fork is derived,
+use:
 
 Hariharan, J.A., 2023, DataRetrieval.jl-Julia package for obtaining USGS water data directly from web services: U.S. Geological Survey software
 release, Julia package, Reston, Va., <https://doi.org/10.5066/P95XLHUH>.
+
+
+## License
+
+This fork is released under [the Unlicense](LICENSE.md), a public domain
+dedication. The original DOI-USGS code is in the public domain in the United
+States and was dedicated to the public domain worldwide under
+[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).

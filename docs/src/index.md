@@ -7,7 +7,9 @@ versions of data retrieval are available:
 [R](https://github.com/DOI-USGS/dataRetrieval),
 [Python](https://github.com/DOI-USGS/dataretrieval-python). Development of the
 package currently takes place on GitHub, in the
-[DataRetrieval.jl repository](https://github.com/DOI-USGS/DataRetrieval.jl).
+[DataRetrieval.jl repository](https://github.com/thodson-usgs/DataRetrieval.jl),
+the maintained fork of the archived
+[DOI-USGS repository](https://github.com/DOI-USGS/DataRetrieval.jl).
 
 The Julia package includes support for the USGS Water Data APIs, the Water
 Quality Portal (WQP), and the Network Linked Data Index (NLDI).
@@ -58,14 +60,14 @@ Currently only installation from the git repository is supported.
 To install the package, you can use the Pkg REPL (hitting `]` from the Julia REPL):
 
 ```julia
-pkg> add https://github.com/DOI-USGS/DataRetrieval.jl.git
+pkg> add https://github.com/thodson-usgs/DataRetrieval.jl.git
 ```
 
 This is equivalent to the following code using the Julia REPL:
 
 ```julia
 > using Pkg
-> Pkg.add("https://github.com/DOI-USGS/DataRetrieval.jl.git")
+> Pkg.add(url="https://github.com/thodson-usgs/DataRetrieval.jl.git")
 ```
 
 ### Developer Installation
@@ -87,11 +89,3 @@ To use `Revise` to help streamline development and avoid having to re-compile th
 using Revise
 using DataRetrieval
 ```
-
-## Branches
-
-Note that for the `DataRetrieval.jl` project there are two branches to be aware of.
-The "main" branch is designed to be the stable and most-used branch, it has documentation [here](https://rconnect.usgs.gov/DataRetrieval-jl/).
-The "dev" branch is designed for development and prototyping of new or upcoming features.
-As such, installation from the "dev" branch is not recommended for novice users, but can be useful for developers to work on, propose, or test new functionality or documentation.
-There is documentation for the "dev" branch available [here](https://rconnect.usgs.gov/DataRetrieval-jl-dev/).
