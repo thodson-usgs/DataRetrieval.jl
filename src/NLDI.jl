@@ -16,51 +16,105 @@ import JSON
 import DataFrames: DataFrame, names, nrow, rename!
 
 # Import internal utilities from the parent module
-import .._custom_get, .._query_value, .._metadata, .._GATEWAY_STATUSES
+import .._custom_get, .._metadata, .._GATEWAY_STATUSES
 import ..HTTPStatusError
+import .._require_one_of, .._require_argument, .._require_together,
+       .._require_exactly_one, .._reject_together, .._render_options
 
 const API_BASE_URL = "https://api.water.usgs.gov/nldi/linked-data"
 const CRS = "EPSG:4326"
+const NAVIGATION_MODES = ("UM", "DM", "UT", "DD")
+
+# The data sources the service lists, read on first use and kept. It stays `nothing`
+# until a read succeeds, so a failed read is tried again by the next call.
 const AVAILABLE_DATA_SOURCES = Ref{Union{Nothing, Vector{String}}}(nothing)
 
-function _fetch_data_sources_once!()
-    if isnothing(AVAILABLE_DATA_SOURCES[])
-        url = string(API_BASE_URL, "/")
-        try
-            reply = _custom_get(url, retry_statuses=_GATEWAY_STATUSES)
-            parsed = JSON.parse(String(reply.body))
-            sources = get(parsed, "sources", Any[])
-            AVAILABLE_DATA_SOURCES[] = [String(get(s, "source", "")) for s in sources]
-        catch
-            # fallback if API is down
-            AVAILABLE_DATA_SOURCES[] = ["comid", "huc12pp", "nwissite", "wqp", "usgs_nwis_iv", "usgs_nwis_dv"]
-        end
+const _NAVIGATION_MODES_HINT = string("Pass one of ", _render_options(NAVIGATION_MODES), ".")
+# Shared by the conflict check and the nothing-supplied check, so both offer the same remedy.
+const _ORIGIN_HINT = "Navigate from a comid, e.g. comid=13294314, or from a " *
+                     "feature_source/feature_id pair -- not both"
+const _FEATURE_PAIR_EXAMPLE = "feature_source='WQP', feature_id='USGS-01031500'"
+
+# ---------------------------------------------------------------------------
+# Data sources and argument checks
+# ---------------------------------------------------------------------------
+
+# The `source` names in the catalog the service returns at its root, or an error that
+# says what came back instead.
+function _parse_data_sources(catalog)
+    if !(catalog isa AbstractVector) ||
+       !all(entry -> entry isa AbstractDict && haskey(entry, "source"), catalog)
+        throw(ArgumentError(string(
+            "NLDI data-source catalog returned an unexpected shape; expected a list of ",
+            "{\"source\": ..., ...} objects, got: ", repr(catalog), ". The service ",
+            "returned an unexpected body -- retry later.")))
     end
+    return String[string(entry["source"]) for entry in catalog]
 end
 
+function _data_sources()
+    sources = AVAILABLE_DATA_SOURCES[]
+    sources === nothing || return sources
+    catalog, _ = _query_nldi(string(API_BASE_URL, "/"), Pair{String,String}[])
+    return AVAILABLE_DATA_SOURCES[] = _parse_data_sources(catalog)
+end
+
+function _validate_data_source(data_source; name="data source")
+    _require_one_of(data_source, _data_sources(); name=name)
+    return nothing
+end
+
+# The upper-case navigation mode, or an error naming the valid ones.
 function _validate_navigation_mode(navigation_mode)
-    mode = uppercase(String(navigation_mode))
-    if mode ∉ ("UM", "DM", "UT", "DD")
-        throw(ArgumentError("Invalid navigation mode '$navigation_mode'"))
-    end
+    _require_argument("navigation_mode", navigation_mode; remedy=_NAVIGATION_MODES_HINT)
+    mode = uppercase(string(navigation_mode))
+    _require_one_of(mode, NAVIGATION_MODES; name="navigation_mode")
+    return mode
 end
 
-function _validate_data_source(data_source)
-    _fetch_data_sources_once!()
-    if isnothing(data_source)
-        return
+# A feature origin is a comid, or a feature_source with its feature_id: exactly one.
+function _validate_feature_source_comid(feature_source, feature_id, comid)
+    if comid !== nothing
+        # Half a pair beside a comid is a conflict, not a missing argument: completing
+        # the pair would only raise the conflict next.
+        _reject_together(["comid" => comid, "feature_source" => feature_source,
+                          "feature_id" => feature_id];
+                         context="they name different origins", remedy="$_ORIGIN_HINT.")
     end
-    if lowercase(String(data_source)) in (lowercase.(AVAILABLE_DATA_SOURCES[]))
-        return
-    end
+    _require_together(["feature_source" => feature_source, "feature_id" => feature_id];
+                      context="to name one feature between them",
+                      remedy="Pass both, e.g. $_FEATURE_PAIR_EXAMPLE.")
+    _require_exactly_one(["comid" => comid, "feature_source" => feature_source];
+                         context="as the origin to navigate from",
+                         remedy="$_ORIGIN_HINT, and not neither.")
+    return nothing
+end
 
-    throw(ArgumentError(
-        "Invalid data source '$data_source'. Available data sources are: $(AVAILABLE_DATA_SOURCES[])"
-    ))
+# ---------------------------------------------------------------------------
+# Requests
+# ---------------------------------------------------------------------------
+
+# URL and query of a navigation from a validated origin. `tail` is `flowlines` or the
+# data source whose features are wanted.
+function _navigation_request(; feature_source, feature_id, comid, navigation_mode,
+                             distance, tail)
+    origin = feature_source === nothing ? string("comid/", comid) :
+             string(feature_source, "/", feature_id)
+    url = string(API_BASE_URL, "/", origin, "/navigation/", navigation_mode, "/", tail)
+    return url, Pair{String,String}["distance" => string(distance)]
 end
 
 """
-    flowlines(navigation_mode; comid=nothing, distance=5, feature_source=nothing, feature_id=nothing, stop_comid=nothing, trim_start=false, as_json=false)
+    flowlines(navigation_mode; distance=5, feature_source=nothing, feature_id=nothing,
+              comid=nothing, stop_comid=nothing, trim_start=false, as_json=false)
+
+Flowlines of a navigation, from either a `comid` or a `feature_source` with its
+`feature_id`. `navigation_mode` is one of `"UM"`, `"DM"`, `"UT"` or `"DD"`; `distance`
+is in kilometers. Returns `(frame, metadata)`: a `DataFrame` (a `GeoDataFrame` when
+GeoDataFrames is loaded), or the parsed JSON when `as_json=true`.
+
+The arguments are checked before any request, and an unusable combination throws an
+`ArgumentError` that names the argument to add or drop.
 """
 function flowlines(navigation_mode;
                    distance=5,
@@ -70,69 +124,98 @@ function flowlines(navigation_mode;
                    stop_comid=nothing,
                    trim_start=false,
                    as_json=false)
-    _validate_navigation_mode(navigation_mode)
-
-    if comid !== nothing && feature_source !== nothing
-        throw(ArgumentError("comid and feature_source are mutually exclusive."))
-    end
-
-    if comid !== nothing
-        url = string(API_BASE_URL, "/comid/", comid, "/navigation/", navigation_mode, "/flowlines")
-        err_msg = "Error getting flowlines for comid '$comid' and mode '$navigation_mode'"
-    elseif feature_source !== nothing && feature_id !== nothing
-        _validate_data_source(feature_source)
-        url = string(API_BASE_URL, "/", feature_source, "/", feature_id, "/navigation/", navigation_mode, "/flowlines")
-        err_msg = "Error getting flowlines for feature source '$feature_source', feature_id '$feature_id', and mode '$navigation_mode'"
-    else
-        throw(ArgumentError("Either comid or (feature_source and feature_id) must be provided."))
-    end
-
-    query_params = Dict{String, String}("distance" => string(distance))
-    if stop_comid !== nothing
-        query_params["stopComid"] = string(stop_comid)
-    end
-    if trim_start
-        query_params["trimStart"] = "true"
-    end
-
-    feature_collection, response = _query_nldi(url, query_params, err_msg)
-    if as_json
-        return feature_collection, response
-    end
-    return _features_to_df(feature_collection), response
+    mode = _validate_navigation_mode(navigation_mode)
+    _validate_feature_source_comid(feature_source, feature_id, comid)
+    feature_source === nothing || _validate_data_source(feature_source; name="feature source")
+    url, query = _navigation_request(; feature_source, feature_id, comid,
+                                     navigation_mode=mode, distance, tail="flowlines")
+    push!(query, "trimStart" => lowercase(string(trim_start)))
+    stop_comid === nothing || push!(query, "stopComid" => string(stop_comid))
+    what = comid === nothing ?
+        "Error getting flowlines for feature source '$feature_source', feature_id '$feature_id', and mode '$mode'" :
+        "Error getting flowlines for comid '$comid' and mode '$mode'"
+    return _query_features(url, query, as_json, what)
 end
 
 """
     basin(feature_source, feature_id; simplified=true, split_catchment=false, as_json=false)
+
+The aggregated basin draining to a feature, as a polygon. Returns `(frame, metadata)`
+as [`flowlines`](@ref) does.
 """
 function basin(feature_source, feature_id;
                simplified=true,
                split_catchment=false,
                as_json=false)
-    if isnothing(feature_source) || isnothing(feature_id)
-        throw(ArgumentError("feature_source and feature_id must be provided."))
-    end
-    _validate_data_source(feature_source)
+    _require_argument("feature_source", feature_source;
+                      remedy="Pass the source of the feature, e.g. feature_source='WQP'.")
+    _validate_data_source(feature_source; name="feature source")
+    _require_argument("feature_id", isempty(string(something(feature_id, ""))) ? nothing : feature_id;
+                      context="to identify the $feature_source feature the basin drains to",
+                      remedy="Pass the id in its source's format, e.g. feature_id='USGS-01031500'.")
     url = string(API_BASE_URL, "/", feature_source, "/", feature_id, "/basin")
-    err_msg = "Error getting basin for feature source '$feature_source' and feature_id '$feature_id'"
+    query = Pair{String,String}["simplified" => lowercase(string(simplified)),
+                                "splitCatchment" => lowercase(string(split_catchment))]
+    return _query_features(url, query, as_json,
+        "Error getting basin for feature source '$feature_source' and feature_id '$feature_id'")
+end
 
-    query_params = Dict{String, String}()
-    if !simplified
-        query_params["simplified"] = "false"
-    end
-    if split_catchment
-        query_params["splitCatchment"] = "true"
+# Validate a feature origin and build its URL and query.
+function _features_request(; data_source, navigation_mode, distance, feature_source,
+                           feature_id, comid, lat, long, stop_comid)
+    _require_together(["lat" => lat, "long" => long];
+                      context="to navigate from a point",
+                      remedy="Pass both, e.g. lat=43.087, long=-89.509.")
+    if lat !== nothing
+        # The pair is one origin, so it enters the conflict check as one entry.
+        _reject_together(["lat/long" => lat, "comid" => comid,
+                          "feature_source" => feature_source, "feature_id" => feature_id];
+                         context="each names a different origin to navigate from",
+                         remedy="Navigate from a point (lat and long), a comid, or a " *
+                                "feature_source/feature_id pair -- one origin per call.")
+        return string(API_BASE_URL, "/comid/position"),
+               Pair{String,String}["coords" => string("POINT(", long, " ", lat, ")")]
     end
 
-    feature_collection, response = _query_nldi(url, query_params, err_msg)
-    if as_json
-        return feature_collection, response
+    if comid !== nothing || data_source !== nothing
+        _require_argument("navigation_mode", navigation_mode;
+                          context="when comid or data_source is given",
+                          remedy=_NAVIGATION_MODES_HINT)
     end
-    return _features_to_df(feature_collection), response
+    _validate_feature_source_comid(feature_source, feature_id, comid)
+    data_source === nothing || _validate_data_source(data_source)
+    feature_source === nothing || _validate_data_source(feature_source; name="feature source")
+
+    navigation_mode === nothing &&
+        return string(API_BASE_URL, "/", feature_source, "/", feature_id),
+               Pair{String,String}[]
+
+    # Before the data_source check below: a caller who mistyped the mode should be
+    # told about the mode first.
+    mode = _validate_navigation_mode(navigation_mode)
+    # The navigation's tail is the data source. A missing one would be written into
+    # the path as "nothing", and the service answers 200 with no features.
+    _require_argument("data_source", data_source;
+                      context="when navigation_mode is given -- it names which features " *
+                              "to return along the navigation",
+                      remedy="Pass the source of the features, e.g. data_source='nwissite'. " *
+                             "For the flowlines themselves call flowlines() instead.")
+    url, query = _navigation_request(; feature_source, feature_id, comid,
+                                     navigation_mode=mode, distance, tail=data_source)
+    stop_comid === nothing || push!(query, "stopComid" => string(stop_comid))
+    return url, query
 end
 
 """
-    features(; data_source=nothing, navigation_mode=nothing, distance=50, feature_source=nothing, feature_id=nothing, comid=nothing, lat=nothing, long=nothing, as_json=false)
+    features(; data_source=nothing, navigation_mode=nothing, distance=50,
+             feature_source=nothing, feature_id=nothing, comid=nothing, lat=nothing,
+             long=nothing, stop_comid=nothing, as_json=false)
+
+Features registered with NLDI. The origin is a `feature_source` with its `feature_id`, a
+`comid`, or a point (`lat` and `long`): one per call. From a `feature_source` alone the
+result is that feature. With a `navigation_mode`, it is the features of `data_source` found
+along the navigation within `distance` kilometers. A `comid` needs a `navigation_mode`
+and a `data_source`. Returns `(frame, metadata)` as [`flowlines`](@ref) does.
 """
 function features(; data_source=nothing,
                   navigation_mode=nothing,
@@ -142,80 +225,44 @@ function features(; data_source=nothing,
                   comid=nothing,
                   lat=nothing,
                   long=nothing,
+                  stop_comid=nothing,
                   as_json=false)
-
-    url = ""
-    err_msg = ""
-    if feature_source !== nothing && feature_id !== nothing
-        _validate_data_source(feature_source)
-        if navigation_mode !== nothing
-            _validate_navigation_mode(navigation_mode)
-            _validate_data_source(data_source)
-            url = string(API_BASE_URL, "/", feature_source, "/", feature_id, "/navigation/", navigation_mode, "/", data_source)
-            err_msg = "Error getting navigated features for source '$feature_source', id '$feature_id', mode '$navigation_mode', and target '$data_source'"
-        else
-            url = string(API_BASE_URL, "/", feature_source, "/", feature_id)
-            err_msg = "Error getting features for feature source '$feature_source' and feature_id '$feature_id'"
-        end
-    elseif feature_source !== nothing || feature_id !== nothing
-        throw(ArgumentError("Both feature_source and feature_id must be provided."))
-    elseif comid !== nothing
-        if navigation_mode !== nothing
-            _validate_navigation_mode(navigation_mode)
-            _validate_data_source(data_source)
-            url = string(API_BASE_URL, "/comid/", comid, "/navigation/", navigation_mode, "/", data_source)
-            err_msg = "Error getting navigated features for comid '$comid', mode '$navigation_mode', and target '$data_source'"
-        else
-            throw(ArgumentError("navigation_mode must be provided when searching by comid."))
-        end
-    elseif lat !== nothing || long !== nothing
-        if lat === nothing || long === nothing
-            throw(ArgumentError("Both lat and long must be provided."))
-        end
-        url = string(API_BASE_URL, "/comid/position")
-    else
-        throw(ArgumentError("Insufficient arguments provided for features query."))
-    end
-
-    query_params = Dict{String, String}()
-    if lat !== nothing && long !== nothing
-        query_params["coords"] = string("POINT(", long, " ", lat, ")")
-    end
-    if navigation_mode !== nothing
-        query_params["distance"] = string(distance)
-    end
-
-    feature_collection, response = _query_nldi(url, query_params, err_msg)
-    if as_json
-        return feature_collection, response
-    end
-    return _features_to_df(feature_collection), response
+    url, query = _features_request(; data_source, navigation_mode, distance,
+                                   feature_source, feature_id, comid, lat, long, stop_comid)
+    return _query_features(url, query, as_json, "Error getting features for the query")
 end
 
 """
     features_by_data_source(data_source; as_json=false)
 
-Gets all features found for the specified data source as points in WGS84 lat/long
-coordinates. Returns a DataFrame or GeoDataFrame if GeoDataFrames is loaded.
+Every feature of `data_source`, as points in WGS84. Some sources are large and the
+service may time out on them. Returns `(frame, metadata)` as [`flowlines`](@ref) does.
 """
 function features_by_data_source(data_source; as_json=false)
-    if isnothing(data_source)
-        throw(ArgumentError("data_source must be provided."))
-    end
+    _require_argument("data_source", data_source)
     _validate_data_source(data_source)
-    
-    url = string(API_BASE_URL, "/", data_source)
-    err_msg = "Error getting features for data source '$data_source'"
-    
-    feature_collection, response = _query_nldi(url, Dict{String, String}(), err_msg)
-    if as_json
-        return feature_collection, response
-    end
-    return _features_to_df(feature_collection), response
+    return _query_features(string(API_BASE_URL, "/", data_source), Pair{String,String}[],
+                           as_json, "Error getting features for data source '$data_source'")
+end
+
+function _search_basin(feature_source, feature_id)
+    remedy = "Pass both, e.g. $_FEATURE_PAIR_EXAMPLE; a basin has no other origin."
+    _require_together(["feature_source" => feature_source, "feature_id" => feature_id];
+                      context="for find='basin'", remedy=remedy)
+    _require_argument("feature_source", feature_source;
+                      context="for find='basin'", remedy=remedy)
+    return basin(feature_source, feature_id; as_json=true)
 end
 
 """
-    search(; feature_source=nothing, feature_id=nothing, navigation_mode=nothing, data_source=nothing, find="features", comid=nothing, lat=nothing, long=nothing, distance=50, as_json=false)
+    search(; feature_source=nothing, feature_id=nothing, navigation_mode=nothing,
+           data_source=nothing, find="features", comid=nothing, lat=nothing, long=nothing,
+           distance=50, as_json=false)
+
+Search NLDI for `find` (`"features"`, `"flowlines"` or `"basin"`) and return
+`(result, metadata)`. Calls [`features`](@ref), [`flowlines`](@ref) or [`basin`](@ref)
+with the matching arguments; `distance` defaults to 50 km for all of them. Set
+`as_json=true` for the parsed JSON instead of a frame.
 """
 function search(; feature_source=nothing,
                 feature_id=nothing,
@@ -227,51 +274,72 @@ function search(; feature_source=nothing,
                 long=nothing,
                 distance=50,
                 as_json=false)
-    
-    find = lowercase(String(find))
-    if find == "features"
-        return features(data_source=data_source,
-                        navigation_mode=navigation_mode,
-                        distance=distance,
-                        feature_source=feature_source,
-                        feature_id=feature_id,
-                        comid=comid,
-                        lat=lat,
-                        long=long,
-                        as_json=as_json)
-    elseif find == "flowlines"
-        return flowlines(navigation_mode,
-                         distance=distance,
-                         feature_source=feature_source,
-                         feature_id=feature_id,
-                         comid=comid,
-                         as_json=as_json)
-    elseif find == "basin"
-        return basin(feature_source, feature_id, as_json=as_json)
-    else
-        throw(ArgumentError("find must be one of 'features', 'flowlines', or 'basin'"))
+    _require_together(["lat" => lat, "long" => long];
+                      context="to search from a point",
+                      remedy="Pass both, e.g. lat=43.087, long=-89.509.")
+    find = lowercase(string(find))
+    _require_one_of(find, ("basin", "flowlines", "features"); name="find")
+    if lat !== nothing && find != "features"
+        throw(ArgumentError(string(
+            "find='", find, "' cannot be combined with lat/long -- a point origin ",
+            "resolves to features only. Pass find='features' to keep the point origin, ",
+            "or drop lat and long and pass the origin ", find, " takes: feature_source ",
+            "and feature_id", find == "flowlines" ? " or comid" : "", ".")))
     end
+    if comid !== nothing && find == "basin"
+        throw(ArgumentError(
+            "find='basin' cannot be combined with comid -- a basin is looked up by " *
+            "feature, not by flowline. Pass feature_source and feature_id instead, or " *
+            "keep comid and pass find='flowlines' or find='features'."))
+    end
+
+    if lat !== nothing
+        return features(; lat, long, as_json)
+    elseif find == "basin"
+        return _search_basin(feature_source, feature_id)
+    elseif find == "flowlines"
+        _require_argument("navigation_mode", navigation_mode;
+                          context="for find='flowlines'", remedy=_NAVIGATION_MODES_HINT)
+        return flowlines(navigation_mode; distance, feature_source, feature_id, comid, as_json)
+    end
+    return features(; data_source, navigation_mode, distance, feature_source, feature_id,
+                    comid, as_json)
 end
 
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
 
-function _query_nldi(url, query_params, err_msg)
+# The parsed body, and the call's metadata. NLDI answers some valid queries (a feature
+# with nothing upstream) with a 200 and no JSON, which is an empty result, not an error.
+function _query_nldi(url, query, what="")
     reply = try
-        _custom_get(url, query_params=query_params, retry_statuses=_GATEWAY_STATUSES)
+        _custom_get(url; query_params=query, retry_statuses=_GATEWAY_STATUSES)
     catch e
         # Say which NLDI call failed, as well as how: keep the typed error.
-        e isa HTTPStatusError && throw(HTTPStatusError(
-            string(err_msg, ". API returned status ", e.status, ": ", e.message);
+        e isa HTTPStatusError && !isempty(what) && throw(HTTPStatusError(
+            string(what, ". API returned status ", e.status, ": ", e.message);
             status=e.status))
         rethrow()
     end
-    return JSON.parse(String(reply.body)), _metadata(reply)
+    parsed = try
+        JSON.parse(String(reply.body))
+    catch e
+        # JSON.jl's parse error type differs between its 0.21 and 1.x releases.
+        e isa InterruptException && rethrow()
+        Dict{String, Any}()
+    end
+    return parsed, _metadata(reply)
+end
+
+function _query_features(url, query, as_json, what)
+    feature_collection, meta = _query_nldi(url, query, what)
+    return (as_json ? feature_collection : _features_to_df(feature_collection)), meta
 end
 
 function _features_to_df(feature_collection)
-    features_list = get(feature_collection, "features", Any[])
+    features_list = feature_collection isa AbstractDict ?
+                    get(feature_collection, "features", Any[]) : Any[]
     rows = Dict{Symbol, Any}[]
     for feature in features_list
         geom = get(feature, "geometry", Dict{String, Any}())
@@ -285,16 +353,16 @@ function _features_to_df(feature_collection)
         row_dict[:geometry_type] = get(geom, "type", missing)
         row_dict[:coordinates] = get(geom, "coordinates", missing)
         row_dict[:feature_type] = get(feature, "type", missing)
-        
+
         push!(rows, row_dict)
     end
-    fallback_df = isempty(rows) ? DataFrame() : DataFrame(rows)
-    
+    fallback_df = isempty(rows) ? DataFrame(geometry=Any[]) : DataFrame(rows)
+
     ext = Base.get_extension(parentmodule(@__MODULE__), :NLDIGeoDataFramesExt)
     if ext !== nothing
         return ext._to_geodataframe(feature_collection, fallback_df)
     end
-    
+
     return _to_geodataframe_fallback(feature_collection, fallback_df)
 end
 

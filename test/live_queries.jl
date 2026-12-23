@@ -23,21 +23,6 @@ const GAGE = "USGS-05427718"
 const SAMPLES_SITE = "USGS-05288705"
 const WQP_SITE = "USGS-05427718"
 
-# NLDI checks a data source against a list it reads from the service. The service
-# now answers with a JSON array, but `_fetch_data_sources_once!` expects an object
-# with a "sources" key, so the read always throws and the code falls back to a
-# built-in list that lacks `vigil`. `vigil` is the smallest source (about 70
-# features), so list it while the call runs. Remove this once the read is fixed.
-function nldi_small_source(f)
-    saved = DataRetrieval.NLDI.AVAILABLE_DATA_SOURCES[]
-    DataRetrieval.NLDI.AVAILABLE_DATA_SOURCES[] = ["vigil"]
-    try
-        return f()
-    finally
-        DataRetrieval.NLDI.AVAILABLE_DATA_SOURCES[] = saved
-    end
-end
-
 const OGC_MONITORING_COLUMNS = ("monitoring_location_id", "parameter_code", "value")
 
 const SMOKE_QUERIES = SmokeQuery[
@@ -185,10 +170,14 @@ const SMOKE_QUERIES = SmokeQuery[
         () -> NLDI.features(feature_source="WQP", feature_id="USGS-054279485"),
         frame("geometry", "identifier")),
     SmokeQuery(NLDI.features,
+        () -> NLDI.features(comid=13294314, navigation_mode="UM", data_source="nwissite",
+                            distance=5),
+        frame("geometry", "identifier"); label="navigated from a comid"),
+    SmokeQuery(NLDI.features,
         () -> NLDI.features(lat=43.087, long=-89.509),
         frame("geometry", "comid"); label="lat/long"),
     SmokeQuery(NLDI.features_by_data_source,
-        () -> nldi_small_source(() -> NLDI.features_by_data_source("vigil")),
+        () -> NLDI.features_by_data_source("vigil"),
         frame("geometry", "identifier")),
     SmokeQuery(NLDI.search,
         () -> NLDI.search(feature_source="WQP", feature_id="USGS-054279485", find="basin",
