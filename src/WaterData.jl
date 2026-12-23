@@ -15,10 +15,19 @@ import CSV
 using Dates
 
 # Import internal utilities from the parent module
-import .._custom_get, .._request, .._query_value, .._header, .._metadata,
+import .._query_value, .._header, .._metadata,
        .._paginate, .._resolve_next_url, .._read_code_csv,
        ..OgcDialect, .._ogc_args, .._ogc_request, .._ogc_cql_request, .._send_ogc,
        .._send_ogc_next
+
+# Configuration (config.jl) and the endpoint roots (endpoints.jl).
+import .._ogc_api_url, .._samples_url, .._statistics_api_url, .._refuse_credential_keywords
+import .._custom_get as _transport_get, .._request as _transport_request
+
+# Every request this module makes is for the `:waterdata` adapter, so its table in the
+# configuration file and its `with_config` blocks apply.
+_custom_get(url; kwargs...) = _transport_get(url; adapter=:waterdata, kwargs...)
+_request(method, url; kwargs...) = _transport_request(method, url; adapter=:waterdata, kwargs...)
 
 const BASE_URL = "https://api.waterdata.usgs.gov/samples-data"
 const OGC_BASE_URL = "https://api.waterdata.usgs.gov/ogcapi/v0"
@@ -138,9 +147,9 @@ function data(service; cql=nothing, ssl_check=true, kwargs...)
   end
 
   cql_body = cql isa AbstractDict ? JSON.json(cql) : String(cql)
-  req = _ogc_cql_request(svc, output_id, cql_body, args; base_url=OGC_BASE_URL)
-  df = _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check),
-                  cursor -> _send_ogc_next(req, cursor; ssl_check=ssl_check),
+  req = _ogc_cql_request(svc, output_id, cql_body, args; base_url=_ogc_api_url())
+  df = _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check, adapter=:waterdata),
+                  cursor -> _send_ogc_next(req, cursor; ssl_check=ssl_check, adapter=:waterdata),
                   no_paging)
   return _finish_ogc(df, output_id)
 end
@@ -165,7 +174,7 @@ function ogc_requests(; endpoint="daily", request_type="queryables", ssl_check=t
     throw(ArgumentError("request_type must be either 'queryables' or 'schema'"))
   end
 
-  url = string(OGC_BASE_URL, "/collections/", svc, "/", req_type)
+  url = string(_ogc_api_url(), "/collections/", svc, "/", req_type)
   reply = _custom_get(url; ssl_check=ssl_check)
   payload = JSON.parse(String(reply.body))
   return payload, _metadata(reply)
@@ -209,7 +218,7 @@ function codes(code_service; ssl_check=true)
         ))
     end
 
-    url = string(BASE_URL, "/codeservice/", svc)
+    url = string(_samples_url(), "/codeservice/", svc)
     reply = _custom_get(url;
                         query_params=Dict("mimeType" => "application/json"),
                         ssl_check=ssl_check)
@@ -286,7 +295,7 @@ function samples(;
         query_params[k] = _query_value(v)
     end
 
-    url      = string(BASE_URL, "/", svc, "/", prof)
+    url      = string(_samples_url(), "/", svc, "/", prof)
     reply = _custom_get(url; query_params=query_params, ssl_check=ssl_check)
     content_type = something(_header(reply, "Content-Type"), "")
     if occursin("text/html", content_type)
@@ -512,10 +521,10 @@ end
 # Send the request for prepared `args` and fetch every page.
 function _ogc_fetch(service::String, output_id::String, args::AbstractVector;
                   ssl_check=true, no_paging=false, extra_query=())
-  req = _ogc_request(service, output_id, args; base_url=OGC_BASE_URL, dialect=OGC_DIALECT,
+  req = _ogc_request(service, output_id, args; base_url=_ogc_api_url(), dialect=OGC_DIALECT,
                      extra_query=extra_query)
-  df = _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check),
-                  cursor -> _send_ogc_next(req, cursor; ssl_check=ssl_check),
+  df = _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check, adapter=:waterdata),
+                  cursor -> _send_ogc_next(req, cursor; ssl_check=ssl_check, adapter=:waterdata),
                   no_paging)
   return _finish_ogc(df, output_id)
 end
@@ -647,7 +656,8 @@ function _try_datetime(x)
 end
 
 function _stats_get(endpoint::String; ssl_check=true, expand_percentiles=true, kwargs...)
-  url = string(STATS_BASE_URL, "/", endpoint)
+  _refuse_credential_keywords(keys(kwargs))
+  url = string(_statistics_api_url(), "/", endpoint)
   query_params = Dict{String,String}()
   no_paging = false
   for (k, v) in kwargs

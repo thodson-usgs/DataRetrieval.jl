@@ -65,37 +65,12 @@ Base.@kwdef struct RetryPolicy
     end
 end
 
-# Read one setting from the environment, or `default` when it is unset or blank.
-# Ticket 04 replaces this with the layered configuration; the variable names are
-# Python's, so one environment serves both packages.
-function _env_setting(name::AbstractString, default, parse_value, expected::AbstractString)
-    raw = strip(get(ENV, name, ""))
-    isempty(raw) && return default
-    value = parse_value(raw)
-    value === nothing && throw(ConfigurationError(
-        "$name must be $expected, got $(repr(String(raw))) " *
-        "(read from the environment variable $name)."))
-    return value
-end
-
-function _parse_retries(raw)
-    n = tryparse(Int, raw)
-    return n !== nothing && n >= 0 ? n : nothing
-end
-
-function _parse_stall_timeout(raw)
-    x = tryparse(Float64, raw)
-    return x !== nothing && isfinite(x) && x >= 0 ? x : nothing
-end
-
-# The policy in effect for a request, from the environment.
-function _retry_policy(retryable_statuses::Set{Int}=_RETRYABLE_STATUSES)
+# The policy in effect for a request: the layered configuration (config.jl), then the
+# defaults above. `adapter` names the service so its own table or block applies.
+function _retry_policy(retryable_statuses::Set{Int}=_RETRYABLE_STATUSES; adapter=nothing)
     return RetryPolicy(
-        max_retries=_env_setting("API_USGS_RETRIES", _DEFAULT_RETRIES, _parse_retries,
-                                 "an integer >= 0"),
-        stall_timeout=_env_setting("API_USGS_STALL_TIMEOUT", _DEFAULT_STALL_TIMEOUT,
-                                   _parse_stall_timeout,
-                                   "a number of seconds >= 0 (0 for no limit)"),
+        max_retries=_retries(; adapter),
+        stall_timeout=_stall_timeout(; adapter),
         retryable_statuses=retryable_statuses)
 end
 
@@ -527,7 +502,8 @@ raise a [`DataRetrievalError`](@ref):
 - a redirect from https to http, to an unreadable target, or past
   `redirect_limit` raises [`LinkError`](@ref).
 
-Transient failures are retried as `policy` (default: from the environment) allows.
+Transient failures are retried as `policy` allows (default: the configured retries and
+stall timeout, for the service `adapter` names; see config.jl).
 `retry_statuses` sets which statuses count as transient when `policy` is not given;
 a `policy` carries its own `retryable_statuses` and `retry_statuses` is then ignored.
 Redirects are followed here rather than by HTTP.jl so that the default headers,
@@ -538,10 +514,11 @@ another host or over http. `ssl_check=false` warns, once per call unless
 function _request(method, url; body=UInt8[], headers=Pair{String,String}[],
                   query=nothing, ssl_check::Bool=true, redirect_limit::Integer=3,
                   retry_statuses::Set{Int}=_RETRYABLE_STATUSES,
-                  policy::Union{Nothing,RetryPolicy}=nothing, warn::Bool=true)
+                  policy::Union{Nothing,RetryPolicy}=nothing, warn::Bool=true,
+                  adapter::Union{Nothing,Symbol}=nothing)
     ssl_check || !warn || @warn _UNVERIFIED_TLS_WARNING
     pairs = _query_pairs(query)
-    pol = policy === nothing ? _retry_policy(retry_statuses) : policy
+    pol = policy === nothing ? _retry_policy(retry_statuses; adapter) : policy
     return _with_retry(pol) do
         _attempt(string(method), url, body, headers, pairs, ssl_check, redirect_limit)
     end

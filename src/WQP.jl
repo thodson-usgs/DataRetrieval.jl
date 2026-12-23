@@ -12,8 +12,14 @@ import DataFrames: DataFrame, names
 import CSV
 
 # Import internal utilities from the parent module
-import .._custom_get, .._query_value, .._header, .._metadata, .._read_code_csv
-import .._GATEWAY_STATUSES
+import .._query_value, .._header, .._metadata, .._read_code_csv
+import .._GATEWAY_STATUSES, .._refuse_credential_keywords, .._base_url
+import .._custom_get as _transport_get
+
+_custom_get(url; kwargs...) = _transport_get(url; adapter=:wqp, kwargs...)
+
+# The service root, which a `with_config` block may redirect (`Configuration(:wqp; base_url=...)`).
+_root() = _base_url(; adapter=:wqp, default="https://www.waterqualitydata.us")
 
 """
     url(service; legacy=true)
@@ -43,7 +49,7 @@ function url(service; legacy=true)
                 "Legacy WQP service not recognized: $svc. Valid options are $(collect(legacy_services))."
             ))
         end
-        return string("https://www.waterqualitydata.us/data/", svc, "/search?")
+        return string(_root(), "/data/", svc, "/search?")
     end
 
     _warn_wqx3_once!()
@@ -51,7 +57,7 @@ function url(service; legacy=true)
         @warn "WQX3.0 profile is not available for service '$svc'; using legacy endpoint."
         return url(svc; legacy=true)
     end
-    return string("https://www.waterqualitydata.us/wqx3/", svc, "/search?")
+    return string(_root(), "/wqx3/", svc, "/search?")
 end
 
 """
@@ -129,6 +135,7 @@ end
 # ---------------------------------------------------------------------------
 
 function _generic_call(service, query_params; legacy=true, ssl_check=true)
+    _refuse_credential_keywords(keys(query_params))
     normalized_query = Dict{String, Any}()
     for (k, v) in query_params
         normalized_query[String(k)] = v

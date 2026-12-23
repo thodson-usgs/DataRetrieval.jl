@@ -1,0 +1,29 @@
+# Every Water Data endpoint this package requests, in one place. The root is the
+# configured `base_url` for the `:waterdata` adapter (a block can redirect it; the
+# file and the environment cannot), and the OGC family takes its version from the
+# configured `api_version`. The Statistics and Samples services publish their own
+# versions, so `api_version` does not move them.
+
+const WATERDATA_ROOT = "https://api.waterdata.usgs.gov"
+
+# The version of the Water Data OGC API this release requests by default.
+const OGC_API_VERSION = "v0"
+
+const _OGC_API_PATH = "/ogcapi"
+const _SAMPLES_PATH = "/samples-data"
+const _STATISTICS_API_PATH = "/statistics/v0"
+
+# `path` beneath the Water Data root in effect for this call.
+_waterdata_endpoint(path::AbstractString) =
+    string(_base_url(; adapter=:waterdata, default=WATERDATA_ROOT), path)
+
+# The OGC collections endpoint. `api_version` is for the one request that must reach a
+# version other than the configured one.
+function _ogc_api_url(; api_version::Union{Nothing,AbstractString}=nothing)
+    version = api_version === nothing ?
+              _api_version(; adapter=:waterdata, default=OGC_API_VERSION) : api_version
+    return _waterdata_endpoint(string(_OGC_API_PATH, "/", version))
+end
+
+_samples_url() = _waterdata_endpoint(_SAMPLES_PATH)
+_statistics_api_url() = _waterdata_endpoint(_STATISTICS_API_PATH)

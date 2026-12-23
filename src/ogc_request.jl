@@ -139,15 +139,6 @@ end
 # A credential in a query string is kept by clients, proxies and logs, so a name that
 # looks like one is refused. A usability check, not a security control: the key is sent
 # only in a header, to its own host (see `_default_headers`).
-function _refuse_credential_names(names)
-    forbidden = sort!(unique(String[n for n in names if _is_credential_name(n)]))
-    isempty(forbidden) && return nothing
-    throw(ArgumentError(
-        "Credentials cannot be passed as query parameters " *
-        "($(join(string.(forbidden, "="), ", "))); set the API_USGS_PAT environment " *
-        "variable, or call `set_token!(\"your key\")`."))
-end
-
 # `value` as the compact JSON array a parameter such as `qualifier` takes. A string that
 # already starts with `[` is sent as it is.
 function _as_json_array(value)
@@ -171,7 +162,7 @@ function _ogc_args(kwargs; exclude=(), no_normalize=(), json_arrays=(), state_ru
     skip = Set(String.(exclude))
     args = Pair{String,Any}[String(k) => v for (k, v) in pairs(kwargs)
                             if v !== nothing && String(k) ∉ skip]
-    _refuse_credential_names(first.(args))
+    _refuse_credential_keywords(first.(args))
     if state_rule !== nothing
         args = _apply_state(args; to=state_rule.to, into=state_rule.into,
                             reject=state_rule.reject)
@@ -443,20 +434,22 @@ end
 # ── Sending ──────────────────────────────────────────────────────────────────
 
 """
-    _send_ogc(req; ssl_check=true, warn=true)
+    _send_ogc(req; ssl_check=true, warn=true, adapter=nothing)
 
-Send `req` through the transport and return its reply (see `_request`).
+Send `req` through the transport and return its reply (see `_request`). `adapter`
+names the calling service so its configuration applies.
 """
-_send_ogc(req::OgcRequest; ssl_check::Bool=true, warn::Bool=true) =
+_send_ogc(req::OgcRequest; ssl_check::Bool=true, warn::Bool=true, adapter=nothing) =
     _request(req.method, req.url; body=req.body, headers=req.headers, query=req.query,
-             ssl_check=ssl_check, warn=warn)
+             ssl_check=ssl_check, warn=warn, adapter=adapter)
 
 """
-    _send_ogc_next(req, cursor; ssl_check=true)
+    _send_ogc_next(req, cursor; ssl_check=true, adapter=nothing)
 
 Fetch the next page of `req` from `cursor`, the next-page URL the service sent, which
 carries its own query. A POST is sent again with its body.
 """
-_send_ogc_next(req::OgcRequest, cursor::AbstractString; ssl_check::Bool=true) =
+_send_ogc_next(req::OgcRequest, cursor::AbstractString; ssl_check::Bool=true,
+               adapter=nothing) =
     _request(req.method, cursor; body=req.body, headers=req.headers, ssl_check=ssl_check,
-             warn=false)
+             warn=false, adapter=adapter)

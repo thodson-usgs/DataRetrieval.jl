@@ -11,6 +11,8 @@ using Dates
 include("errors.jl")
 include("metadata.jl")
 include("utilities.jl")
+include("config.jl")
+include("endpoints.jl")
 include("transport.jl")
 include("csv.jl")
 include("validation.jl")
@@ -19,6 +21,7 @@ include("ogc_dates.jl")
 include("ogc_filters.jl")
 include("ogc_request.jl")
 export set_token!, clear_token!
+export Configuration, with_config, load_profile, show_configuration, config_path
 export DataRetrievalError, HTTPError, HTTPStatusError, TransientError, RateLimited,
        ServiceUnavailable, NetworkError, ConnectionError, CertificateError,
        RequestTooLarge, URLTooLong, Unchunkable, LinkError, PaginationError,

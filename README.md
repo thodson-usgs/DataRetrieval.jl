@@ -84,6 +84,29 @@ To clear the session-specific token override:
 julia> clear_token!()
 ```
 
+### Configuration
+
+Settings come from a `with_config` block, then the environment, then a TOML file
+(`~/.dataretrieval/config.toml`, or the path in `DATARETRIEVAL_CONFIG`), then the
+defaults, decided per setting. The variable names and the file format are the same as
+in the Python package, so one file serves both.
+
+```julia
+julia> with_config(Configuration(api_key=key, retries=2)) do
+           WaterData.daily(monitoring_location_id="USGS-05114000")
+       end
+
+julia> with_config(load_profile(:waterdata, "bulk")) do   # [waterdata.bulk] in the file
+           WaterData.daily(monitoring_location_id=many_sites)
+       end
+
+julia> show_configuration()   # what is in effect, and where each value came from
+```
+
+A block applies to the code inside it and to the tasks that code starts, and to nothing
+else. `show_configuration` never prints the API key. See the
+[configuration guide](docs/src/configuration.md).
+
 ### New Waterdata API Examples
 
 ```julia
@@ -162,8 +185,9 @@ A failed call raises a `DataRetrievalError`, so one `catch` covers every service
 network and certificate failure. `isretryable(e)`, `status_code(e)` and
 `retry_after(e)` tell a script what to do next, and a failure partway through a
 paged result raises instead of returning the pages so far. Transient failures are
-retried first; set `API_USGS_RETRIES` (default 4) and `API_USGS_STALL_TIMEOUT`
-(seconds without data before retrying stops, default 60) to change that.
+retried first; set `retries` (`API_USGS_RETRIES`, default 4) and `stall_timeout`
+(`API_USGS_STALL_TIMEOUT`, seconds without data before retrying stops, default 60) to
+change that, in code, the environment or the configuration file.
 
 ### A certificate error on a network that inspects TLS
 
