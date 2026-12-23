@@ -90,6 +90,8 @@ end
 # vector or tuple is its elements.
 _date_items(x::Pair, ::AbstractString) = Any[first(x), last(x)]
 _date_items(x::Union{AbstractVector,Tuple}, ::AbstractString) = collect(Any, x)
+# Bytes are one (unreadable) value, not a list of integers.
+_date_items(x::AbstractVector{UInt8}, ::AbstractString) = Any[x]
 _date_items(x::AbstractDict, name::AbstractString) = throw(ArgumentError(
     "$name must be a date, a string, or a sequence of them, not $(typeof(x))."))
 _date_items(x, ::AbstractString) = Any[x]

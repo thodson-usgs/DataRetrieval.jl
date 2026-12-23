@@ -154,7 +154,7 @@ function _as_json_array(value)
 end
 
 """
-    _ogc_args(kwargs; exclude=(), no_normalize=(), json_arrays=(), state=nothing)
+    _ogc_args(kwargs; exclude=(), no_normalize=(), json_arrays=(), state_rule=nothing)
 
 The caller's keyword arguments as an ordered vector of `name => value` pairs, ready for
 `_ogc_request`: `nothing` values and the names in `exclude` are dropped, a credential-shaped
@@ -162,16 +162,17 @@ name is refused, and each value is checked and normalized as `_normalize_arg` do
 
 `no_normalize` adds names whose list elements are not strings (`water_year`).
 `json_arrays` names the parameters the service reads as a JSON array (`qualifier`).
-`state`, a `(to=, into=, reject=)` named tuple, resolves the unified `state` argument
+`state_rule`, a `(to=, into=, reject=)` named tuple, resolves the unified `state` argument
 (a name, postal code or FIPS code) into the API parameter `into`; see `_apply_state`.
 """
-function _ogc_args(kwargs; exclude=(), no_normalize=(), json_arrays=(), state=nothing)
+function _ogc_args(kwargs; exclude=(), no_normalize=(), json_arrays=(), state_rule=nothing)
     skip = Set(String.(exclude))
     args = Pair{String,Any}[String(k) => v for (k, v) in pairs(kwargs)
                             if v !== nothing && String(k) ∉ skip]
     _refuse_credential_names(first.(args))
-    if state !== nothing
-        args = _apply_state(args; to=state.to, into=state.into, reject=state.reject)
+    if state_rule !== nothing
+        args = _apply_state(args; to=state_rule.to, into=state_rule.into,
+                            reject=state_rule.reject)
     end
     no_norm = union(_NO_NORMALIZE_PARAMS, Set(String.(no_normalize)))
     json_names = Set(String.(json_arrays))
@@ -291,7 +292,8 @@ _items_url(collection::AbstractString, base_url::AbstractString) =
 function _shared_query!(query, properties, bbox, limit, skip_geometry)
     skip_geometry === nothing || push!(query, "skipGeometry" => lowercase(string(skip_geometry)))
     push!(query, "limit" => string(_page_size(limit)))
-    bbox === nothing || isempty(bbox) || push!(query, "bbox" => join(string.(bbox), ','))
+    bbox === nothing || isempty(bbox) ||
+        push!(query, "bbox" => bbox isa AbstractString ? String(bbox) : join(string.(bbox), ','))
     properties === nothing || isempty(properties) ||
         push!(query, "properties" => join(string.(properties), ','))
     return query
@@ -375,6 +377,27 @@ end
 
 # The shared parameters, taken out of a getter's arguments.
 const _SHARED_PARAMS = ("properties", "bbox", "limit", "skip_geometry")
+
+"""
+    _ogc_cql_request(collection, output_id, cql_body, args; base_url) -> OgcRequest
+
+The request that sends `cql_body`, a CQL2 JSON string, as it is, with the shared
+parameters (`properties`, `bbox`, `limit`, `skip_geometry`) of the prepared `args` in
+the URL. Any other argument is not read: the body holds the query.
+"""
+function _ogc_cql_request(collection::AbstractString, output_id::AbstractString,
+                          cql_body::AbstractString, args::AbstractVector{<:Pair};
+                          base_url::AbstractString)
+    others = [first(p) for p in args if first(p) ∉ _SHARED_PARAMS]
+    isempty(others) || throw(ArgumentError(
+        "cql is the whole query, so $(join(others, ", ")) would be ignored. Remove " *
+        "$(length(others) == 1 ? "it" : "them") or put the condition in the CQL " *
+        "filter. Only $(join(_SHARED_PARAMS, ", ")) can accompany cql."))
+    properties = _switch_properties_id(_lookup(args, "properties"), output_id, collection)
+    return _construct_cql_request(collection, cql_body; base_url, properties,
+                                  bbox=_lookup(args, "bbox"), limit=_lookup(args, "limit"),
+                                  skip_geometry=_lookup(args, "skip_geometry"))
+end
 
 """
     _ogc_request(collection, output_id, args; base_url, dialect=OgcDialect(),

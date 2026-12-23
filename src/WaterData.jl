@@ -16,7 +16,9 @@ using Dates
 
 # Import internal utilities from the parent module
 import .._custom_get, .._request, .._query_value, .._header, .._metadata,
-       .._paginate, .._resolve_next_url, .._read_code_csv
+       .._paginate, .._resolve_next_url, .._read_code_csv,
+       ..OgcDialect, .._ogc_args, .._ogc_request, .._ogc_cql_request, .._send_ogc,
+       .._send_ogc_next
 
 const BASE_URL = "https://api.waterdata.usgs.gov/samples-data"
 const OGC_BASE_URL = "https://api.waterdata.usgs.gov/ogcapi/v0"
@@ -34,6 +36,22 @@ const OGC_COLLECTIONS = Set([
   "combined-metadata",
   "channel-measurements",
 ])
+
+# How Water Data differs from a plain OGC API: the service reads a comma-joined list
+# as one value for all but a few identifiers, so a list is a CQL2 `in` predicate, and
+# `daily` takes dates rather than datetimes.
+const OGC_DIALECT = OgcDialect(lists_as_cql2=true,
+                               date_only_collections=Set(["daily"]))
+
+# List parameters whose elements are not strings, and parameters the service reads as
+# a JSON array (a bare `qualifier=ICE` is answered with 400).
+const _NO_NORMALIZE = ("boundingBox", "water_year", "year", "month", "day", "peak_since",
+                       "thresholds")
+const _JSON_ARRAYS = ("qualifier",)
+
+# The unified `state` argument (a name, postal code or FIPS code), for the getters that
+# take it, as the API parameter it filters on.
+const _STATE_NAME = (to="name", into="state_name", reject=("state_code", "state_name"))
 
 const CODE_SERVICES = Set([
     "characteristicgroup",
@@ -111,25 +129,19 @@ function data(service; cql=nothing, ssl_check=true, kwargs...)
   end
 
   output_id = _output_id(svc)
-  url = string(OGC_BASE_URL, "/collections/", svc, "/items")
-
-  query_params, no_paging = _prepare_ogc_query(kwargs, svc)
+  no_paging = get(kwargs, :no_paging, false)
+  args = _ogc_args(kwargs; exclude=("no_paging",), no_normalize=_NO_NORMALIZE,
+                   json_arrays=_JSON_ARRAYS)
 
   if cql === nothing
-    return _ogc_get(svc, output_id;
-                    ssl_check=ssl_check,
-                    _extra_query=query_params,
-                    no_paging=no_paging)
+    return _ogc_get(svc, output_id, args; ssl_check=ssl_check, no_paging=no_paging)
   end
 
   cql_body = cql isa AbstractDict ? JSON.json(cql) : String(cql)
-  cql_headers = ["Content-Type" => "application/query-cql-json"]
-  df = _ogc_pages(
-    () -> _request("POST", url; body=cql_body, headers=cql_headers,
-                   query=query_params, ssl_check=ssl_check),
-    cursor -> _request("POST", cursor; body=cql_body, headers=cql_headers,
-                       ssl_check=ssl_check, warn=false),
-    no_paging)
+  req = _ogc_cql_request(svc, output_id, cql_body, args; base_url=OGC_BASE_URL)
+  df = _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check),
+                  cursor -> _send_ogc_next(req, cursor; ssl_check=ssl_check),
+                  no_paging)
   return _finish_ogc(df, output_id)
 end
 
@@ -355,7 +367,7 @@ end
 Query monitoring-location metadata from the USGS Waterdata OGC API.
 """
 function monitoring_locations(; ssl_check=true, kwargs...)
-  return _ogc_get("monitoring-locations", "monitoring_location_id"; ssl_check=ssl_check, kwargs...)
+  return _ogc_get("monitoring-locations", "monitoring_location_id"; ssl_check=ssl_check, state_rule=_STATE_NAME, kwargs...)
 end
 
 """
@@ -364,7 +376,7 @@ end
 Query time-series metadata from the USGS Waterdata OGC API.
 """
 function series_metadata(; ssl_check=true, kwargs...)
-  return _ogc_get("time-series-metadata", "time_series_id"; ssl_check=ssl_check, kwargs...)
+  return _ogc_get("time-series-metadata", "time_series_id"; ssl_check=ssl_check, state_rule=_STATE_NAME, kwargs...)
 end
 
 """
@@ -418,7 +430,7 @@ end
 Query combined site and time-series metadata from the USGS Waterdata OGC API.
 """
 function combined_metadata(; ssl_check=true, kwargs...)
-  return _ogc_get("combined-metadata", "combined_meta_id"; ssl_check=ssl_check, kwargs...)
+  return _ogc_get("combined-metadata", "combined_meta_id"; ssl_check=ssl_check, state_rule=_STATE_NAME, kwargs...)
 end
 
 """
@@ -443,7 +455,7 @@ function reference_table(collection; query=Dict{String,Any}(), ssl_check=true)
     replace(c, "-" => "_")
   end
 
-  return _ogc_get(c, output_id; ssl_check=ssl_check, _extra_query=query)
+  return _ogc_get(c, output_id, Pair{String,Any}[]; ssl_check=ssl_check, extra_query=query)
 end
 
 """
@@ -474,13 +486,21 @@ end
 # Internal helpers
 # ---------------------------------------------------------------------------
 
-function _ogc_get(service::String, output_id::String; ssl_check=true, kwargs...)
-  url = string(OGC_BASE_URL, "/collections/", service, "/items")
-  query_params, no_paging = _prepare_ogc_query(kwargs, service)
-  df = _ogc_pages(
-    () -> _custom_get(url; query_params=query_params, ssl_check=ssl_check),
-    cursor -> _custom_get(cursor; ssl_check=ssl_check, warn=false),
-    no_paging)
+# A getter's call: build the request from its keyword arguments, then fetch the pages.
+function _ogc_get(service::String, output_id::String; ssl_check=true, no_paging=false,
+                  state_rule=nothing, kwargs...)
+  args = _ogc_args(kwargs; no_normalize=_NO_NORMALIZE, json_arrays=_JSON_ARRAYS,
+                   state_rule=state_rule)
+  return _ogc_get(service, output_id, args; ssl_check=ssl_check, no_paging=no_paging)
+end
+
+function _ogc_get(service::String, output_id::String, args::AbstractVector;
+                  ssl_check=true, no_paging=false, extra_query=())
+  req = _ogc_request(service, output_id, args; base_url=OGC_BASE_URL, dialect=OGC_DIALECT,
+                     extra_query=extra_query)
+  df = _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check),
+                  cursor -> _send_ogc_next(req, cursor; ssl_check=ssl_check),
+                  no_paging)
   return _finish_ogc(df, output_id)
 end
 
@@ -508,48 +528,6 @@ function _parse_ogc_page(reply, no_paging)
     "expected a JSON object from the OGC API, got $(typeof(parsed))"))
   cursor = no_paging ? nothing : _next_link(parsed, reply.url)
   return _flatten_ogc_features(parsed), cursor
-end
-
-function _prepare_ogc_query(kwargs, service="")
-  query_params = Dict{String,String}()
-  no_paging = get(kwargs, :no_paging, false)
-  extra_query = get(kwargs, :_extra_query, nothing)
-
-  for (k, v) in kwargs
-    k in (:_extra_query, :no_paging) && continue
-    v === nothing && continue
-    key = String(k)
-
-    # R parity: the primary output ID of the service (daily_id, time_series_id, etc.) 
-    # maps to the 'id' query parameter.
-    output_id = _output_id(service)
-    if key == output_id
-      key = "id"
-    end
-
-    if key == "bbox" && v isa AbstractVector
-      query_params[key] = join(string.(v), ",")
-    elseif key == "properties" && v isa AbstractVector
-      # R parity: strip 'id' and output_id from properties if present
-      props = filter(p -> lowercase(string(p)) ∉ ["id", lowercase(output_id)], v)
-      query_params[key] = isempty(props) ? "id" : join(string.(props), ",")
-    elseif key == "skip_geometry"
-      query_params["skipGeometry"] = lowercase(string(v))
-    else
-      query_params[key] = _query_value(v)
-    end
-  end
-
-  # Default limit if not provided
-  get!(query_params, "limit", "50000")
-
-  if extra_query isa AbstractDict
-    for (k, v) in extra_query
-      query_params[String(k)] = _query_value(v)
-    end
-  end
-
-  return query_params, no_paging
 end
 
 # The next-page URL of an OGC page, or `nothing` on the last page. A page with no

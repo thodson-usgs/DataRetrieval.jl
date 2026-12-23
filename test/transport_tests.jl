@@ -294,7 +294,7 @@ get_with(url; policy, kwargs...) = DataRetrieval._request("GET", url; policy=pol
     @testset "an unusable setting raises before any request" begin
         with_fake() do fake
             withenv("API_USGS_RETRIES" => "many") do
-                @test_throws ConfigurationError WaterData.daily(monitoring_location_id="x")
+                @test_throws ConfigurationError WaterData.daily(monitoring_location_id="USGS-0")
             end
             @test isempty(requests(fake))
         end
@@ -580,7 +580,7 @@ end
         with_fake() do fake
             queue!(fake, req -> (advance!(fake, 2); page(1, "$base?offset=1")),
                          req -> (advance!(fake, 3); page(2, nothing)))
-            _, meta = WaterData.daily(monitoring_location_id="x")
+            _, meta = WaterData.daily(monitoring_location_id="USGS-0")
             @test meta.elapsed == 5.0
         end
     end
@@ -589,7 +589,7 @@ end
         with_fake() do fake
             queue!(fake, page(1, "$base?offset=1"), page(2, "$base?offset=1"); repeat=false)
             queue!(fake, page(3, "$base?offset=1"))
-            df, _ = WaterData.daily(monitoring_location_id="x")
+            df, _ = WaterData.daily(monitoring_location_id="USGS-0")
             @test nrow(df) == 2
             @test length(requests(fake)) == 2
         end
@@ -614,7 +614,7 @@ end
             with_fake() do fake
                 queue!(fake, page(1, "$base?offset=1"))
                 queue!(fake, failure; repeat=true)
-                e = try WaterData.daily(monitoring_location_id="x") catch e e end
+                e = try WaterData.daily(monitoring_location_id="USGS-0") catch e e end
                 @test e isa PaginationError
                 @test e isa DataRetrievalError
                 @test e.pages == 1
@@ -628,7 +628,7 @@ end
         withenv("API_USGS_RETRIES" => "0") do
             with_fake() do fake
                 queue!(fake, page(1, "$base?offset=1"), reply(""; status=429))
-                e = try WaterData.daily(monitoring_location_id="x") catch e e end
+                e = try WaterData.daily(monitoring_location_id="USGS-0") catch e e end
                 @test e isa PaginationError
                 @test status_code(e) == 429 && isretryable(e)
                 @test occursin("429", e.message) && occursin("rate-limit window", e.message)
@@ -636,14 +636,14 @@ end
             end
             with_fake() do fake
                 queue!(fake, page(1, "$base?offset=1"), reply("upstream"; status=503))
-                e = try WaterData.daily(monitoring_location_id="x") catch e e end
+                e = try WaterData.daily(monitoring_location_id="USGS-0") catch e e end
                 @test occursin("503", e.message)
                 @test !occursin("rate-limit window", e.message)
                 @test occursin("retry the request", e.message)
             end
             with_fake() do fake
                 queue!(fake, page(1, "$base?offset=1"), connect_error("h:443", "boom"))
-                e = try WaterData.daily(monitoring_location_id="x") catch e e end
+                e = try WaterData.daily(monitoring_location_id="USGS-0") catch e e end
                 @test occursin("boom", e.message) && !occursin("rate-limit window", e.message)
                 @test e.cause isa ConnectionError
             end
@@ -654,7 +654,7 @@ end
         withenv("API_USGS_RETRIES" => "2") do
             with_fake() do fake
                 queue!(fake, page(1, "$base?offset=1"), reply("busy"; status=503), page(2, nothing))
-                df, _ = WaterData.daily(monitoring_location_id="x")
+                df, _ = WaterData.daily(monitoring_location_id="USGS-0")
                 @test nrow(df) == 2
                 @test length(requests(fake)) == 3
             end
@@ -664,7 +664,7 @@ end
     @testset "a body that cannot be read on the first page is wrapped like a later page" begin
         with_fake() do fake
             queue!(fake, reply("<html>gateway page</html>"))
-            e = try WaterData.daily(monitoring_location_id="x") catch e e end
+            e = try WaterData.daily(monitoring_location_id="USGS-0") catch e e end
             @test e isa PaginationError && e.pages == 0
             @test occursin("Paginated request failed after collecting 0 page(s)", e.message)
         end
@@ -673,7 +673,7 @@ end
     @testset "a failure on the first request is its own typed error" begin
         with_fake() do fake
             queue!(fake, reply(""; status=400))
-            @test_throws HTTPStatusError WaterData.daily(monitoring_location_id="x")
+            @test_throws HTTPStatusError WaterData.daily(monitoring_location_id="USGS-0")
         end
     end
 
@@ -721,7 +721,7 @@ end
             p2 = reply(JSON.json(Dict("features" => [Dict("id" => "2", "properties" => Dict("b" => 2))],
                                       "links" => [])))
             queue!(fake, p1, p2)
-            df, _ = WaterData.daily(monitoring_location_id="x")
+            df, _ = WaterData.daily(monitoring_location_id="USGS-0")
             @test Set(names(df)) >= Set(["a", "b"])
             @test nrow(df) == 2
         end
@@ -740,8 +740,8 @@ end
     end
     @testset "a URL too long to send is refused before any request" begin
         with_fake() do fake
-            ids = ["USGS-$(lpad(i, 8, '0'))" for i in 1:8000]          # ~72 kB of query
-            e = try WaterData.daily(monitoring_location_id=ids) catch e e end
+            # One long value stays in the URL (a list would be sent in a POST body).
+            e = try WaterData.daily(monitoring_location_id="USGS-" * "1"^70_000) catch e e end
             @test e isa URLTooLong && occursin("Modify your query", e.message)
             @test isempty(requests(fake))
             @test_throws URLTooLong DataRetrieval._custom_get("https://example.test/x?q=" * "a"^70_000)
@@ -830,7 +830,7 @@ end
                 # whole call it would have been out of budget after the second failure.
                 queue!(fake, req -> (advance!(fake, 100); page(1, "$base?offset=1")),
                              busy(fake), busy(fake), busy(fake), page(2, nothing))
-                df, _ = WaterData.daily(monitoring_location_id="x")
+                df, _ = WaterData.daily(monitoring_location_id="USGS-0")
                 @test nrow(df) == 2
                 @test length(requests(fake)) == 5
             end

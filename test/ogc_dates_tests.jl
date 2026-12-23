@@ -1,0 +1,182 @@
+# Time arguments of an OGC query. Ported from python-dataretrieval's
+# waterdata_utils_test.py (`_format_api_dates`, main and PR #479). Python's
+# pandas.Timestamp and `datetime.date` cases are covered with `DateTime` and `Date`.
+
+@testset "OGC time arguments" begin
+    fmt = DataRetrieval._format_api_dates
+
+    @testset "formats an instant, an interval and a duration" begin
+        for (value, date, expected) in (
+                ("2018-02-12T23:20:50Z", false, "2018-02-12T23:20:50Z"),
+                ("2018-02-12T23:20:50.123Z", false, "2018-02-12T23:20:50.123Z"),
+                ("2018-02-12T19:20:50-04:00", false, "2018-02-12T23:20:50Z"),
+                ("2018-02-12T19:20:50-0400", false, "2018-02-12T23:20:50Z"),
+                (["2018-02-12T23:20:50Z", "2018-03-18T12:31:12Z"], false,
+                 "2018-02-12T23:20:50Z/2018-03-18T12:31:12Z"),
+                ("2018-02-12T23:20:50Z" => "2018-03-18T12:31:12Z", false,
+                 "2018-02-12T23:20:50Z/2018-03-18T12:31:12Z"),
+                (("2018-02-12T23:20:50Z", "2018-03-18T12:31:12Z"), false,
+                 "2018-02-12T23:20:50Z/2018-03-18T12:31:12Z"),
+                ("2018-02-12T00:00:00Z/..", false, "2018-02-12T00:00:00Z/.."),
+                ("P7D", false, "P7D"), ("PT36H", false, "PT36H"),
+                ("2024-01-01", true, "2024-01-01"),
+                (["2024-01-01", "2024-02-01"], true, "2024-01-01/2024-02-01"),
+                ("2024-01-01 00:00:00", true, "2024-01-01"),
+                (["2024-01-01", nothing], true, "2024-01-01/.."),
+                ([nothing, "2024-01-01"], true, "../2024-01-01"),
+                (["2024-01-01", ".."], true, "2024-01-01/.."),
+                (["..", "2024-01-01"], true, "../2024-01-01"),
+                (["2018-02-12T23:20:50Z", ".."], false, "2018-02-12T23:20:50Z/.."))
+            @test fmt(value; date=date) == expected
+        end
+    end
+
+    @testset "none is no filter, and so is a range with no ends" begin
+        @test fmt(nothing) === nothing
+        for blank in ([nothing, nothing], ["", ""], ["..", ".."], [missing, nothing],
+                      nothing => nothing, "../..")
+            @test fmt(blank) === nothing
+        end
+        @test fmt("../..", open_start="") === nothing
+        @test fmt([nothing, nothing], open_start="") === nothing
+    end
+
+    @testset "an interval string is formatted like the pair" begin
+        for (interval, pair, date) in (
+                ("2024-01-01T10:00:00/..", ["2024-01-01T10:00:00", nothing], false),
+                ("../2024-01-01T10:00:00", [nothing, "2024-01-01T10:00:00"], false),
+                ("2018-02-12T19:20:50-04:00/..", ["2018-02-12T19:20:50-04:00", ".."], false),
+                ("2024-01-01 10:00:00/2024-01-02", ["2024-01-01 10:00:00", "2024-01-02"], false),
+                ("2024-01-01T10:00:00Z/2024-02-01T00:00:00Z",
+                 ["2024-01-01T10:00:00Z", "2024-02-01T00:00:00Z"], true),
+                ("2024-01-01T10:00:00Z/", ["2024-01-01T10:00:00Z", ""], false))
+            @test fmt(interval; date=date) == fmt(pair; date=date)
+        end
+    end
+
+    @testset "an open start is written as open_start" begin
+        for value in ([nothing, "2024-01-01T00:00:00Z"], ["..", "2024-01-01T00:00:00Z"],
+                      "../2024-01-01T00:00:00Z", "/2024-01-01T00:00:00Z")
+            @test fmt(value) == "../2024-01-01T00:00:00Z"
+            @test fmt(value; open_start="") == "/2024-01-01T00:00:00Z"
+        end
+        # Only the start changes: an open end is `..` on every API.
+        @test fmt(["2024-01-01T00:00:00Z", nothing]; open_start="") == "2024-01-01T00:00:00Z/.."
+    end
+
+    @testset "an unreadable interval string is rejected naming the argument" begin
+        for (interval, message) in (
+                ("2024-01-01/tomorrow", "time could not be read as a date or datetime"),
+                ("2024-01-01/2024-02-01/2024-03-01", "time is not a valid interval"),
+                ("2024-01-01T10:00:00Z/PT36H", "time is not a valid interval"),
+                ("P7D/2024-01-08", "time is not a valid interval"),
+                ("P7D/..", "time is not a valid interval"))
+            e = try fmt(interval; name="time") catch e e end
+            @test e isa ArgumentError
+            @test startswith(e.msg, message)
+        end
+    end
+
+    @testset "an unreadable bound is rejected, with the forms that work" begin
+        for value in ("2024-13-45", "Jan 1 2024", "Apr", ["2024-01-01", "garbage"],
+                      ["garbage", nothing], "2024-02-30", "0000-01-01")
+            e = try fmt(value; name="last_modified") catch e e end
+            @test e isa ArgumentError
+            @test startswith(e.msg, "last_modified could not be read as a date")
+            @test occursin("'2024-01-01'", e.msg)
+            @test occursin("nothing for an open end", e.msg)
+        end
+    end
+
+    @testset "more than two values are rejected" begin
+        e = try fmt(["2024-01-01", "2024-06-01", "2024-12-31"]; name="time") catch e e end
+        @test e isa ArgumentError
+        @test occursin("time takes at most 2 values, got 3", e.msg)
+        @test occursin("closed interval", e.msg)
+    end
+
+    @testset "the duration example is withheld where durations are rejected" begin
+        allowed = try fmt(["a", "b", "c"]; name="time") catch e e end
+        refused = try
+            fmt(["a", "b", "c"]; name="time", single_value_hint="an instant ('2020-01-01')")
+        catch e e end
+        @test occursin("'P7D'", allowed.msg)
+        @test !occursin("'P7D'", refused.msg)
+        @test occursin("an instant ('2020-01-01')", refused.msg)
+    end
+
+    @testset "the message names the caller's argument for a bad type" begin
+        e = try fmt(Dict("2024-01-01" => "ignored"); name="time") catch e e end
+        @test e isa ArgumentError
+        @test startswith(e.msg, "time must be a date, a string")
+    end
+
+    @testset "Date and DateTime are accepted" begin
+        for (value, date, expected) in (
+                (Date(2024, 1, 1), true, "2024-01-01"),
+                ([Date(2024, 1, 1), nothing], true, "2024-01-01/.."),
+                ([Date(2024, 1, 1), Date(2024, 2, 1)], true, "2024-01-01/2024-02-01"),
+                (Date(2024, 1, 1) => Date(2024, 2, 1), true, "2024-01-01/2024-02-01"),
+                (DateTime(2024, 1, 1, 10, 30), true, "2024-01-01"),
+                (DateTime(2024, 1, 1, 10, 30), false, "2024-01-01T10:30:00Z"),
+                (DateTime(2024, 1, 1, 10, 30, 0, 250), false, "2024-01-01T10:30:00.25Z"),
+                ([DateTime(2024, 1, 1), missing], false, "2024-01-01T00:00:00Z/.."),
+                (["2024-01-01T00:00:00Z", DateTime(2024, 2, 1)], false,
+                 "2024-01-01T00:00:00Z/2024-02-01T00:00:00Z"),
+                (Date(2024, 1, 1), false, "2024-01-01T00:00:00Z"))
+            @test fmt(value; date=date) == expected
+        end
+    end
+
+    @testset "a naive value is UTC, whatever the machine's zone" begin
+        for date in (true, false)
+            as_string = fmt(["2024-01-01T10:00:00", nothing]; date=date)
+            @test fmt([DateTime(2024, 1, 1, 10), nothing]; date=date) == as_string
+            @test fmt(Date(2024, 1, 1); date=date) == fmt("2024-01-01"; date=date)
+        end
+        withenv("TZ" => "America/Chicago") do
+            @test fmt("2024-03-01/2024-03-02") == "2024-03-01T00:00:00Z/2024-03-02T00:00:00Z"
+            @test fmt(["2024-03-01T10:00:00", nothing]) == "2024-03-01T10:00:00Z/.."
+        end
+        # An aware value is converted to UTC before its date is taken.
+        @test fmt("2024-03-01T22:00:00-05:00"; date=true) == "2024-03-02"
+    end
+
+    @testset "other types are rejected naming the argument" begin
+        for value in (20240101, [20240101, nothing], 1.5, b"2024-01-01")
+            e = try fmt(value; name="time") catch e e end
+            @test e isa ArgumentError
+            @test startswith(e.msg, "time could not be read as a date")
+            @test occursin("Date or DateTime", e.msg)
+        end
+    end
+
+    @testset "minutes, spaces and fractions are accepted" begin
+        both = "2024-01-01T10:00:00Z/2024-01-02T00:00:00Z"
+        @test fmt("2024-01-01T10:00Z/.."; name="time") == "2024-01-01T10:00:00Z/.."
+        @test fmt("2024-01-01T10:00:00Z / 2024-01-02T00:00:00Z"; name="time") == both
+        # Truncating fractional seconds would change a closed bound.
+        @test fmt(["2024-01-01T10:00:00.5Z", nothing]; name="time") == "2024-01-01T10:00:00.5Z/.."
+        @test fmt("2024-01-01T10:00:00.123456Z") == "2024-01-01T10:00:00.123456Z"
+    end
+
+    @testset "a getter rejects an unreadable time before any request" begin
+        for time in ("2025-13-45", ["2025-01-01", "yesterday"], "not-a-date/also-bad")
+            with_fake() do fake
+                e = try WaterData.daily(monitoring_location_id="USGS-05427718", time=time) catch e e end
+                @test e isa ArgumentError
+                @test startswith(e.msg, "time could not be read as a date")
+                @test isempty(requests(fake))
+            end
+        end
+    end
+
+    @testset "a getter keeps a .. open bound in time" begin
+        with_fake() do fake
+            queue!(fake, reply(read_fixture("waterdata_daily.json")))
+            WaterData.daily(monitoring_location_id="USGS-05427718", parameter_code="00060",
+                            time=["2025-01-01", ".."])
+            @test query_params(only(requests(fake)))["time"] == "2025-01-01/.."
+        end
+    end
+end
