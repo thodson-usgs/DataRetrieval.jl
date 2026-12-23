@@ -580,7 +580,16 @@ function _flatten_ogc_features(parsed)
     push!(rows, row)
   end
 
-  return isempty(rows) ? DataFrame() : DataFrame(rows)
+  isempty(rows) && return DataFrame()
+  # Rows can have different keys (a feature with null geometry has no
+  # `:geometry`), and `DataFrame(::Vector{Dict})` takes its columns from the
+  # first row only.
+  cols = Symbol[]
+  seen = Set{Symbol}()
+  for row in rows, k in keys(row)
+    k in seen || (push!(seen, k); push!(cols, k))
+  end
+  return DataFrame([c => Any[get(row, c, missing) for row in rows] for c in cols])
 end
 
 function _rename_id!(df::DataFrame, output_id::String)

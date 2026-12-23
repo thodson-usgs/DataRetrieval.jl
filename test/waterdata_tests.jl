@@ -39,6 +39,19 @@
         @test isa(df[1, :value], Union{Nothing, Float64})
     end
 
+    @testset "features with different keys share one table" begin
+        parsed = Dict("features" => Any[
+            Dict("id" => "a", "properties" => Dict("x" => 1), "geometry" => nothing),
+            Dict("id" => "b", "properties" => Dict("x" => 2),
+                 "geometry" => Dict("type" => "Point")),
+        ])
+        df = WaterData._flatten_ogc_features(parsed)
+        @test nrow(df) == 2
+        @test "geometry" in names(df)
+        @test ismissing(df.geometry[1])
+        @test df.geometry[2]["type"] == "Point"
+    end
+
     @testset "Samples CSV parsing" begin
         fixture_path = joinpath(@__DIR__, "fixtures", "waterdata_results.csv")
         df = DataFrame(CSV.File(fixture_path; comment="#", ignoreemptyrows=true))
