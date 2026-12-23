@@ -8,7 +8,7 @@
 
 const _EMPTY_FEATURES = """{"type":"FeatureCollection","features":[]}"""
 const _EMPTY_SCHEMA = "{\"properties\":{\"id\":{},\"state_name\":{}}}"
-const _OGC = "https://api.waterdata.usgs.gov/ogcapi/v0"
+const _OGC = "https://api.waterdata.usgs.gov/ogcapi/v1"
 
 # An empty page, then the schema request that an empty result makes for its columns
 # (ticket 06). The request under test is the first one.

@@ -329,7 +329,7 @@ end
     @testset "a result has the same types however it was paged" begin
         page(id, value, unit) = _feature(id, Dict("monitoring_location_id" => "USGS-1",
             "time" => "2025-01-0$id", "value" => value, "unit_of_measure" => unit))
-        url = "https://api.waterdata.usgs.gov/ogcapi/v0/collections/daily/items?cursor=2"
+        url = "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items?cursor=2"
         with_fake() do fake
             queue!(fake, reply(_service_page([page(1, 1, "ft")]; next=url)),
                          reply(_service_page([page(2, nothing, nothing)])))

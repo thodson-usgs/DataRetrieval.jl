@@ -9,7 +9,7 @@ Pages = ["examples.md"]
 ```
 
 ## Waterdata API Examples
-These examples use data retrieved from the [USGS Waterdata OGC API](https://api.waterdata.usgs.gov/ogcapi/v0) and the [Samples API](https://api.waterdata.usgs.gov/samples-data).
+These examples use data retrieved from the [USGS Waterdata OGC API](https://api.waterdata.usgs.gov/ogcapi/v1) and the [Samples API](https://api.waterdata.usgs.gov/samples-data).
 
 ### Examining Site 01491000
 

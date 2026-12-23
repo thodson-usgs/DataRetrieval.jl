@@ -293,7 +293,7 @@ left out inherits from the sources below the block; `nothing` ignores them.
 | `target_chunks::Integer` | Chunks a multi-value query is split into; each spends quota. |
 | `stall_timeout::Real` | Seconds without data before retrying stops; `0` for no limit. |
 | `base_url::String` | A service's root URL. Code only: neither the file nor the environment may set it. |
-| `api_version::String` | The version segment of a service's paths, such as `"v0"`. File or code. |
+| `api_version::String` | The version segment of a service's paths, such as `"v1"`. File or code. |
 
 Values are checked when the configuration is built, so a mistake raises where it was
 written, as a [`ConfigurationError`](@ref) that names the setting. `show` never

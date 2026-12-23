@@ -530,7 +530,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
     @testset "an unselected profile is not validated" begin
         # An invalid value in a profile nobody selected must not fail every request.
         with_file("api_key = \"good\"\n\n[waterdata.experimental]\nconcurrency = 0\n") do _
-            headers = Dict(CFG._default_headers("https://api.waterdata.usgs.gov/ogcapi/v0/x"))
+            headers = Dict(CFG._default_headers("https://api.waterdata.usgs.gov/ogcapi/v1/x"))
             @test headers["X-Api-Key"] == "good"
             @test CFG._concurrency(adapter=:waterdata) == CFG.DEFAULT_CONCURRENCY
             # Selecting it still reports the problem.
@@ -998,8 +998,8 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
     @testset "base_url changes every endpoint family and api_version only OGC" begin
         daily = read_fixture("waterdata_daily.json")
         for (setting, value, root, ogc_version) in
-                ((:base_url, "https://mirror.example/waterdata", "https://mirror.example/waterdata", "v0"),
-                 (:api_version, "v1", "https://api.waterdata.usgs.gov", "v1"))
+                ((:base_url, "https://mirror.example/waterdata", "https://mirror.example/waterdata", "v1"),
+                 (:api_version, "v0", "https://api.waterdata.usgs.gov", "v0"))
             with_fake() do fake
                 queue!(fake, reply(daily), reply("""{"data": []}"""), reply("""{"features": []}"""))
                 without_file() do
@@ -1034,8 +1034,8 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
                 WaterData.daily(monitoring_location_id="USGS-05427718")
             end
             redirected, direct = requests(fake)
-            @test startswith(redirected.url, "$mirror/ogcapi/v0/collections/daily/items")
-            @test startswith(direct.url, "https://api.waterdata.usgs.gov/ogcapi/v0/collections/daily/items")
+            @test startswith(redirected.url, "$mirror/ogcapi/v1/collections/daily/items")
+            @test startswith(direct.url, "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items")
         end
         with_fake() do fake
             queue!(fake, reply(read_fixture("wqp_results.csv")))
@@ -1115,7 +1115,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
     @testset "a file-sourced key is still host-scoped" begin
         with_file("api_key = \"file-key\"\n") do _
             key(url) = get(Dict(CFG._default_headers(url)), "X-Api-Key", nothing)
-            @test key("https://api.waterdata.usgs.gov/ogcapi/v0/collections/daily/items") == "file-key"
+            @test key("https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items") == "file-key"
             @test key("https://example.com/data") === nothing
             @test key("https://api.waterdata.usgs.gov.evil.com/x") === nothing
         end
@@ -1129,7 +1129,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
             @test !haskey(Dict(CFG._default_headers("https://www.waterqualitydata.us/data")), "X-Api-Key")
             # The authorized host still raises; it does not send the request
             # unauthenticated under the anonymous rate limit.
-            @test_throws ConfigurationError CFG._default_headers("https://api.waterdata.usgs.gov/ogcapi/v0/x")
+            @test_throws ConfigurationError CFG._default_headers("https://api.waterdata.usgs.gov/ogcapi/v1/x")
         end
     end
 
@@ -1138,7 +1138,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         # value in [nldi] does not affect a Water Data call.
         with_file("api_key = \"good\"\n\n[nldi]\nretries = -1\n\n[waterdata]\nretries = 2\n") do _
             @test CFG._retries(adapter=:waterdata) == 2
-            @test Dict(CFG._default_headers("https://api.waterdata.usgs.gov/ogcapi/v0/x"))["X-Api-Key"] == "good"
+            @test Dict(CFG._default_headers("https://api.waterdata.usgs.gov/ogcapi/v1/x"))["X-Api-Key"] == "good"
             # The adapter the table configures still gets the error, naming the table.
             @test occursin("[nldi]", config_error(() -> CFG._retries(adapter=:nldi)))
         end

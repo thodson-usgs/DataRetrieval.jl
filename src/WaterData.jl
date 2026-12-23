@@ -30,7 +30,7 @@ _custom_get(url; kwargs...) = _transport_get(url; adapter=:waterdata, kwargs...)
 _request(method, url; kwargs...) = _transport_request(method, url; adapter=:waterdata, kwargs...)
 
 const BASE_URL = "https://api.waterdata.usgs.gov/samples-data"
-const OGC_BASE_URL = "https://api.waterdata.usgs.gov/ogcapi/v0"
+const OGC_BASE_URL = "https://api.waterdata.usgs.gov/ogcapi/v1"
 const STATS_BASE_URL = "https://api.waterdata.usgs.gov/statistics/v0"
 
 const OGC_COLLECTIONS = Set([

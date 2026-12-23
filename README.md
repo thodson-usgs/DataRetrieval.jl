@@ -175,7 +175,7 @@ elapsed time in seconds and the response headers:
 
 ```julia
 julia> iv_response.url
-"https://api.waterdata.usgs.gov/ogcapi/v0/collections/continuous/items?..."
+"https://api.waterdata.usgs.gov/ogcapi/v1/collections/continuous/items?..."
 
 julia> iv_response["x-ratelimit-remaining"]
 "998"

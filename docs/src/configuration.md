@@ -33,7 +33,7 @@ environment that sets only `API_USGS_PAT` leaves a `concurrency` in the file in 
 | `progress` | `API_USGS_PROGRESS` | automatic |
 | `target_chunks` | none | 1 |
 | `base_url` | refused | the service's own |
-| `api_version` | refused | `"v0"` for Water Data |
+| `api_version` | refused | `"v1"` for Water Data |
 
 `target_chunks` has no variable because each chunk spends rate-limit quota, so raising
 it should be a visible choice. `base_url` and `api_version` name one service, so a

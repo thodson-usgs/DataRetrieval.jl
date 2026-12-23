@@ -43,7 +43,7 @@
     # The same ENV and token wiring the service functions rely on. The
     # environment is already isolated by runtests.jl; each case sets what it needs.
     @testset "API token wiring" begin
-        token_url = "https://api.waterdata.usgs.gov/ogcapi/v0/collections/daily/items"
+        token_url = "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items"
         api_key(url) = get(Dict(DataRetrieval._default_headers(url)), "X-Api-Key", nothing)
         try
             # --- Case 1: no token at all ---
@@ -73,11 +73,11 @@
 
                 # --- Case 5: token is scoped to HTTPS api.waterdata.usgs.gov ---
                 @test api_key("https://API.WaterData.USGS.gov/samples-data") == "env-token"
-                for url in ("http://api.waterdata.usgs.gov/ogcapi/v0",
+                for url in ("http://api.waterdata.usgs.gov/ogcapi/v1",
                             "https://waterservices.usgs.gov/nwis/iv/",
                             "https://www.waterqualitydata.us/data/Result/search?",
-                            "https://api.waterdata.usgs.gov.evil.example/ogcapi/v0",
-                            "https://api.waterdata.usgs.gov:8443/ogcapi/v0",
+                            "https://api.waterdata.usgs.gov.evil.example/ogcapi/v1",
+                            "https://api.waterdata.usgs.gov:8443/ogcapi/v1",
                             "https://evil.example/?u=https://api.waterdata.usgs.gov")
                     @test api_key(url) === nothing
                 end
