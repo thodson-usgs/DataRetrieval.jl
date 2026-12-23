@@ -216,13 +216,6 @@ _wqp_value(x) = string(x)
 
 _wqp_key(params, key) = findfirst(p -> first(p) == key, params)
 
-# Set `key` to `value`: in place when it is present, else at the end.
-function _wqp_set!(params, key, value)
-    i = _wqp_key(params, key)
-    i === nothing ? push!(params, key => value) : (params[i] = key => value)
-    return params
-end
-
 """
     _check_kwargs(params) -> Vector{Pair{String,Any}}
 
