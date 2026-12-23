@@ -90,6 +90,24 @@ statistics_version_check(v) = v.status == 404 ? nothing :
     "the statistics service now responds to $(v.following)/docs with HTTP $(v.status); " *
     "check whether the package should move to $(v.following)."
 
+# A StreamStats point must delineate a polygon basin and compute a positive drainage
+# area. Fails when SS-Delineate or SS-Hydro moves or changes its response.
+#
+# The query uses a small basin in New York rather than the documented sample point
+# (-74.524, 43.939). On 2026-12-23 SS-Delineate did not snap the sample point to the
+# stream and returned a 200 m² polygon, for which SS-Hydro reports DRNAREA as
+# "Error in AreaOp"; and SS-Hydro answered 403 to any request body over about 8 KB,
+# which the real 1.86 mi² basin there exceeds. `sample_watershed` is still checked.
+function drainage_area_check(ws)
+    ws isa StreamStats.Watershed || return "expected a Watershed, got $(typeof(ws))"
+    ws.polygon["features"][1]["geometry"]["type"] == "Polygon" ||
+        return "the basin is not a Polygon"
+    DataFrames.nrow(ws.parameters) == 1 || return "expected one basin characteristic"
+    ws.parameters.code[1] == "DRNAREA" || return "expected DRNAREA"
+    v = ws.parameters.value[1]
+    return !ismissing(v) && v > 0 ? nothing : "DRNAREA is not positive: $v"
+end
+
 const OGC_MONITORING_COLUMNS = ("monitoring_location_id", "parameter_code", "value")
 
 # A check on a summary (a NamedTuple) a query built from several calls: `ok` returns
@@ -372,4 +390,11 @@ const SMOKE_QUERIES = SmokeQuery[
                label="ogcapi requested version serves data"),
     SmokeQuery(WaterData.stats_por, statistics_version_call, statistics_version_check;
                label="statistics version"),
+    # ── StreamStats: SS-Delineate, then SS-Hydro ──────────────────────────────
+    SmokeQuery(StreamStats.watershed,
+        () -> StreamStats.watershed("NY", -76.5, 42.4; basin_characteristics=["DRNAREA"]),
+        drainage_area_check; label="small basin drainage area"),
+    SmokeQuery(StreamStats.sample_watershed,
+        () -> StreamStats.sample_watershed(),
+        ws -> ws isa StreamStats.Watershed ? nothing : "expected a Watershed, got $(typeof(ws))"),
 ]

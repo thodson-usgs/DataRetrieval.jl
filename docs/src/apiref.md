@@ -18,6 +18,7 @@ NWIS
 WQP
 WaterData
 NLDI
+StreamStats
 ```
 
 ## Errors and metadata
@@ -142,6 +143,23 @@ basin
 features
 features_by_data_source
 search
+```
+
+## StreamStats Functions
+Delineate a basin and compute its characteristics with
+[SS-Delineate](https://streamstats.usgs.gov/ss-delineate/docs) and
+[SS-Hydro](https://streamstats.usgs.gov/ss-hydro/docs).
+
+```@meta
+CurrentModule = DataRetrieval.StreamStats
+```
+
+```@docs
+watershed
+sample_watershed
+basin
+Watershed
+StreamStatsResponseError
 ```
 
 ```@meta

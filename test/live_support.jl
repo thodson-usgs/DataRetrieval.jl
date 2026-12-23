@@ -200,7 +200,7 @@ function format_summary(outcomes)
 end
 
 # Functions in the public modules that do not make a request.
-const NO_REQUEST = Set(["WQP.url"])
+const NO_REQUEST = Set(["WQP.url", "StreamStats.basin"])
 
 """
     public_request_functions()
