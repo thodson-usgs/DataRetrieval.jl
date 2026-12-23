@@ -1047,6 +1047,17 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
             end
             @test startswith(last_request(fake).url, "https://mirror.example/data/Result/search")
         end
+        with_fake() do fake
+            queue!(fake, reply("{}"))
+            without_file() do
+                with_config(Configuration(:nldi; base_url="https://mirror.example/nldi")) do
+                    NLDI.search(feature_source="WQP", feature_id="USGS-054279485",
+                                find="basin", as_json=true)
+                end
+            end
+            @test startswith(last_request(fake).url,
+                             "https://mirror.example/nldi/WQP/USGS-054279485/basin")
+        end
     end
 
     @testset "a redirected adapter is not sent the API key" begin

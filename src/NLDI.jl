@@ -16,7 +16,7 @@ import JSON
 import DataFrames: DataFrame, names, nrow, rename!
 
 # Import internal utilities from the parent module
-import .._query_value, .._metadata, .._GATEWAY_STATUSES
+import .._query_value, .._metadata, .._GATEWAY_STATUSES, .._base_url
 import ..HTTPStatusError
 import .._custom_get as _transport_get
 
@@ -26,9 +26,12 @@ const API_BASE_URL = "https://api.water.usgs.gov/nldi/linked-data"
 const CRS = "EPSG:4326"
 const AVAILABLE_DATA_SOURCES = Ref{Union{Nothing, Vector{String}}}(nothing)
 
+# The service root, which a `with_config` block may redirect (`Configuration(:nldi; base_url=...)`).
+_api_base() = _base_url(; adapter=:nldi, default=API_BASE_URL)
+
 function _fetch_data_sources_once!()
     if isnothing(AVAILABLE_DATA_SOURCES[])
-        url = string(API_BASE_URL, "/")
+        url = string(_api_base(), "/")
         try
             reply = _custom_get(url, retry_statuses=_GATEWAY_STATUSES)
             parsed = JSON.parse(String(reply.body))
@@ -80,11 +83,11 @@ function flowlines(navigation_mode;
     end
 
     if comid !== nothing
-        url = string(API_BASE_URL, "/comid/", comid, "/navigation/", navigation_mode, "/flowlines")
+        url = string(_api_base(), "/comid/", comid, "/navigation/", navigation_mode, "/flowlines")
         err_msg = "Error getting flowlines for comid '$comid' and mode '$navigation_mode'"
     elseif feature_source !== nothing && feature_id !== nothing
         _validate_data_source(feature_source)
-        url = string(API_BASE_URL, "/", feature_source, "/", feature_id, "/navigation/", navigation_mode, "/flowlines")
+        url = string(_api_base(), "/", feature_source, "/", feature_id, "/navigation/", navigation_mode, "/flowlines")
         err_msg = "Error getting flowlines for feature source '$feature_source', feature_id '$feature_id', and mode '$navigation_mode'"
     else
         throw(ArgumentError("Either comid or (feature_source and feature_id) must be provided."))
@@ -116,7 +119,7 @@ function basin(feature_source, feature_id;
         throw(ArgumentError("feature_source and feature_id must be provided."))
     end
     _validate_data_source(feature_source)
-    url = string(API_BASE_URL, "/", feature_source, "/", feature_id, "/basin")
+    url = string(_api_base(), "/", feature_source, "/", feature_id, "/basin")
     err_msg = "Error getting basin for feature source '$feature_source' and feature_id '$feature_id'"
 
     query_params = Dict{String, String}()
@@ -154,10 +157,10 @@ function features(; data_source=nothing,
         if navigation_mode !== nothing
             _validate_navigation_mode(navigation_mode)
             _validate_data_source(data_source)
-            url = string(API_BASE_URL, "/", feature_source, "/", feature_id, "/navigation/", navigation_mode, "/", data_source)
+            url = string(_api_base(), "/", feature_source, "/", feature_id, "/navigation/", navigation_mode, "/", data_source)
             err_msg = "Error getting navigated features for source '$feature_source', id '$feature_id', mode '$navigation_mode', and target '$data_source'"
         else
-            url = string(API_BASE_URL, "/", feature_source, "/", feature_id)
+            url = string(_api_base(), "/", feature_source, "/", feature_id)
             err_msg = "Error getting features for feature source '$feature_source' and feature_id '$feature_id'"
         end
     elseif feature_source !== nothing || feature_id !== nothing
@@ -166,7 +169,7 @@ function features(; data_source=nothing,
         if navigation_mode !== nothing
             _validate_navigation_mode(navigation_mode)
             _validate_data_source(data_source)
-            url = string(API_BASE_URL, "/comid/", comid, "/navigation/", navigation_mode, "/", data_source)
+            url = string(_api_base(), "/comid/", comid, "/navigation/", navigation_mode, "/", data_source)
             err_msg = "Error getting navigated features for comid '$comid', mode '$navigation_mode', and target '$data_source'"
         else
             throw(ArgumentError("navigation_mode must be provided when searching by comid."))
@@ -175,7 +178,7 @@ function features(; data_source=nothing,
         if lat === nothing || long === nothing
             throw(ArgumentError("Both lat and long must be provided."))
         end
-        url = string(API_BASE_URL, "/comid/position")
+        url = string(_api_base(), "/comid/position")
     else
         throw(ArgumentError("Insufficient arguments provided for features query."))
     end
@@ -207,7 +210,7 @@ function features_by_data_source(data_source; as_json=false)
     end
     _validate_data_source(data_source)
     
-    url = string(API_BASE_URL, "/", data_source)
+    url = string(_api_base(), "/", data_source)
     err_msg = "Error getting features for data source '$data_source'"
     
     feature_collection, response = _query_nldi(url, Dict{String, String}(), err_msg)
