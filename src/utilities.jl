@@ -7,7 +7,8 @@ const _USGS_API_TOKEN_OVERRIDE = Ref{Union{Nothing,String}}(nothing)
 
 Set a USGS WaterData API token for this Julia session. The token is attached
 as the `X-Api-Key` header to HTTPS requests to `api.waterdata.usgs.gov` only,
-and takes precedence over the `API_USGS_PAT` environment variable.
+and takes precedence over the `API_USGS_PAT` environment variable and the file, and yields
+to a [`with_config`](@ref) block.
 """
 function set_token!(token::AbstractString)
     token_str = strip(String(token))
@@ -25,16 +26,6 @@ present in the environment, requests will continue to use that value.
 function clear_token!()
     _USGS_API_TOKEN_OVERRIDE[] = nothing
     return nothing
-end
-
-function _resolve_usgs_api_token()
-    # Read the override once: a task calling `clear_token!` between two reads
-    # must not make this return `nothing` for a token that was set.
-    override = _USGS_API_TOKEN_OVERRIDE[]
-    override === nothing || return override
-    token = get(ENV, "API_USGS_PAT", "")
-    token = strip(String(token))
-    return isempty(token) ? nothing : token
 end
 
 # The API token is only sent to this host, over HTTPS on the default port.
@@ -57,7 +48,7 @@ function _default_headers(url)
 
     # Water Data requests also carry the headers python-dataretrieval sends.
     push!(headers, "Accept" => "application/json", "lang" => "en-US")
-    token = _resolve_usgs_api_token()
+    token = _api_key()
     if token !== nothing
         push!(headers, "X-Api-Key" => token)
     end

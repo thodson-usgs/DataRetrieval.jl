@@ -16,8 +16,11 @@ import JSON
 import DataFrames: DataFrame, names, nrow, rename!
 
 # Import internal utilities from the parent module
-import .._custom_get, .._query_value, .._metadata, .._GATEWAY_STATUSES
+import .._query_value, .._metadata, .._GATEWAY_STATUSES
 import ..HTTPStatusError
+import .._custom_get as _transport_get
+
+_custom_get(url; kwargs...) = _transport_get(url; adapter=:nldi, kwargs...)
 
 const API_BASE_URL = "https://api.water.usgs.gov/nldi/linked-data"
 const CRS = "EPSG:4326"

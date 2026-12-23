@@ -15,8 +15,17 @@ import CSV
 using Dates
 
 # Import internal utilities from the parent module
-import .._custom_get, .._request, .._query_value, .._header, .._metadata,
+import .._query_value, .._header, .._metadata,
        .._paginate, .._resolve_next_url, .._read_code_csv
+
+# Configuration (config.jl) and the endpoint roots (endpoints.jl).
+import .._ogc_api_url, .._samples_url, .._statistics_api_url, .._refuse_credential_keywords
+import .._custom_get as _transport_get, .._request as _transport_request
+
+# Every request this module makes is for the `:waterdata` adapter, so its table in the
+# configuration file and its `with_config` blocks apply.
+_custom_get(url; kwargs...) = _transport_get(url; adapter=:waterdata, kwargs...)
+_request(method, url; kwargs...) = _transport_request(method, url; adapter=:waterdata, kwargs...)
 
 const BASE_URL = "https://api.waterdata.usgs.gov/samples-data"
 const OGC_BASE_URL = "https://api.waterdata.usgs.gov/ogcapi/v0"
@@ -111,7 +120,7 @@ function data(service; cql=nothing, ssl_check=true, kwargs...)
   end
 
   output_id = _output_id(svc)
-  url = string(OGC_BASE_URL, "/collections/", svc, "/items")
+  url = string(_ogc_api_url(), "/collections/", svc, "/items")
 
   query_params, no_paging = _prepare_ogc_query(kwargs, svc)
 
@@ -153,7 +162,7 @@ function ogc_requests(; endpoint="daily", request_type="queryables", ssl_check=t
     throw(ArgumentError("request_type must be either 'queryables' or 'schema'"))
   end
 
-  url = string(OGC_BASE_URL, "/collections/", svc, "/", req_type)
+  url = string(_ogc_api_url(), "/collections/", svc, "/", req_type)
   reply = _custom_get(url; ssl_check=ssl_check)
   payload = JSON.parse(String(reply.body))
   return payload, _metadata(reply)
@@ -197,7 +206,7 @@ function codes(code_service; ssl_check=true)
         ))
     end
 
-    url = string(BASE_URL, "/codeservice/", svc)
+    url = string(_samples_url(), "/codeservice/", svc)
     reply = _custom_get(url;
                         query_params=Dict("mimeType" => "application/json"),
                         ssl_check=ssl_check)
@@ -274,7 +283,7 @@ function samples(;
         query_params[k] = _query_value(v)
     end
 
-    url      = string(BASE_URL, "/", svc, "/", prof)
+    url      = string(_samples_url(), "/", svc, "/", prof)
     reply = _custom_get(url; query_params=query_params, ssl_check=ssl_check)
     content_type = something(_header(reply, "Content-Type"), "")
     if occursin("text/html", content_type)
@@ -475,7 +484,7 @@ end
 # ---------------------------------------------------------------------------
 
 function _ogc_get(service::String, output_id::String; ssl_check=true, kwargs...)
-  url = string(OGC_BASE_URL, "/collections/", service, "/items")
+  url = string(_ogc_api_url(), "/collections/", service, "/items")
   query_params, no_paging = _prepare_ogc_query(kwargs, service)
   df = _ogc_pages(
     () -> _custom_get(url; query_params=query_params, ssl_check=ssl_check),
@@ -511,6 +520,7 @@ function _parse_ogc_page(reply, no_paging)
 end
 
 function _prepare_ogc_query(kwargs, service="")
+  _refuse_credential_keywords(keys(kwargs))
   query_params = Dict{String,String}()
   no_paging = get(kwargs, :no_paging, false)
   extra_query = get(kwargs, :_extra_query, nothing)
@@ -644,7 +654,8 @@ function _try_datetime(x)
 end
 
 function _stats_get(endpoint::String; ssl_check=true, expand_percentiles=true, kwargs...)
-  url = string(STATS_BASE_URL, "/", endpoint)
+  _refuse_credential_keywords(keys(kwargs))
+  url = string(_statistics_api_url(), "/", endpoint)
   query_params = Dict{String,String}()
   no_paging = false
   for (k, v) in kwargs
