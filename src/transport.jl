@@ -261,6 +261,18 @@ end
 
 # ── Turning an answer into a typed error ─────────────────────────────────────
 
+# Reason phrases for the statuses a service is likely to send, used when the
+# response carries none (HTTP/2 has no reason phrase).
+const _REASONS = Dict(
+    400 => "Bad Request", 401 => "Unauthorized", 403 => "Forbidden", 404 => "Not Found",
+    405 => "Method Not Allowed", 408 => "Request Timeout", 413 => "Content Too Large",
+    414 => "URI Too Long", 422 => "Unprocessable Content", 429 => "Too Many Requests",
+    500 => "Internal Server Error", 501 => "Not Implemented", 502 => "Bad Gateway",
+    503 => "Service Unavailable", 504 => "Gateway Timeout")
+
+_reason(status::Integer, given::AbstractString="") =
+    isempty(given) ? get(_REASONS, Int(status), "Error") : String(given)
+
 # What a 403 means when the service sends no error envelope. Both causes are
 # named because the credential one is more common.
 const _FORBIDDEN_CAUSES =
@@ -296,7 +308,8 @@ function _json_error_detail(body::AbstractVector{UInt8})
 end
 
 # The message for an error status: `<status>: <detail>`, with no URL.
-function _error_message(status::Integer, body::AbstractVector{UInt8}, url::AbstractString)
+function _error_message(status::Integer, body::AbstractVector{UInt8}, url::AbstractString,
+                        reason::AbstractString="")
     if status == 429
         advice = _is_token_host(url) ? "Please obtain an API token or try again later." :
                                        "Please try again later."
@@ -304,11 +317,10 @@ function _error_message(status::Integer, body::AbstractVector{UInt8}, url::Abstr
     end
     detail = _json_error_detail(body)
     detail === nothing || return "$status: $detail"
-    reason = HTTP.statustext(status)
     snippet = _snippet(body)
-    isempty(snippet) || return "$status: $reason. $snippet"
+    isempty(snippet) || return "$status: $(_reason(status, reason)). $snippet"
     status == 403 && return "403: $_FORBIDDEN_CAUSES"
-    return "$status: $reason."
+    return "$status: $(_reason(status, reason))."
 end
 
 const _URL_TOO_LONG_ADVICE =
@@ -317,13 +329,13 @@ const _URL_TOO_LONG_ADVICE =
 
 # Raise the typed error for an error status. `url` is already safe to print.
 function _raise_for_status(status::Integer, headers, body::AbstractVector{UInt8},
-                           url::AbstractString)
+                           url::AbstractString, reason::AbstractString="")
     status < 400 && return nothing
     if status in (413, 414)
         throw(URLTooLong("Request URL too long (API response: " *
-                         "$status $(HTTP.statustext(status))). $_URL_TOO_LONG_ADVICE"))
+                         "$status $(_reason(status, reason))). $_URL_TOO_LONG_ADVICE"))
     end
-    message = string(_error_message(status, body, url), " (URL: ", url, ")")
+    message = string(_error_message(status, body, url, reason), " (URL: ", url, ")")
     throw(_error_for_status(status, message;
                             retry_after=_parse_retry_after(_header(headers, "Retry-After"))))
 end
@@ -412,7 +424,8 @@ function _send_hop(method, url::AbstractString, headers, body, query, ssl_check)
         failure === nothing && rethrow()
         throw(failure)
     end
-    return (status=Int(raw.status), headers=_string_pairs(raw.headers),
+    return (status=Int(raw.status), reason=String(raw.reason),
+            headers=_string_pairs(raw.headers),
             body=Vector{UInt8}(raw.body), elapsed=_now() - start)
 end
 
@@ -473,7 +486,7 @@ function _attempt(method, url, body, headers, query, ssl_check, redirect_limit)
             continue
         end
         safe = _safe_url(sent_url)
-        _raise_for_status(hop.status, hop.headers, hop.body, safe)
+        _raise_for_status(hop.status, hop.headers, hop.body, safe, hop.reason)
         if hop.status >= 300  # a redirect with no usable Location, or a 304
             throw(HTTPStatusError("$(hop.status): unexpected redirect status " *
                                   "(URL: $safe)"; status=hop.status))

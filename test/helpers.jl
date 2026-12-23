@@ -37,6 +37,11 @@
 # arguments, such as `retries`); helpers `header`, `bodystring`, `query_params`.
 # `sleeps(fake)` lists the seconds the package asked to wait.
 #
+# Time is virtual: `DataRetrieval._now` reads the fake's clock, which starts at 1000
+# seconds, moves forward by every wait the package asks for, and moves by hand with
+# `advance!(fake, seconds)` (call it from a queued function to make a request "take"
+# time). The stall-timeout tests rely on this; nothing really waits.
+#
 # Everything is safe to call from concurrent tasks: the queue and the log sit
 # behind one lock, and the handler swap is visible to tasks started inside the
 # scope. Run `with_fake` scopes one after another, not in parallel with each other.
@@ -56,7 +61,7 @@ using HTTP
 using Test
 
 export FakeHTTP, UnexpectedRequest, RecordedRequest, with_fake, queue!, reply,
-       connect_error, requests, last_request, sleeps, header, bodystring,
+       connect_error, requests, last_request, sleeps, advance!, header, bodystring,
        query_params, read_fixture, isolated_environment
 
 const FIXTURE_DIR = joinpath(@__DIR__, "fixtures")
@@ -127,7 +132,8 @@ mutable struct FakeHTTP
     rules::Vector{Rule}
     log::Vector{RecordedRequest}
     sleeps::Vector{Float64}
-    FakeHTTP() = new(ReentrantLock(), Rule[], RecordedRequest[], Float64[])
+    clock::Float64
+    FakeHTTP() = new(ReentrantLock(), Rule[], RecordedRequest[], Float64[], 1000.0)
 end
 
 _headers(h) = Pair{String,String}[String(k) => String(v) for (k, v) in h]
@@ -211,8 +217,14 @@ last_request(fake::FakeHTTP) = last(requests(fake))
 """Seconds the package asked to wait, in order. None of them were waited."""
 sleeps(fake::FakeHTTP) = lock(() -> copy(fake.sleeps), fake.lock)
 
+"""Move the fake's clock forward by `seconds` without recording a wait."""
+advance!(fake::FakeHTTP, seconds) = lock(() -> (fake.clock += Float64(seconds)), fake.lock)
+
 function _record_sleep!(fake::FakeHTTP, seconds)
-    lock(() -> push!(fake.sleeps, Float64(seconds)), fake.lock)
+    lock(fake.lock) do
+        push!(fake.sleeps, Float64(seconds))
+        fake.clock += Float64(seconds)
+    end
     yield()  # let other tasks run, as a real wait would
     return nothing
 end
@@ -220,12 +232,13 @@ end
 """
     with_fake(f, fake=FakeHTTP())
 
-Run `f(fake)` with the package's HTTP and sleep handlers replaced by `fake`.
+Run `f(fake)` with the package's HTTP, sleep and clock handlers replaced by `fake`.
 Returns the value of `f`. Requests with no queued response throw
 `UnexpectedRequest`.
 """
 function with_fake(f::Function, fake::FakeHTTP=FakeHTTP())
-    DataRetrieval._with_handlers(; http=fake, sleep=s -> _record_sleep!(fake, s)) do
+    DataRetrieval._with_handlers(; http=fake, sleep=s -> _record_sleep!(fake, s),
+                                 clock=() -> lock(() -> fake.clock, fake.lock)) do
         f(fake)
     end
 end

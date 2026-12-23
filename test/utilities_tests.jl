@@ -7,7 +7,7 @@
             queue!(fake, reply("mock"))
             response = DataRetrieval._custom_get("https://example.test/")
             @test response.status == 200
-            @test isa(response, HTTP.Response)
+            @test response isa DataRetrieval._Reply
             @test String(response.body) == "mock"
             req = only(requests(fake))
             @test req.method == "GET"
@@ -33,9 +33,9 @@
         with_fake() do fake
             @test_throws UnexpectedRequest DataRetrieval._custom_get("https://example.test/")
             queue!(fake, connect_error())
-            @test_throws HTTP.ConnectError DataRetrieval._custom_get("https://example.test/")
+            @test_throws ConnectionError DataRetrieval._custom_get("https://example.test/")
             queue!(fake, reply("down"; status=503))
-            @test_throws HTTP.StatusError DataRetrieval._custom_get("https://example.test/")
+            @test_throws ServiceUnavailable DataRetrieval._custom_get("https://example.test/")
             @test length(requests(fake)) == 3
         end
     end
@@ -125,7 +125,7 @@
 
         with_fake() do fake
             queue!(fake, reply(""; status=302, headers=["Location" => "ftp://example.com/x"]))
-            @test_throws ArgumentError DataRetrieval._custom_get("$base/ftp")
+            @test_throws LinkError DataRetrieval._custom_get("$base/ftp")
         end
     end
 
