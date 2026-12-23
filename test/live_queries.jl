@@ -109,6 +109,20 @@ const SMOKE_QUERIES = SmokeQuery[
                                          computation_type="maximum"),
         frame("monitoring_location_id", "parameter_code", "value")),
 
+    # ── WaterData: ratings ────────────────────────────────────────────────────
+    SmokeQuery(WaterData.ratings,
+        () -> WaterData.ratings(monitoring_location_id="USGS-01104475"),
+        function (result)
+            frames = get(result, "USGS-01104475.exsa.rdb", nothing)
+            frames === nothing && return "missing the USGS-01104475.exsa.rdb rating; got " *
+                                         join(keys(result), ", ")
+            absent = setdiff(["INDEP", "DEP", "SHIFT"], names(frames))
+            isempty(absent) || return "missing column(s) $(join(absent, ", "))"
+            nrow(frames) > 0 || return "the rating has no rows"
+            isempty(DataFrames.metadata(frames, "comment")) && return "no RDB comment"
+            return nothing
+        end),
+
     # ── WaterData: samples ────────────────────────────────────────────────────
     SmokeQuery(WaterData.codes,
         () -> WaterData.codes("states"),
