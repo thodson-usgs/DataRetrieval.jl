@@ -141,7 +141,6 @@ mutable struct FakeHTTP
     FakeHTTP() = new(ReentrantLock(), Rule[], RecordedRequest[], Float64[])
 end
 
-_headers(h::AbstractDict) = Pair{String,String}[String(k) => String(v) for (k, v) in h]
 _headers(h) = Pair{String,String}[String(k) => String(v) for (k, v) in h]
 
 function _full_url(url, query)
