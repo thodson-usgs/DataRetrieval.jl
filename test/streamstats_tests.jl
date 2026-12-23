@@ -71,7 +71,7 @@
     @testset "a response with no delineation raises before SS-Hydro" begin
         point_only = JSON.parse(delineation_text)
         popat!(point_only["bcrequest"]["wsresp"]["featurecollection"][1], 2)
-        for body in (JSON.json(point_only), "<html>Down for maintenance</html>")
+        for body in (JSON.json(point_only), "<html>Down for maintenance</html>", "[1, 2]")
             with_fake() do fake
                 queue!(fake, reply(body))
                 e = try
@@ -154,8 +154,10 @@
             @test isempty(requests(fake))
         end
         with_fake() do fake
-            @test_throws ArgumentError StreamStats.watershed("NY", -74.524, 43.939;
-                                                             basin_characteristics=[1, 2])
+            for bad in ([1, 2], 5)
+                @test_throws ArgumentError StreamStats.watershed("NY", -74.524, 43.939;
+                                                                 basin_characteristics=bad)
+            end
             @test isempty(requests(fake))
         end
     end
@@ -239,6 +241,7 @@
     @testset "the basin is GeoJSON, or a table" begin
         ws = StreamStats.Watershed(delineation)
         @test StreamStats.basin(ws; as_json=true) === ws.polygon
+        DataRetrieval.StreamStats._WARNED_GEODATAFRAMES[] = false
         df = @test_logs (:warn, r"GeoDataFrames.jl is not loaded") StreamStats.basin(ws)
         @test df isa DataFrame
         @test nrow(df) == 1

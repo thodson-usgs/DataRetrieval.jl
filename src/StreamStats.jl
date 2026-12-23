@@ -24,8 +24,6 @@ import DataFrames: DataFrame
 import .._custom_get, .._request, .._metadata, .._GATEWAY_STATUSES, .._require_one_of
 import ..DataRetrievalError, ..Metadata
 
-export Watershed, watershed, sample_watershed, basin
-
 const STREAMSTATS_URL = "https://streamstats.usgs.gov"
 
 # The `crs` values accepted. SS-Delineate takes only longitude and latitude.
@@ -161,18 +159,21 @@ function watershed(region::AbstractString, lon::Real, lat::Real; crs=4326,
 
     reply = _delineate(region, lon, lat)
     delineation = _parse_json(reply)
+    unreadable() = _unreadable(reply; service="SS-Delineate",
+                               expected="delineation point and basin polygon",
+                               remedy="Retry later")
+    delineation isa AbstractDict || throw(unreadable())
     ws = try
-        Watershed(delineation isa AbstractDict ? delineation : nothing)
+        Watershed(delineation)
     catch e
-        e isa ArgumentError || e isa MethodError || rethrow()
-        throw(_unreadable(reply; service="SS-Delineate",
-            expected="delineation point and basin polygon",
-            remedy="Report the change"))
+        e isa ArgumentError || rethrow()
+        throw(unreadable())
     end
     meta = _metadata(reply)
     isempty(labels) && return ws, meta
 
     hydro = _calculate(delineation, labels)
+    hydro_meta = _metadata(hydro)
     parameters, missing_codes = _read_characteristics(hydro)
     if !isempty(missing_codes)
         state = HTTP.escapeuri(string(get(delineation, "stateAbbreviation", "")))
@@ -182,8 +183,7 @@ function watershed(region::AbstractString, lon::Real, lat::Real; crs=4326,
             _base_url(), "/ss-hydro/v1/basin-characteristics/", state, ".")
     end
     full = Watershed(ws.point, ws.polygon, parameters, ws.workspace_id)
-    return full, Metadata(meta.url, meta.elapsed + _metadata(hydro).elapsed,
-                          _metadata(hydro).headers)
+    return full, Metadata(meta.url, meta.elapsed + hydro_meta.elapsed, hydro_meta.headers)
 end
 
 """
@@ -206,10 +206,9 @@ GeoJSON geometry in a `geometry` column when it is not (with one warning).
 function basin(ws::Watershed; as_json::Bool=false)
     as_json && return ws.polygon
     fallback = _features_frame(ws.polygon)
+    # The GeoDataFrames extension's converter takes any GeoJSON FeatureCollection.
     ext = Base.get_extension(parentmodule(@__MODULE__), :NLDIGeoDataFramesExt)
-    if ext !== nothing && isdefined(ext, :_to_geodataframe)
-        return ext._to_geodataframe(ws.polygon, fallback)
-    end
+    ext === nothing || return ext._to_geodataframe(ws.polygon, fallback)
     if !_WARNED_GEODATAFRAMES[]
         @warn "GeoDataFrames.jl is not loaded, so the basin is a DataFrame with raw " *
               "GeoJSON geometries. To receive a GeoDataFrame, add GeoDataFrames and " *
@@ -275,12 +274,14 @@ end
 _bc_labels(::Nothing) = "*"
 _bc_labels(all::Bool) = all ? "*" : ""
 _bc_labels(codes::AbstractString) = _bc_labels(split(codes, ','))
-function _bc_labels(codes)
-    all(c -> c isa AbstractString, codes) || throw(ArgumentError(
-        "basin_characteristics must be nothing, a Bool, a comma-separated string or a " *
-        "collection of codes such as [\"DRNAREA\", \"FOREST\"] (got $(typeof(codes)))."))
-    return join(filter(!isempty, [strip(String(c)) for c in codes]), ";")
-end
+_bc_labels(codes::Union{AbstractVector,Tuple,AbstractSet}) =
+    all(c -> c isa AbstractString, codes) ?
+        join(filter(!isempty, [strip(String(c)) for c in codes]), ";") :
+        _bad_labels(codes)
+_bc_labels(other) = _bad_labels(other)
+_bad_labels(given) = throw(ArgumentError(
+    "basin_characteristics must be nothing, a Bool, a comma-separated string or a " *
+    "collection of codes such as [\"DRNAREA\", \"FOREST\"] (got $(repr(given)))."))
 
 # The characteristics SS-Hydro returned as a table, with -999 (not computed) as
 # `missing`, and a "CODE (reason)" entry for each one that is missing.

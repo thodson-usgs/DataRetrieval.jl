@@ -303,8 +303,8 @@ function _json_error_detail(body::AbstractVector{UInt8})
         return nothing
     end
     parsed isa AbstractDict || return nothing
-    # StreamStats' FastAPI services: `detail` is a message, or a list of validation
-    # errors that each have a `msg`.
+    # A FastAPI `detail`: a message, or a list of validation errors that each have
+    # a `msg`.
     detail = get(parsed, "detail", nothing)
     if detail isa AbstractVector
         msgs = [_clean_field(get(d, "msg", nothing)) for d in detail if d isa AbstractDict]
