@@ -393,6 +393,9 @@ end
         @test safe("https://x.org/a?limit=5&monitoring_location_id=USGS-1") ==
               "https://x.org/a?limit=5&monitoring_location_id=USGS-1"
         @test safe("https://x.org/a") == "https://x.org/a"
+        # a short credential name is matched whole, so ordinary parameters are not hidden
+        @test safe("https://x.org/a?siteTypeDesignation=1&assignment=2&sig=abc&X-Amz-Signature=z") ==
+              "https://x.org/a?siteTypeDesignation=1&assignment=2&sig=***&X-Amz-Signature=***"
     end
 end
 
@@ -461,6 +464,24 @@ end
             @test header(first_req, "X-Hop") == "first"
             @test second_req.method == "GET" && isempty(second_req.body)
             @test header(second_req, "X-Hop") === nothing
+        end
+    end
+
+    @testset "a 307 to another host keeps the body but not the caller's headers" begin
+        with_fake() do fake
+            queue!(fake, redirecting("https://other.example/echo"; status=307), reply("ok"))
+            DataRetrieval._request("POST", "https://h.example/post"; body="payload",
+                                   headers=["Authorization" => "Bearer secret"], policy=quick())
+            first_req, second_req = requests(fake)
+            @test header(first_req, "Authorization") == "Bearer secret"
+            @test header(second_req, "Authorization") === nothing
+            @test second_req.method == "POST"
+        end
+        with_fake() do fake
+            queue!(fake, redirecting("/echo"; status=307), reply("ok"))
+            DataRetrieval._request("POST", "https://h.example/post"; body="payload",
+                                   headers=["X-Hop" => "same-host"], policy=quick())
+            @test header(requests(fake)[2], "X-Hop") == "same-host"
         end
     end
 

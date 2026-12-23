@@ -201,9 +201,11 @@ _metadata(r::_Reply) = Metadata(r.url, r.elapsed, r.headers)
 
 # Names that mark a query parameter as a credential, by substring of the name
 # without separators: `x_api_key` and `access-token` both match.
+# A short name such as `sig` is matched whole, since as a substring it would also hide
+# `siteTypeDesignation` and `assignment`.
 const _CREDENTIAL_MARKERS = ("apikey", "authorization", "credential", "password",
-                             "passwd", "secret", "token", "signature", "sig")
-const _CREDENTIAL_NAMES = ("auth", "key", "pat", "pw")
+                             "passwd", "secret", "token", "signature")
+const _CREDENTIAL_NAMES = ("auth", "key", "pat", "pw", "sig")
 
 function _is_credential_name(name::AbstractString)
     flat = lowercase(replace(name, r"[_\-]" => ""))
@@ -488,12 +490,15 @@ function _attempt(method, url, body, headers, query, ssl_check, redirect_limit)
                 "$(_origin_path(first_url)). Retrying will not help; report this to " *
                 "the service operator."))
             hops += 1
-            current_url = _redirect_target(sent_url, location)
-            # 307 and 308 keep the method, body and extra headers; other
-            # redirects become a plain GET.
+            next_url = _redirect_target(sent_url, location)
+            # 307 and 308 keep the method and body; other redirects become a plain
+            # GET. The caller's own headers go only to the host they were meant for.
             if hop.status ∉ (307, 308)
                 method, body, headers = "GET", UInt8[], Pair{String,String}[]
+            elseif lowercase(HTTP.URI(next_url).host) != lowercase(HTTP.URI(current_url).host)
+                headers = Pair{String,String}[]
             end
+            current_url = next_url
             pairs = nothing  # the Location carries its own query
             continue
         end
