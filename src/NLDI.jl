@@ -150,7 +150,7 @@ function basin(feature_source, feature_id;
     _require_argument("feature_source", feature_source;
                       remedy="Pass the source of the feature, e.g. feature_source='WQP'.")
     _validate_data_source(feature_source; name="feature source")
-    _require_argument("feature_id", isempty(string(something(feature_id, ""))) ? nothing : feature_id;
+    _require_argument("feature_id", feature_id === nothing || isempty(string(feature_id)) ? nothing : feature_id;
                       context="to identify the $feature_source feature the basin drains to",
                       remedy="Pass the id in its source's format, e.g. feature_id='USGS-01031500'.")
     url = string(API_BASE_URL, "/", feature_source, "/", feature_id, "/basin")
@@ -325,8 +325,8 @@ function _query_nldi(url, query, what="")
     parsed = try
         JSON.parse(String(reply.body))
     catch e
-        # JSON.jl's parse error type differs between its 0.21 and 1.x releases.
-        e isa InterruptException && rethrow()
+        # JSON.jl reports bad input as an ArgumentError (1.x) or an ErrorException (0.21).
+        e isa Union{ArgumentError, ErrorException} || rethrow()
         Dict{String, Any}()
     end
     return parsed, _metadata(reply)
