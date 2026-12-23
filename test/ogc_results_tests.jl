@@ -1,0 +1,258 @@
+# OGC results: features to a table, and the shape of the finished result. Ported from
+# python-dataretrieval's waterdata_utils_test.py (the `_get_resp_data`, `_deal_with_empty`,
+# `_arrange_cols`, `_finalize_ogc` and `_extract_features` tests) and waterdata_test.py
+# (test_get_daily_value_is_float_when_every_value_is_whole). The fixture
+# waterdata_ogc_fixtures.json is Python's tests/data/waterdata_ogc_fixtures.json.
+#
+# The results code is below the services and does no I/O, so these tests call it
+# directly. The service-level behavior (a getter returning typed times) is in
+# the last testset, through the fake HTTP seam.
+
+const _plain = DataRetrieval._result_mode(spatial=true, skip_geometry=true)
+const _spatial = DataRetrieval._result_mode(spatial=true)
+const _meta = DataRetrieval.Metadata("https://example.test/q", 0.1, Pair{String,String}[])
+const _water_columns = DataRetrieval.OgcColumns(
+    time_cols=Set(["begin", "begin_utc", "end", "end_utc", "last_modified", "time"]),
+    numerical_cols=Set(["altitude", "altitude_accuracy", "contributing_drainage_area",
+                        "drainage_area", "hole_constructed_depth", "value",
+                        "well_constructed_depth"]),
+    sort_cols=["time", "monitoring_location_id"])
+
+_feature(id, props; geometry=nothing) = Dict{String,Any}("type" => "Feature", "id" => id,
+    "geometry" => geometry, "properties" => props)
+_page(features...) = Dict{String,Any}("features" => collect(Any, features))
+_point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
+
+@testset "OGC results" begin
+
+    @testset "features" begin
+        @testset "a missing, empty or malformed body has no features" begin
+            # (Python test_extract_features_returns_none_for_a_missing_body)
+            extract = DataRetrieval._extract_features
+            @test extract(nothing) === nothing
+            @test extract(Dict("features" => [])) === nothing
+            @test extract(Dict{String,Any}()) === nothing
+            @test extract([1, 2]) === nothing
+            @test extract(Dict("features" => [Dict("id" => 1)])) == [Dict("id" => 1)]
+        end
+
+        @testset "a body with no features key is an empty frame" begin
+            # (Python test_get_resp_data_handles_missing_features_key)
+            df = DataRetrieval._feature_page(Dict("numberReturned" => 1, "links" => []), _plain)
+            @test df isa DataFrame && isempty(df) && ncol(df) == 0
+        end
+
+        @testset "the id column is always there" begin
+            # (Python test_get_resp_data_always_materializes_id_column)
+            body = _page(Dict("properties" => Dict("val" => "a")),
+                         Dict("properties" => Dict("val" => "b")))
+            df = DataRetrieval._feature_page(body, _plain)
+            @test "id" in names(df)
+            @test all(ismissing, df.id)
+            @test df.val == ["a", "b"]
+        end
+
+        @testset "nested properties are flattened with underscores" begin
+            # (Python test_get_resp_data_flattens_nested_properties)
+            body = _page(_feature("feature-1", Dict("station" => Dict("code" => "A"), "value" => 1)))
+            df = DataRetrieval._feature_page(body, _plain)
+            @test names(df) == ["value", "station_code", "id"]
+            @test df[1, :] |> NamedTuple == (value=1, station_code="A", id="feature-1")
+        end
+
+        @testset "null becomes missing" begin
+            body = _page(_feature("a", Dict("v" => nothing, "w" => 1)))
+            df = DataRetrieval._feature_page(body, _plain)
+            @test isequal(df.v, [missing])
+        end
+
+        @testset "a feature that lacks a property has it missing" begin
+            body = _page(_feature("a", Dict("v" => 1)), _feature("b", Dict("w" => 2)))
+            df = DataRetrieval._feature_page(body, _plain)
+            @test isequal(df.v, [1, missing]) && isequal(df.w, [missing, 2])
+        end
+
+        @testset "geometry is the coordinate list, and only if a feature has one" begin
+            with_geometry = _page(_feature("a", Dict("v" => 1); geometry=_point(-89.4, 43.1)),
+                                  _feature("b", Dict("v" => 2)))
+            df = DataRetrieval._feature_page(with_geometry, _spatial)
+            @test names(df) == ["v", "id", "geometry"]
+            @test df.geometry[1] == [-89.4, 43.1] && ismissing(df.geometry[2])
+
+            without = _page(_feature("a", Dict("v" => 1)))
+            @test names(DataRetrieval._feature_page(without, _spatial)) == ["v", "id"]
+            # skip_geometry: no geometry column at all
+            @test names(DataRetrieval._feature_page(with_geometry, _plain)) == ["v", "id"]
+        end
+    end
+
+    @testset "a result has the same types however it was paged" begin
+        # (Python test_walk_pages_types_a_column_the_same_however_it_was_paged)
+        page1 = DataRetrieval._feature_page(
+            _page(_feature("1", Dict("val" => "a", "unit" => "ft"))), _plain)
+        page2 = DataRetrieval._feature_page(
+            _page(_feature("2", Dict("val" => nothing, "unit" => nothing))), _plain)
+        paged = DataRetrieval._concat_pages([page1, page2])
+        one_page = DataRetrieval._feature_page(
+            _page(_feature("1", Dict("val" => "a", "unit" => "ft")),
+                  _feature("2", Dict("val" => nothing, "unit" => nothing))), _plain)
+        out_paged, _ = DataRetrieval._finalize_ogc(paged, _meta; mode=_plain, output_id="thing_id")
+        out_one, _ = DataRetrieval._finalize_ogc(one_page, _meta; mode=_plain, output_id="thing_id")
+        @test eltype(out_paged.val) == eltype(out_one.val) == Union{Missing,String}
+        @test eltype(out_paged.unit) == eltype(out_one.unit) == Union{Missing,String}
+        @test isequal(out_paged.val, ["a", missing])
+        @test isequal(out_paged, out_one)
+
+        # the other order: the page of nulls first
+        swapped = DataRetrieval._concat_pages([page2, page1])
+        out, _ = DataRetrieval._finalize_ogc(swapped, _meta; mode=_plain, output_id="thing_id")
+        @test eltype(out.val) == Union{Missing,String}
+
+        # a column of numbers: whole on one page, fractional on another
+        a = DataRetrieval._feature_page(_page(_feature("1", Dict("n" => 1))), _plain)
+        b = DataRetrieval._feature_page(_page(_feature("2", Dict("n" => 2.5))), _plain)
+        out, _ = DataRetrieval._finalize_ogc(DataRetrieval._concat_pages([a, b]), _meta;
+                                             mode=_plain, output_id="thing_id")
+        @test eltype(out.n) == Union{Missing,Float64} && out.n == [1.0, 2.5]
+    end
+
+    @testset "an empty result has the expected columns and types" begin
+        schema() = ["monitoring_location_id", "geometry", "time", "value"]
+        empty = DataFrame()
+        # (Python test_empty_result_uses_request_geometry_contract)
+        with_geometry = DataRetrieval._deal_with_empty(empty, ["a", "b"], "daily"; mode=_spatial)
+        without = DataRetrieval._deal_with_empty(empty, ["a", "geometry", "b"], "daily"; mode=_plain)
+        @test names(with_geometry) == ["a", "b", "geometry"]
+        @test names(without) == ["a", "b"]
+        @test all(==(Any), eltype.(eachcol(with_geometry)))
+        # the schema supplies the columns when there are no properties
+        @test names(DataRetrieval._deal_with_empty(empty, nothing, "daily"; mode=_plain, schema)) ==
+              ["monitoring_location_id", "time", "value"]
+        @test names(DataRetrieval._deal_with_empty(empty, String[], "daily"; mode=_spatial, schema)) ==
+              ["monitoring_location_id", "geometry", "time", "value"]
+        # a result with rows is returned as it is
+        full = DataFrame(a=[1])
+        @test DataRetrieval._deal_with_empty(full, nothing, "daily"; mode=_plain) === full
+        # nothing to name the columns with is an error, not a silent empty frame
+        @test_throws ArgumentError DataRetrieval._deal_with_empty(empty, nothing, "daily"; mode=_plain)
+
+        # finalized, the time and number columns are typed even with no rows
+        out, _ = DataRetrieval._finalize_ogc(empty, _meta; mode=_plain, output_id="daily_id",
+            collection="daily", columns=_water_columns, schema)
+        @test names(out) == ["monitoring_location_id", "time", "value"]
+        @test nrow(out) == 0
+        @test eltype(out.time) == Union{Missing,DateTime}
+        @test eltype(out.value) == Union{Missing,Float64}
+        # a request that names its properties keeps their order
+        out, _ = DataRetrieval._finalize_ogc(empty, _meta; mode=_plain, output_id="daily_id",
+            properties=["value", "id", "time"], columns=_water_columns)
+        @test names(out) == ["value", "daily_id", "time"]
+    end
+
+    @testset "column order and the id column" begin
+        df = DataFrame(id=["a", "b"], value=Any[1.0, 2.0], geometry=Any["p1", "p2"])
+        # (Python test_arrange_cols_does_not_mutate_caller_properties)
+        properties = ["id", "value"]
+        snapshot = copy(properties)
+        first = DataRetrieval._arrange_cols(df, properties, "daily_id")
+        second = DataRetrieval._arrange_cols(df, properties, "daily_id")
+        @test properties == snapshot
+        @test names(first) == ["daily_id", "value", "geometry"]
+        @test first == second
+        @test names(df) == ["id", "value", "geometry"]    # the caller's frame is as it was
+        # (Python test_arrange_cols_keeps_geometry_when_present)
+        @test "geometry" in names(DataRetrieval._arrange_cols(df, ["value"], "daily_id"))
+        # no properties: id renamed in place; internal ids move to the end
+        wide = DataFrame(id=[1], monitoring_location_id=["x"], value=[2.0])
+        @test names(DataRetrieval._arrange_cols(wide, nothing, "daily_id")) ==
+              ["daily_id", "monitoring_location_id", "value"]
+        @test names(DataRetrieval._arrange_cols(wide, nothing, "daily_id";
+                                                extra_id_cols=Set(["daily_id"]))) ==
+              ["monitoring_location_id", "value", "daily_id"]
+        # a property the result lacks is left out
+        @test names(DataRetrieval._arrange_cols(df, ["value", "nope"], "daily_id")) ==
+              ["value", "geometry"]
+    end
+
+    @testset "snake_case names" begin
+        # (Python test_to_snake_case)
+        for (name, expected) in (("waterLevelObs", "water_level_obs"),
+                                 ("monitoring_location_id", "monitoring_location_id"),
+                                 ("value", "value"), ("navd88", "navd88"),
+                                 ("someField", "some_field"), ("PascalCase", "pascal_case"),
+                                 ("someXMLField", "some_xmlfield"))
+            @test DataRetrieval._to_snake_case(name) == expected
+        end
+        # a camelCase column is typed by the snake_case name the dialect knows
+        df = DataFrame(sampleTime=["2024-01-01T10:00:00-05:00"])
+        out, _ = DataRetrieval._finalize_ogc(df, _meta; mode=_plain, output_id="x_id",
+            columns=DataRetrieval.OgcColumns(time_cols=Set(["sample_time"])))
+        @test names(out) == ["sample_time"] && out.sample_time == [DateTime(2024, 1, 1, 15)]
+    end
+
+    @testset "max_rows bounds the combined result" begin
+        # (Python test_finalize_ogc_truncates_combined_to_max_rows)
+        frame = DataFrame(id=[string(i) for i in 0:9])
+        out, meta = DataRetrieval._finalize_ogc(frame, _meta; mode=_plain, output_id="thing_id",
+            convert_type=false, collection="things", max_rows=3)
+        @test nrow(out) == 3
+        @test meta isa DataRetrieval.Metadata
+        @test names(out) == ["thing_id"]
+    end
+
+    @testset "rows are sorted by time, then location" begin
+        df = DataFrame(time=["2025-01-02", "2025-01-01", "2025-01-01"],
+                       monitoring_location_id=["A", "B", "A"], value=["3", "2", "1"])
+        out, _ = DataRetrieval._finalize_ogc(df, _meta; mode=_plain, output_id="daily_id",
+                                             columns=_water_columns)
+        @test out.value == [1.0, 2.0, 3.0]
+        # no time column: the order is as it came
+        out, _ = DataRetrieval._finalize_ogc(DataFrame(value=["2", "1"]), _meta; mode=_plain,
+                                             output_id="daily_id", columns=_water_columns)
+        @test out.value == [2.0, 1.0]
+    end
+
+    @testset "convert_type=false leaves the values as sent" begin
+        df = DataFrame(time=["2025-01-01T00:00:00-05:00"], value=["1.5"])
+        out, _ = DataRetrieval._finalize_ogc(df, _meta; mode=_plain, output_id="x_id",
+                                             columns=_water_columns, convert_type=false)
+        @test out.time == ["2025-01-01T00:00:00-05:00"] && out.value == ["1.5"]
+    end
+
+    @testset "the Python fixtures give typed results" begin
+        fixtures = JSON.parsefile(joinpath(@__DIR__, "fixtures", "waterdata_ogc_fixtures.json"))
+        out(name) = DataRetrieval._finalize_ogc(
+            DataRetrieval._feature_page(fixtures[name], _plain), _meta; mode=_plain,
+            output_id="x_id", columns=_water_columns)[1]
+
+        continuous = out("continuous")
+        @test eltype(continuous.time) == Union{Missing,DateTime}
+        @test DateTime(2025, 9, 22, 16) in continuous.time
+        @test eltype(continuous.value) == Union{Missing,Float64}
+        @test eltype(continuous.last_modified) == Union{Missing,DateTime}
+        # fractional seconds are kept to the millisecond
+        @test continuous.last_modified[1] == DateTime(2026, 1, 8, 21, 21, 9, 233)
+
+        daily = out("daily")
+        @test eltype(daily.time) == Union{Missing,Date}
+        @test daily.time[1] == Date(2025, 12, 26)
+
+        # a date and a year as the service sends them stay as sent
+        sites = out("monitoring-locations")
+        @test sites.construction_date[1] == "1955"
+        @test eltype(sites.altitude) == Union{Missing,Float64}
+
+        # integers stay integers outside the numeric columns
+        field = out("field-measurements")
+        @test eltype(field.year) == Union{Missing,Int64}
+
+        # a list-valued property is kept as it came
+        @test out("time-series-metadata").thresholds[1] == []
+        @test ["GHNOTASSCPKQ"] in out("peaks").qualifier
+
+        # time-series-methods: begin and end are one type, so `end - begin` works
+        methods = out("time-series-methods")
+        @test eltype(methods.begin) == eltype(methods.end) == Union{Missing,DateTime}
+        @test all(!ismissing, methods.end .- methods.begin)
+    end
+end

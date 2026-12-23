@@ -14,6 +14,8 @@ include("utilities.jl")
 include("transport.jl")
 include("csv.jl")
 include("validation.jl")
+include("time.jl")
+include("ogc_results.jl")
 export set_token!, clear_token!
 export DataRetrievalError, HTTPError, HTTPStatusError, TransientError, RateLimited,
        ServiceUnavailable, NetworkError, ConnectionError, CertificateError,

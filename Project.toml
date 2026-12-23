@@ -29,3 +29,4 @@ GeoDataFrames = "62cb38b5-d8d2-4862-a48e-6a340996859f"
 
 [extensions]
 NLDIGeoDataFramesExt = "GeoDataFrames"
+OgcGeoDataFramesExt = "GeoDataFrames"

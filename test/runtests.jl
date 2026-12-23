@@ -36,6 +36,8 @@ if GROUP in ("offline", "all")
                 include("transport_tests.jl")
                 include("validation_tests.jl")
                 include("csv_tests.jl")
+                include("time_tests.jl")
+                include("ogc_results_tests.jl")
                 include("manifest_tests.jl")
                 include("live_support_tests.jl")
             end
