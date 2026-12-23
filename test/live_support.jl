@@ -16,6 +16,7 @@ module LiveSupport
 
 using DataFrames: DataFrame, nrow
 using DataRetrieval
+using DataRetrieval: status_code, isretryable
 using HTTP
 
 export SmokeQuery, Outcome, QueryTimeout, frame, keys_present, run_query,
@@ -89,6 +90,14 @@ outage_reason(e::HTTP.StatusError) =
 outage_reason(e::HTTP.TimeoutError) = "timeout"
 outage_reason(e::HTTP.ConnectError) = "connection failed: " * sprint(showerror, e.cause)
 outage_reason(e::QueryTimeout) = sprint(showerror, e)
+# The package's own typed errors (what a live call raises once its retries are used up).
+outage_reason(e::DataRetrieval.RateLimited) = "HTTP $(status_code(e))"
+outage_reason(e::DataRetrieval.ServiceUnavailable) = "HTTP $(status_code(e))"
+# A connection failure is an outage unless trying again cannot help (an unknown host).
+# A certificate error is never an outage: the call would fail the same way every time.
+outage_reason(e::DataRetrieval.ConnectionError) =
+    isretryable(e) ? "connection failed: " * first(e.message, 120) : nothing
+outage_reason(e::DataRetrieval.PaginationError) = isretryable(e) ? outage_reason(e.cause) : nothing
 
 """
     LiveSettings(; retries, delay, timeout)

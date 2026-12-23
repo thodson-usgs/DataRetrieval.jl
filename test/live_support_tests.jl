@@ -56,6 +56,36 @@
         end
     end
 
+    @testset "the package's typed errors are classified the same way" begin
+        outages = Pair{String,Any}[
+            "HTTP 429" => DataRetrieval.RateLimited("slow down"),
+            "HTTP 503" => DataRetrieval.ServiceUnavailable("down"),
+            "HTTP 502" => DataRetrieval.ServiceUnavailable("gateway"; status=502),
+            "connection failed" => DataRetrieval.ConnectionError("could not reach"),
+            "HTTP 503" => DataRetrieval.PaginationError(
+                "page 2", 1, DataRetrieval.ServiceUnavailable("down")),
+        ]
+        for (reason, err) in outages
+            o = run_query(query(() -> throw(err)), fast; sleep=record_sleep)
+            @test o.status == :skipped
+            @test occursin(reason, o.detail)
+        end
+        failures = Any[
+            DataRetrieval.HTTPStatusError("not found"; status=404),
+            DataRetrieval.CertificateError("untrusted"),
+            DataRetrieval.ConnectionError("no such host"; permanent=true),
+            DataRetrieval.URLTooLong("long"),
+            DataRetrieval.LinkError("refused"),
+            DataRetrieval.PaginationError("page 2", 1, ErrorException("bug")),
+        ]
+        for err in failures
+            calls = Ref(0)
+            o = run_query(query(() -> (calls[] += 1; throw(err))), fast; sleep=record_sleep)
+            @test o.status == :failed
+            @test calls[] == 1
+        end
+    end
+
     @testset "a call that outlives the deadline is skipped" begin
         slow = LiveSettings(retries=0, delay=0.0, timeout=0.2)
         o = run_query(query(() -> (sleep(30); (ok_frame, nothing))), slow; sleep=record_sleep)
