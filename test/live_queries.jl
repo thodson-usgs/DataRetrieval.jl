@@ -38,6 +38,74 @@ function nldi_small_source(f)
     end
 end
 
+
+# ── Configuration and API version monitors ───────────────────────────────────
+#
+# Ported from python-dataretrieval's waterdata_endpoints_test.py. An old API version keeps
+# answering after USGS publishes a new one, so no other test fails when that happens.
+# Each check reads the service, not the package.
+
+_split_version(url) = (m = match(r"^(.*?)/(v\d+)(?=[/?#]|$)", url);
+                       m === nothing ? error("no version segment in $(repr(url))") :
+                       (String(m[1]) * "/", String(m[2])))
+
+# The version in the `self` link of a root document, such as `.../ogcapi/v1?f=json`.
+function served_version(root)
+    reply = DataRetrieval._custom_get(string(root, "?f=json"))
+    links = get(JSON.parse(String(copy(reply.body))), "links", Any[])
+    hrefs = [l["href"] for l in links if get(l, "rel", "") == "self"]
+    isempty(hrefs) && error("$root published no self link")
+    return last(_split_version(first(hrefs)))
+end
+
+# Each monitor makes its requests in `call`, so an outage is skipped, and judges the answer
+# in `check`, which only compares.
+
+# The API the package requests by default is the one the service serves by default.
+function default_version_call()
+    root, requested = _split_version(DataRetrieval._ogc_api_url())
+    return (requested=requested, served=served_version(root))
+end
+
+default_version_check(v) = v.served == v.requested ? nothing :
+    "the ogcapi API now serves $(v.served) by default; this package requests " *
+    "$(v.requested). Move OGC_API_VERSION in src/endpoints.jl to $(v.served), after " *
+    "checking the $(v.served) release notes for dropped or renamed fields."
+
+# The version the package requests still returns data. Checked on content, because OGC
+# responds with 200 and an empty body for a version that does not exist.
+function requested_version_call()
+    url = DataRetrieval._ogc_api_url()
+    reply = DataRetrieval._custom_get(string(url, "/collections"))
+    parsed = JSON.parse(String(copy(reply.body)))
+    return (url=url, collections=length(get(parsed, "collections", Any[])))
+end
+
+requested_version_check(v) = v.collections > 0 ? nothing :
+    "$(v.url)/collections returned no collections, so the " *
+    "$(last(_split_version(v.url))) ogcapi this package requests has stopped serving."
+
+# Statistics has no root document, so probe it. `/statistics/vN` answers 404 even when vN
+# exists, so ask for `/docs`. A version beyond the one requested must not exist yet.
+function statistics_version_call()
+    url = DataRetrieval._statistics_api_url()
+    root, current = _split_version(url)
+    following = string("v", parse(Int, current[2:end]) + 1)
+    DataRetrieval._custom_get(string(url, "/docs"))   # raises if the version is gone
+    status = try
+        DataRetrieval._custom_get(string(root, following, "/docs"),
+                                  retry_statuses=Set{Int}()).status
+    catch e
+        e isa DataRetrieval.HTTPStatusError && !(e isa DataRetrieval.RateLimited) ?
+            DataRetrieval.status_code(e) : rethrow()
+    end
+    return (following=following, status=status)
+end
+
+statistics_version_check(v) = v.status == 404 ? nothing :
+    "the statistics service now responds to $(v.following)/docs with HTTP $(v.status); " *
+    "check whether the package should move to $(v.following)."
+
 const OGC_MONITORING_COLUMNS = ("monitoring_location_id", "parameter_code", "value")
 
 const SMOKE_QUERIES = SmokeQuery[
@@ -194,4 +262,28 @@ const SMOKE_QUERIES = SmokeQuery[
         () -> NLDI.search(feature_source="WQP", feature_id="USGS-054279485", find="basin",
                           as_json=true),
         keys_present("type", "features")),
+
+    # ── Configuration ─────────────────────────────────────────────────────────
+    # Real calls through `with_config`, so the block reaches the request.
+    SmokeQuery(WaterData.daily,
+        () -> with_config(Configuration(:waterdata; retries=1, stall_timeout=30),
+                          Configuration(progress=false)) do
+            WaterData.daily(monitoring_location_id=GAGE, parameter_code="00060",
+                            time="2025-01-01/2025-01-03", limit=5)
+        end,
+        frame(OGC_MONITORING_COLUMNS...); label="with_config block"),
+    SmokeQuery(WQP.sites,
+        () -> with_config(Configuration(:wqp; retries=1)) do
+            WQP.sites(siteid=WQP_SITE)
+        end,
+        frame("MonitoringLocationIdentifier"); label="with_config block"),
+    SmokeQuery(WaterData.ogc_requests,
+        () -> (DataRetrieval.show_configuration(devnull); WaterData.ogc_requests()),
+        keys_present("type", "properties"); label="after show_configuration"),
+    SmokeQuery(WaterData.ogc_requests, default_version_call, default_version_check;
+               label="ogcapi default version"),
+    SmokeQuery(WaterData.ogc_requests, requested_version_call, requested_version_check;
+               label="ogcapi requested version serves data"),
+    SmokeQuery(WaterData.stats_por, statistics_version_call, statistics_version_check;
+               label="statistics version"),
 ]

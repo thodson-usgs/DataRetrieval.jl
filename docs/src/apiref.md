@@ -51,6 +51,26 @@ isretryable
 Metadata
 ```
 
+## Configuration
+
+How to set the API key, retries, stall timeout, concurrency and progress for a block of
+code, from the environment or from a file. See the [Configuration](configuration.md)
+guide.
+
+```@meta
+CurrentModule = DataRetrieval
+```
+
+```@docs
+Configuration
+with_config
+load_profile
+show_configuration
+config_path
+set_token!
+clear_token!
+```
+
 ## WQP Functions
 Functions that are related to the
 [Water Quality Portal](https://waterqualitydata.us/).
