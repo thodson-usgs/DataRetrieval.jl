@@ -125,6 +125,7 @@ combined_metadata
 reference_table
 stats_por
 stats_date_range
+ratings
 ```
 
 ## NLDI Functions
