@@ -9,7 +9,7 @@
     @testset "OGC JSON flattening (daily)" begin
         fixture_path = joinpath(@__DIR__, "fixtures", "waterdata_daily.json")
         parsed = JSON.parsefile(fixture_path)
-        df = WaterData._flatten_ogc_features(parsed)
+        df = DataRetrieval._feature_page(parsed)
 
         @test nrow(df) == 3
         @test "monitoring_location_id" in string.(names(df))
@@ -28,15 +28,15 @@
     @testset "OGC rename/cast pipeline" begin
         fixture_path = joinpath(@__DIR__, "fixtures", "waterdata_daily.json")
         parsed = JSON.parsefile(fixture_path)
-        df = WaterData._flatten_ogc_features(parsed)
-        WaterData._rename_id!(df, "daily_id")
+        df, _ = WaterData._finish_ogc(
+            (DataRetrieval._feature_page(parsed), DataRetrieval.Metadata("https://x", 0.0, [])),
+            "daily_id"; collection="daily")
 
         @test "daily_id" in string.(names(df))
         @test !("id" in string.(names(df)))
-
-        WaterData._cast_columns!(df)
-        # value column should be numeric after casting
-        @test isa(df[1, :value], Union{Nothing, Float64})
+        # value is numeric and a day-long time is a Date after typing
+        @test eltype(df.value) == Union{Missing,Float64}
+        @test eltype(df.time) == Union{Missing,Date}
     end
 
     @testset "Samples CSV parsing" begin

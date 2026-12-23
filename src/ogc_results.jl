@@ -7,9 +7,11 @@
 # python-dataretrieval's `ogc/shaping.py`.
 #
 # Why the work is split this way: a result must have the same columns and types however
-# it was paged. A page builds its columns as they came (`Vector{Any}`), the pages are
-# joined, and only then is each column given one type from all its values. Typing a page
-# by itself would give a column of nulls a different type from the other pages.
+# it was paged. A page builds its columns as they came (`Vector{Any}`, geometry as the
+# GeoJSON object), the pages are joined, and only then is each column given one type from
+# all its values. Typing a page by itself would give a column of nulls a different type
+# from the other pages. The kind of result (`OgcResultMode`) is likewise decided once,
+# from the request, and applied in `_finalize_ogc`, so no page can change it.
 #
 # Geometry follows python-dataretrieval, which returns a GeoDataFrame when geopandas is
 # installed and a plain frame otherwise. Here the optional package is GeoDataFrames
@@ -20,9 +22,9 @@
 #   - with it, `geometry` holds GeoInterface geometries, is always there (missing for a
 #     feature without geometry), has CRS EPSG:4326, and comes right after `id`, which is
 #     first. A result with `skip_geometry` or from a collection without geometry is
-#     always the plain kind.
+#     always the plain kind, with no geometry column.
 
-import DataFrames: AbstractDataFrame, rename!, select
+import DataFrames: AbstractDataFrame, rename!, select, Not
 
 """
     OgcColumns(; time_cols, numerical_cols, sort_cols)
@@ -65,10 +67,12 @@ function _result_mode(; spatial::Bool, skip_geometry::Bool=false)
 end
 
 # `_as_geo_frame(df)` turns the GeoJSON `geometry` column of `df` into GeoInterface
-# geometries and gives the frame its CRS. Its one method is in `OgcGeoDataFramesExt`, so
-# the method exists exactly when GeoDataFrames is loaded.
+# geometries, and `_with_crs(df)` gives the frame its CRS (EPSG:4326; row selection and
+# renames drop frame metadata, so it is the last step). Their one method each is in
+# `OgcGeoDataFramesExt`, so they exist exactly when GeoDataFrames is loaded.
 function _as_geo_frame end
-_geo_available() = !isempty(methods(_as_geo_frame))
+function _with_crs end
+_geo_available() = Base.get_extension(@__MODULE__, :OgcGeoDataFramesExt) !== nothing
 
 # ── One page ─────────────────────────────────────────────────────────────────
 
@@ -107,16 +111,40 @@ _missing_for_null(x) = x === nothing ? missing : x
 _coordinates(geometry) =
     geometry isa AbstractDict ? _missing_for_null(get(geometry, "coordinates", nothing)) : missing
 
+# `df` with the `geometry` column as `mode` says: dropped, the coordinate lists, or (with
+# GeoDataFrames) geometries with a CRS, `id` then `geometry` first.
+function _shape_geometry(df::DataFrame, mode::OgcResultMode)
+    has = "geometry" in names(df)
+    if !mode.include_geometry
+        return has ? select(df, Not("geometry"); copycols=false) : df
+    end
+    if mode.geo
+        has || (df = hcat(df, DataFrame(geometry=Any[missing for _ in 1:nrow(df)])))
+        df = Base.invokelatest(_as_geo_frame, df)
+        # An empty result keeps the order of its schema, as in Python.
+        nrow(df) == 0 && return df
+        front = [n for n in ("id", "geometry") if n in names(df)]
+        return select(df, front, Not(front); copycols=false)
+    end
+    has || return df
+    coordinates = Any[_coordinates(g) for g in df.geometry]
+    all(ismissing, coordinates) && return select(df, Not("geometry"); copycols=false)
+    df = copy(df)
+    df[!, "geometry"] = coordinates
+    return df
+end
+
 """
-    _feature_page(body, mode) -> DataFrame
+    _feature_page(body) -> DataFrame
 
 The rows of one decoded response: a column for each property (nested objects flattened
 with `_`), an `id` column that is always there (missing when no feature has one), and
-`geometry` as `mode` says (see the header of this file). Every column is a
-`Vector{Any}` holding the values as they came, a JSON `null` being `missing`. A
-response with no features is an empty frame with no columns.
+`geometry`, the GeoJSON geometry object of each feature, when any feature has one. Every
+column is a `Vector{Any}` holding the values as they came, a JSON `null` being `missing`.
+A response with no features is an empty frame with no columns. How geometry is returned
+is decided later, by [`_finalize_ogc`](@ref).
 """
-function _feature_page(body, mode::OgcResultMode)
+function _feature_page(body)
     features = _extract_features(body)
     features === nothing && return DataFrame()
     n = length(features)
@@ -135,21 +163,12 @@ function _feature_page(body, mode::OgcResultMode)
             column(name)[i] = _missing_for_null(value)
         end
         ids[i] = _missing_for_null(get(feature, "id", nothing))
-        if mode.include_geometry
-            raw = get(feature, "geometry", nothing)
-            geometry[i] = mode.geo ? _missing_for_null(raw) : _coordinates(raw)
-        end
+        geometry[i] = _missing_for_null(get(feature, "geometry", nothing))
     end
     # The feature's `id` takes the place of a property called `id`.
     "id" in order || push!(order, "id")
     columns["id"] = ids
-    if mode.geo
-        # A spatial frame has `id` first, then `geometry`, then the properties.
-        filter!(!=("id"), order)
-        pushfirst!(order, "geometry")
-        pushfirst!(order, "id")
-        columns["geometry"] = geometry
-    elseif mode.include_geometry && any(!ismissing, geometry)
+    if any(!ismissing, geometry)
         push!(order, "geometry")
         columns["geometry"] = geometry
     end
@@ -339,8 +358,9 @@ The one place the result of an OGC call is shaped, from the joined pages `frame`
 3. with `convert_type`, time and number columns are typed ([`_type_cols!`](@ref));
 4. `id` is renamed to `output_id` and the columns ordered ([`_arrange_cols`](@ref));
 5. rows are sorted by `columns.sort_cols`, and cut to `max_rows` if that is given;
-6. with GeoDataFrames loaded and `mode.geo`, `geometry` holds geometries and the frame
-   carries its CRS (EPSG:4326).
+6. `geometry` is dropped, or kept as the GeoJSON coordinate lists, or (with GeoDataFrames
+   loaded) GeoInterface geometries with `id` and `geometry` first and the CRS EPSG:4326 on
+   the frame.
 
 `mode` is the [`OgcResultMode`](@ref) the pages were parsed with. `max_rows` applies to
 the combined frame, so it bounds the total however the result was paged.
@@ -357,9 +377,8 @@ function _finalize_ogc(frame::DataFrame, meta::Metadata; mode::OgcResultMode,
         name == "geometry" || (df[!, name] = _narrow(df[!, name]))
     end
     convert_type && _type_cols!(df, columns)
-    df = _arrange_cols(df, properties, output_id; extra_id_cols)
+    df = _arrange_cols(_shape_geometry(df, mode), properties, output_id; extra_id_cols)
     df = _sort_rows(df, columns)
     max_rows === nothing || (df = first(df, max_rows))
-    mode.geo && (df = _as_geo_frame(df))
-    return df, meta
+    return (mode.geo ? Base.invokelatest(_with_crs, df) : df), meta
 end

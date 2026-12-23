@@ -7,7 +7,7 @@ module OgcGeoDataFramesExt
 using DataRetrieval
 using GeoDataFrames
 using DataFrames: DataFrame, metadata!
-import GeoInterface as GI
+const GI = GeoDataFrames.GeoInterface
 
 const WGS84 = GeoDataFrames.EPSG(4326)
 
@@ -32,15 +32,22 @@ function _geometry(g::AbstractDict)
     return wrapper(_floats(g["coordinates"]))
 end
 
-# Called by `DataRetrieval._finalize_ogc` for a result whose mode is geospatial.
+# Called by `DataRetrieval._finalize_ogc` for a result with geometry: the GeoJSON objects
+# of the `geometry` column as GeoInterface geometries.
 function DataRetrieval._as_geo_frame(df::DataFrame)
     out = copy(df)
-    out[!, "geometry"] = [ismissing(g) ? missing : _geometry(g) for g in df[!, "geometry"]]
-    metadata!(out, "crs", WGS84; style=:note)
-    metadata!(out, "GEOINTERFACE:crs", WGS84; style=:note)
-    metadata!(out, "geometrycolumns", (:geometry,); style=:note)
-    metadata!(out, "GEOINTERFACE:geometrycolumns", (:geometry,); style=:note)
+    out[!, "geometry"] = Any[ismissing(g) ? missing : _geometry(g) for g in df[!, "geometry"]]
     return out
+end
+
+# The CRS of the result (EPSG:4326, the CRS Water Data publishes), in the metadata keys
+# GeoDataFrames and GeoInterface read.
+function DataRetrieval._with_crs(df::DataFrame)
+    metadata!(df, "crs", WGS84; style=:note)
+    metadata!(df, "GEOINTERFACE:crs", WGS84; style=:note)
+    metadata!(df, "geometrycolumns", (:geometry,); style=:note)
+    metadata!(df, "GEOINTERFACE:geometrycolumns", (:geometry,); style=:note)
+    return df
 end
 
 end

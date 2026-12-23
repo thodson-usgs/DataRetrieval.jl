@@ -40,6 +40,8 @@ if GROUP in ("offline", "all")
                 include("ogc_results_tests.jl")
                 include("manifest_tests.jl")
                 include("live_support_tests.jl")
+                # Last: loading GeoDataFrames switches on its extensions for later tests.
+                include("ogc_geo_tests.jl")
             end
         end
     end

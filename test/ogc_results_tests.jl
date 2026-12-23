@@ -9,7 +9,7 @@
 # the last testset, through the fake HTTP seam.
 
 const _plain = DataRetrieval._result_mode(spatial=true, skip_geometry=true)
-const _spatial = DataRetrieval._result_mode(spatial=true)
+const _spatial = DataRetrieval.OgcResultMode(true, false)
 const _meta = DataRetrieval.Metadata("https://example.test/q", 0.1, Pair{String,String}[])
 const _water_columns = DataRetrieval.OgcColumns(
     time_cols=Set(["begin", "begin_utc", "end", "end_utc", "last_modified", "time"]),
@@ -38,7 +38,7 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
 
         @testset "a body with no features key is an empty frame" begin
             # (Python test_get_resp_data_handles_missing_features_key)
-            df = DataRetrieval._feature_page(Dict("numberReturned" => 1, "links" => []), _plain)
+            df = DataRetrieval._feature_page(Dict("numberReturned" => 1, "links" => []))
             @test df isa DataFrame && isempty(df) && ncol(df) == 0
         end
 
@@ -46,7 +46,7 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
             # (Python test_get_resp_data_always_materializes_id_column)
             body = _page(Dict("properties" => Dict("val" => "a")),
                          Dict("properties" => Dict("val" => "b")))
-            df = DataRetrieval._feature_page(body, _plain)
+            df = DataRetrieval._feature_page(body)
             @test "id" in names(df)
             @test all(ismissing, df.id)
             @test df.val == ["a", "b"]
@@ -55,47 +55,63 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
         @testset "nested properties are flattened with underscores" begin
             # (Python test_get_resp_data_flattens_nested_properties)
             body = _page(_feature("feature-1", Dict("station" => Dict("code" => "A"), "value" => 1)))
-            df = DataRetrieval._feature_page(body, _plain)
+            df = DataRetrieval._feature_page(body)
             @test names(df) == ["value", "station_code", "id"]
             @test df[1, :] |> NamedTuple == (value=1, station_code="A", id="feature-1")
         end
 
         @testset "null becomes missing" begin
             body = _page(_feature("a", Dict("v" => nothing, "w" => 1)))
-            df = DataRetrieval._feature_page(body, _plain)
+            df = DataRetrieval._feature_page(body)
             @test isequal(df.v, [missing])
         end
 
         @testset "a feature that lacks a property has it missing" begin
             body = _page(_feature("a", Dict("v" => 1)), _feature("b", Dict("w" => 2)))
-            df = DataRetrieval._feature_page(body, _plain)
+            df = DataRetrieval._feature_page(body)
             @test isequal(df.v, [1, missing]) && isequal(df.w, [missing, 2])
         end
 
-        @testset "geometry is the coordinate list, and only if a feature has one" begin
+        @testset "geometry is kept as sent, and only if a feature has one" begin
             with_geometry = _page(_feature("a", Dict("v" => 1); geometry=_point(-89.4, 43.1)),
                                   _feature("b", Dict("v" => 2)))
-            df = DataRetrieval._feature_page(with_geometry, _spatial)
+            df = DataRetrieval._feature_page(with_geometry)
             @test names(df) == ["v", "id", "geometry"]
-            @test df.geometry[1] == [-89.4, 43.1] && ismissing(df.geometry[2])
-
+            @test df.geometry[1] == _point(-89.4, 43.1) && ismissing(df.geometry[2])
             without = _page(_feature("a", Dict("v" => 1)))
-            @test names(DataRetrieval._feature_page(without, _spatial)) == ["v", "id"]
-            # skip_geometry: no geometry column at all
-            @test names(DataRetrieval._feature_page(with_geometry, _plain)) == ["v", "id"]
+            @test names(DataRetrieval._feature_page(without)) == ["v", "id"]
         end
+    end
+
+    @testset "geometry without GeoDataFrames" begin
+        # (Python test_get_resp_data_* with geopandas absent)
+        body = _page(_feature("a", Dict("v" => 1); geometry=_point(-89.4, 43.1)),
+                     _feature("b", Dict("v" => 2)))
+        frame = DataRetrieval._feature_page(body)
+        plain_mode = DataRetrieval.OgcResultMode(true, false)
+        out, _ = DataRetrieval._finalize_ogc(frame, _meta; mode=plain_mode, output_id="x_id")
+        # the coordinate list, after the properties and the id
+        @test names(out) == ["v", "x_id", "geometry"]
+        @test out.geometry[1] == [-89.4, 43.1] && ismissing(out.geometry[2])
+        # skip_geometry, or a collection without geometry: no column at all
+        out, _ = DataRetrieval._finalize_ogc(frame, _meta; mode=_plain, output_id="x_id")
+        @test names(out) == ["v", "x_id"]
+        # no feature has geometry: no column
+        out, _ = DataRetrieval._finalize_ogc(DataRetrieval._feature_page(_page(_feature("a", Dict("v" => 1)))),
+                                             _meta; mode=plain_mode, output_id="x_id")
+        @test names(out) == ["v", "x_id"]
     end
 
     @testset "a result has the same types however it was paged" begin
         # (Python test_walk_pages_types_a_column_the_same_however_it_was_paged)
         page1 = DataRetrieval._feature_page(
-            _page(_feature("1", Dict("val" => "a", "unit" => "ft"))), _plain)
+            _page(_feature("1", Dict("val" => "a", "unit" => "ft"))))
         page2 = DataRetrieval._feature_page(
-            _page(_feature("2", Dict("val" => nothing, "unit" => nothing))), _plain)
+            _page(_feature("2", Dict("val" => nothing, "unit" => nothing))))
         paged = DataRetrieval._concat_pages([page1, page2])
         one_page = DataRetrieval._feature_page(
             _page(_feature("1", Dict("val" => "a", "unit" => "ft")),
-                  _feature("2", Dict("val" => nothing, "unit" => nothing))), _plain)
+                  _feature("2", Dict("val" => nothing, "unit" => nothing))))
         out_paged, _ = DataRetrieval._finalize_ogc(paged, _meta; mode=_plain, output_id="thing_id")
         out_one, _ = DataRetrieval._finalize_ogc(one_page, _meta; mode=_plain, output_id="thing_id")
         @test eltype(out_paged.val) == eltype(out_one.val) == Union{Missing,String}
@@ -109,8 +125,8 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
         @test eltype(out.val) == Union{Missing,String}
 
         # a column of numbers: whole on one page, fractional on another
-        a = DataRetrieval._feature_page(_page(_feature("1", Dict("n" => 1))), _plain)
-        b = DataRetrieval._feature_page(_page(_feature("2", Dict("n" => 2.5))), _plain)
+        a = DataRetrieval._feature_page(_page(_feature("1", Dict("n" => 1))))
+        b = DataRetrieval._feature_page(_page(_feature("2", Dict("n" => 2.5))))
         out, _ = DataRetrieval._finalize_ogc(DataRetrieval._concat_pages([a, b]), _meta;
                                              mode=_plain, output_id="thing_id")
         @test eltype(out.n) == Union{Missing,Float64} && out.n == [1.0, 2.5]
@@ -222,7 +238,7 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
     @testset "the Python fixtures give typed results" begin
         fixtures = JSON.parsefile(joinpath(@__DIR__, "fixtures", "waterdata_ogc_fixtures.json"))
         out(name) = DataRetrieval._finalize_ogc(
-            DataRetrieval._feature_page(fixtures[name], _plain), _meta; mode=_plain,
+            DataRetrieval._feature_page(fixtures[name]), _meta; mode=_plain,
             output_id="x_id", columns=_water_columns)[1]
 
         continuous = out("continuous")
