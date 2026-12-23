@@ -182,11 +182,19 @@ _asset_href(feature) = begin
     href isa AbstractString && !isempty(href) ? String(href) : nothing
 end
 
+# Names Windows treats as devices (`CON`, `NUL.rdb`), whatever the platform: a catalog ID
+# should not mean a different file on a different machine.
+const _WINDOWS_DEVICE_NAME = r"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\.|$)"i
+
 # Where feature `fid` is saved under `directory`. The ID comes from the catalog response:
-# one with a path separator or drive names a file outside `directory`, and `""`, `.` and
-# `..` name a directory.
+# one with a path separator or drive names a file outside `directory`, `""`, `.` and
+# `..` name a directory, and control characters, a trailing dot or space, a device name
+# or an over-long name are not portable file names.
 function _rating_file_path(directory::AbstractString, fid::AbstractString)
-    plain = !(fid in ("", ".", "..")) && !any(c -> c in ('/', '\\', ':', '\0'), fid)
+    plain = !(fid in ("", ".", "..")) &&
+            !any(c -> c in ('/', '\\', ':') || iscntrl(c), fid) &&
+            !endswith(fid, r"[. ]") && !occursin(_WINDOWS_DEVICE_NAME, fid) &&
+            ncodeunits(fid) <= 255
     plain || throw(ArgumentError(
         "Rating feature $(repr(fid)) cannot be saved under file_path, because its ID " *
         "is not a plain file name that would exist in the ratings catalog. Retrying " *

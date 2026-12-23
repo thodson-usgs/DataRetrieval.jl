@@ -267,7 +267,8 @@ end
     @testset "a feature id that is not a file name is skipped, and nothing is written outside" begin
         mktempdir() do tmp
             outside = joinpath(tmp, "escaped.rdb")
-            for escape in ("../escaped.rdb", outside, "..", ".", "sub/x.rdb", "..\\escaped.rdb")
+            for escape in ("../escaped.rdb", outside, "..", ".", "sub/x.rdb", "..\\escaped.rdb",
+                           "a\nb.rdb", "NUL.exsa.rdb", "x.rdb.", "x"^300)
                 body = search_body(feature(escape, BAD_ASSET),
                                    feature("USGS-01104475.exsa.rdb", GOOD_ASSET))
                 with_fake() do fake
