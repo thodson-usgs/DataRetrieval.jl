@@ -873,8 +873,8 @@ end
 end
 
 @testset "NLDI names the failed call and keeps the typed error" begin
-    # `_validate_data_source` reads the list of sources once; pre-fill it so the only
-    # request is the one under test.
+    # The data-source list is read once; pre-fill it so the only request is the one
+    # under test.
     saved = DataRetrieval.NLDI.AVAILABLE_DATA_SOURCES[]
     DataRetrieval.NLDI.AVAILABLE_DATA_SOURCES[] = ["nwissite"]
     try

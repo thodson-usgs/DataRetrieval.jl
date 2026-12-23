@@ -140,6 +140,7 @@ CurrentModule = DataRetrieval.NLDI
 flowlines
 basin
 features
+features_by_data_source
 search
 ```
 

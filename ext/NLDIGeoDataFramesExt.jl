@@ -6,6 +6,12 @@ import JSON
 
 # Implementation of the optional dependency extension hook
 function _to_geodataframe(feature_collection, fallback_df)
+    # An empty result has no file to read; it keeps the geometry column and the CRS.
+    if isempty(get(feature_collection, "features", Any[]))
+        empty = copy(fallback_df)
+        GeoDataFrames.metadata!(empty, "crs", GeoDataFrames.GeoFormatTypes.EPSG(4326); style=:note)
+        return empty
+    end
     try
         # feature_collection is a Dict representing GeoJSON
         geojson_str = JSON.json(feature_collection)
