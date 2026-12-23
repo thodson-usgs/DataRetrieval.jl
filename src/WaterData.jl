@@ -15,7 +15,8 @@ import CSV
 using Dates
 
 # Import internal utilities from the parent module
-import .._custom_get, .._request, .._query_value
+import .._custom_get, .._request, .._query_value, .._header, .._metadata,
+       .._paginate, .._resolve_next_url, .._read_code_csv
 
 const BASE_URL = "https://api.waterdata.usgs.gov/samples-data"
 const OGC_BASE_URL = "https://api.waterdata.usgs.gov/ogcapi/v0"
@@ -115,40 +116,21 @@ function data(service; cql=nothing, ssl_check=true, kwargs...)
   query_params, no_paging = _prepare_ogc_query(kwargs, svc)
 
   if cql === nothing
-    df, response = _ogc_get(svc, output_id;
-                      ssl_check=ssl_check,
-                      _extra_query=query_params,
-                      no_paging=no_paging)
-    return df, response
+    return _ogc_get(svc, output_id;
+                    ssl_check=ssl_check,
+                    _extra_query=query_params,
+                    no_paging=no_paging)
   end
 
   cql_body = cql isa AbstractDict ? JSON.json(cql) : String(cql)
-  response = _request("POST", url;
-              body=cql_body,
-              headers=["Content-Type" => "application/query-cql-json"],
-              query=query_params,
-              ssl_check=ssl_check)
-
-  parsed = JSON.parse(String(response.body))
-  parsed_pages = Any[parsed]
-  if !no_paging
-    next_url = _next_link(parsed)
-    while next_url !== nothing
-      page_response = _custom_get(next_url; ssl_check=ssl_check)
-      page_parsed = JSON.parse(String(page_response.body))
-      push!(parsed_pages, page_parsed)
-      next_url = _next_link(page_parsed)
-    end
-  end
-
-  dfs = DataFrame[]
-  for page in parsed_pages
-    push!(dfs, _flatten_ogc_features(page))
-  end
-  df = isempty(dfs) ? DataFrame() : reduce((a, b) -> vcat(a, b; cols=:union), dfs)
-  _rename_id!(df, output_id)
-  _cast_columns!(df)
-  return df, response
+  cql_headers = ["Content-Type" => "application/query-cql-json"]
+  df = _ogc_pages(
+    () -> _request("POST", url; body=cql_body, headers=cql_headers,
+                   query=query_params, ssl_check=ssl_check),
+    cursor -> _request("POST", cursor; body=cql_body, headers=cql_headers,
+                       ssl_check=ssl_check, warn=false),
+    no_paging)
+  return _finish_ogc(df, output_id)
 end
 
 """
@@ -172,9 +154,9 @@ function ogc_requests(; endpoint="daily", request_type="queryables", ssl_check=t
   end
 
   url = string(OGC_BASE_URL, "/collections/", svc, "/", req_type)
-  response = _custom_get(url; ssl_check=ssl_check)
-  payload = JSON.parse(String(response.body))
-  return payload, response
+  reply = _custom_get(url; ssl_check=ssl_check)
+  payload = JSON.parse(String(reply.body))
+  return payload, _metadata(reply)
 end
 
 """
@@ -216,13 +198,13 @@ function codes(code_service; ssl_check=true)
     end
 
     url = string(BASE_URL, "/codeservice/", svc)
-    response = _custom_get(url;
-                           query_params=Dict("mimeType" => "application/json"),
-                           ssl_check=ssl_check)
+    reply = _custom_get(url;
+                        query_params=Dict("mimeType" => "application/json"),
+                        ssl_check=ssl_check)
 
-    parsed = JSON.parse(String(response.body))
+    parsed = JSON.parse(String(reply.body))
     data = get(parsed, "data", Any[])
-    return DataFrame(data), response
+    return DataFrame(data), _metadata(reply)
 end
 
 """
@@ -293,14 +275,12 @@ function samples(;
     end
 
     url      = string(BASE_URL, "/", svc, "/", prof)
-    response = _custom_get(url; query_params=query_params, ssl_check=ssl_check)
-    content_type = HTTP.header(response, "Content-Type", "")
+    reply = _custom_get(url; query_params=query_params, ssl_check=ssl_check)
+    content_type = something(_header(reply, "Content-Type"), "")
     if occursin("text/html", content_type)
         throw(ArgumentError("Received an HTML response instead of CSV data from Waterdata. This typically indicates an error page or a service issue."))
     end
-    df       = DataFrame(CSV.File(IOBuffer(response.body); comment="#",
-                                  ignoreemptyrows=true, stringtype=String))
-    return df, response
+    return _read_code_csv(reply.body), _metadata(reply)
 end
 
 """
@@ -497,39 +477,37 @@ end
 function _ogc_get(service::String, output_id::String; ssl_check=true, kwargs...)
   url = string(OGC_BASE_URL, "/collections/", service, "/items")
   query_params, no_paging = _prepare_ogc_query(kwargs, service)
-  parsed_pages, response = _collect_ogc_pages(url, query_params, ssl_check;
-                                                no_paging=no_paging)
-
-  dfs = DataFrame[]
-  for parsed in parsed_pages
-    push!(dfs, _flatten_ogc_features(parsed))
-  end
-  df = isempty(dfs) ? DataFrame() : reduce((a, b) -> vcat(a, b; cols=:union), dfs)
-
-  _rename_id!(df, output_id)
-  _cast_columns!(df)
-  return df, response
+  df = _ogc_pages(
+    () -> _custom_get(url; query_params=query_params, ssl_check=ssl_check),
+    cursor -> _custom_get(cursor; ssl_check=ssl_check, warn=false),
+    no_paging)
+  return _finish_ogc(df, output_id)
 end
 
-function _collect_ogc_pages(url::String,
-                             query_params::Dict{String,String},
-                             ssl_check::Bool;
-                             no_paging::Bool=false)
-  response = _custom_get(url; query_params=query_params, ssl_check=ssl_check)
-  parsed = JSON.parse(String(response.body))
-  pages = Any[parsed]
+# Fetch every page of an OGC collection. `first_page()` sends the request and
+# `next_page(url)` fetches a next-page link; both return a reply. Returns the
+# combined frame and its metadata. A page that fails after the first raises a
+# `PaginationError`; the pages so far are not returned.
+function _ogc_pages(first_page, next_page, no_paging)
+  return _paginate(first_page,
+                   reply -> _parse_ogc_page(reply, no_paging),
+                   next_page)
+end
 
-  if !no_paging
-    next_url = _next_link(parsed)
-    while next_url !== nothing
-      page_response = _custom_get(next_url; ssl_check=ssl_check)
-      page_parsed = JSON.parse(String(page_response.body))
-      push!(pages, page_parsed)
-      next_url = _next_link(page_parsed)
-    end
-  end
+function _finish_ogc(result, output_id)
+  df, meta = result
+  _rename_id!(df, output_id)
+  _cast_columns!(df)
+  return df, meta
+end
 
-  return pages, response
+# One page: its rows and the cursor (the next-page URL, or `nothing`).
+function _parse_ogc_page(reply, no_paging)
+  parsed = JSON.parse(String(copy(reply.body)))
+  parsed isa AbstractDict || throw(ArgumentError(
+    "expected a JSON object from the OGC API, got $(typeof(parsed))"))
+  cursor = no_paging ? nothing : _next_link(parsed, reply.url)
+  return _flatten_ogc_features(parsed), cursor
 end
 
 function _prepare_ogc_query(kwargs, service="")
@@ -574,23 +552,18 @@ function _prepare_ogc_query(kwargs, service="")
   return query_params, no_paging
 end
 
-function _next_link(parsed)
-  links = get(parsed, "links", Any[])
-  for link in links
-    if link isa AbstractDict
-      rel = lowercase(string(get(link, "rel", "")))
-      href = get(link, "href", nothing)
-      if rel == "next" && href !== nothing
-        href_str = String(href)
-        if startswith(href_str, "http://") || startswith(href_str, "https://")
-          return href_str
-        elseif startswith(href_str, "/")
-          return string("https://api.waterdata.usgs.gov", href_str)
-        else
-          return string(OGC_BASE_URL, "/", href_str)
-        end
-      end
-    end
+# The next-page URL of an OGC page, or `nothing` on the last page. A page with no
+# features ends the paging (a `next` link past the end would loop). The link is
+# response data, so it is checked before it is followed (see `_resolve_next_url`):
+# the same host, no downgrade from https, no embedded credentials.
+function _next_link(parsed, page_url)
+  isempty(get(parsed, "features", Any[])) && return nothing
+  for link in get(parsed, "links", Any[])
+    link isa AbstractDict || continue
+    get(link, "rel", nothing) == "next" || continue
+    href = get(link, "href", nothing)
+    (href === nothing || href == "") && return nothing
+    return _resolve_next_url(href, page_url; service="OGC")
   end
   return nothing
 end
@@ -683,25 +656,18 @@ function _stats_get(endpoint::String; ssl_check=true, expand_percentiles=true, k
     query_params[String(k)] = _query_value(v)
   end
 
-  response = _custom_get(url; query_params=query_params, ssl_check=ssl_check)
-  parsed = JSON.parse(String(response.body))
-
-  all_features = Any[]
-  append!(all_features, get(parsed, "features", Any[]))
-
-  if !no_paging
-    next_token = get(parsed, "next", nothing)
-    while next_token !== nothing && string(next_token) != ""
-      query_params["next"] = string(next_token)
-      page_response = _custom_get(url; query_params=query_params, ssl_check=ssl_check)
-      page_parsed = JSON.parse(String(page_response.body))
-      append!(all_features, get(page_parsed, "features", Any[]))
-      next_token = get(page_parsed, "next", nothing)
-    end
+  # The statistics API pages with a `next` token passed back as a query parameter.
+  function parse_page(reply)
+    parsed = JSON.parse(String(copy(reply.body)))
+    token = no_paging ? nothing : get(parsed, "next", nothing)
+    cursor = token === nothing || string(token) == "" ? nothing : string(token)
+    return _flatten_stats(parsed), cursor
   end
-
-  parsed_all = Dict("features" => all_features)
-  df = _flatten_stats(parsed_all)
+  df, meta = _paginate(
+    () -> _custom_get(url; query_params=query_params, ssl_check=ssl_check),
+    parse_page,
+    token -> _custom_get(url; query_params=merge(query_params, Dict("next" => token)),
+                         ssl_check=ssl_check, warn=false))
 
   if expand_percentiles
     computation_col = _find_column(df, "computation")
@@ -725,7 +691,7 @@ function _stats_get(endpoint::String; ssl_check=true, expand_percentiles=true, k
     end
   end
 
-  return df, response
+  return df, meta
 end
 
 function _drop_column!(df::DataFrame, col::String)

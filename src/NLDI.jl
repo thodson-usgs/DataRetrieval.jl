@@ -16,7 +16,7 @@ import JSON
 import DataFrames: DataFrame, names, nrow, rename!
 
 # Import internal utilities from the parent module
-import .._custom_get, .._query_value
+import .._custom_get, .._query_value, .._metadata, .._GATEWAY_STATUSES
 
 const API_BASE_URL = "https://api.water.usgs.gov/nldi/linked-data"
 const CRS = "EPSG:4326"
@@ -26,8 +26,8 @@ function _fetch_data_sources_once!()
     if isnothing(AVAILABLE_DATA_SOURCES[])
         url = string(API_BASE_URL, "/")
         try
-            response = _custom_get(url)
-            parsed = JSON.parse(String(response.body))
+            reply = _custom_get(url, retry_statuses=_GATEWAY_STATUSES)
+            parsed = JSON.parse(String(reply.body))
             sources = get(parsed, "sources", Any[])
             AVAILABLE_DATA_SOURCES[] = [String(get(s, "source", "")) for s in sources]
         catch
@@ -257,11 +257,8 @@ end
 # ---------------------------------------------------------------------------
 
 function _query_nldi(url, query_params, err_msg)
-    response = _custom_get(url, query_params=query_params)
-    if response.status != 200
-        throw(ErrorException(string(err_msg, ". API returned status ", response.status)))
-    end
-    return JSON.parse(String(response.body)), response
+    reply = _custom_get(url, query_params=query_params, retry_statuses=_GATEWAY_STATUSES)
+    return JSON.parse(String(reply.body)), _metadata(reply)
 end
 
 function _features_to_df(feature_collection)

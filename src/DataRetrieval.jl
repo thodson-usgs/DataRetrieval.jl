@@ -3,6 +3,7 @@ module DataRetrieval
 import HTTP
 import JSON
 import DataFrames
+import DataFrames: DataFrame, nrow
 import CSV
 using Dates
 
@@ -11,6 +12,7 @@ include("errors.jl")
 include("metadata.jl")
 include("utilities.jl")
 include("transport.jl")
+include("csv.jl")
 export set_token!, clear_token!
 export DataRetrievalError, HTTPError, HTTPStatusError, TransientError, RateLimited,
        ServiceUnavailable, NetworkError, ConnectionError, CertificateError,

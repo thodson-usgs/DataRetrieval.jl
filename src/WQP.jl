@@ -12,7 +12,8 @@ import DataFrames: DataFrame, names
 import CSV
 
 # Import internal utilities from the parent module
-import .._custom_get, .._query_value
+import .._custom_get, .._query_value, .._header, .._metadata, .._read_code_csv
+import .._GATEWAY_STATUSES
 
 """
     url(service; legacy=true)
@@ -57,8 +58,7 @@ end
     data(service; legacy=true, ssl_check=true, kwargs...)
 """
 function data(service; legacy=true, ssl_check=true, kwargs...)
-    df, response = _generic_call(service, Dict(kwargs...); legacy=legacy, ssl_check=ssl_check)
-    return df, response
+    return _generic_call(service, Dict(kwargs...); legacy=legacy, ssl_check=ssl_check)
 end
 
 """
@@ -159,15 +159,15 @@ function _generic_call(service, query_params; legacy=true, ssl_check=true)
     # construct the base query URL
     request_url = url(service; legacy=legacy)
     # do the GET request
-    response = _custom_get(request_url, query_params=normalized_query, ssl_check=ssl_check)
-    
-    content_type = HTTP.header(response, "Content-Type", "")
+    # WQP answers a rejected query with a 500, so only gateway statuses are re-sent.
+    reply = _custom_get(request_url, query_params=normalized_query, ssl_check=ssl_check,
+                        retry_statuses=_GATEWAY_STATUSES)
+
+    content_type = something(_header(reply, "Content-Type"), "")
     if occursin("text/html", content_type)
         throw(ArgumentError("Received an HTML response instead of CSV data from Wqp. This typically indicates an error page or a service issue."))
     end
-    df = DataFrame(CSV.File(response.body; comment="#", ignoreemptyrows=true,
-                            stringtype=String))
-    return df, response
+    return _read_code_csv(reply.body), _metadata(reply)
 end
 
 function _map_key!(d, old, new)
