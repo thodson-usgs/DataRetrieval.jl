@@ -15,6 +15,8 @@ include("helpers.jl")
 using .TestHelpers
 include("live_support.jl")
 using .LiveSupport
+include("timezone_lists.jl")
+using .TimeZoneLists
 include("live_queries.jl")
 
 const GROUP = lowercase(get(ENV, "DATARETRIEVAL_TEST_GROUP", "offline"))

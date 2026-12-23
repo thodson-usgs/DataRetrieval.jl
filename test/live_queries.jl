@@ -40,20 +40,66 @@ end
 
 const OGC_MONITORING_COLUMNS = ("monitoring_location_id", "parameter_code", "value")
 
+# `frame` plus the types of some columns: `value` is always floating point, a time of day
+# is a UTC `DateTime` and a date-only time is a `Date`, however the result was paged.
+function typed_frame(columns...; types)
+    base = frame(columns...)
+    return function (result)
+        problem = base(result)
+        problem === nothing || return problem
+        for (name, T) in types
+            col = result[!, name]
+            nonmissing(eltype(col)) <: T ||
+                return "column $name is $(eltype(col)), expected $T"
+        end
+        return nothing
+    end
+end
+nonmissing(T) = Base.nonmissingtype(T)
+
+# The zone code resolves Pacific samples that the services write with their own codes
+# (Guam `GST`, American Samoa `ZP-11`), and the table still matches the published lists
+# (python-dataretrieval's `test_pacific_times_resolve` and
+# `test_published_list_matches_the_snapshot`). The zone code is internal and is used by
+# the samples and WQP functions, so the checks are filed under `WaterData.samples`.
+function pacific_samples_resolve(location, zone)
+    df, _ = WaterData.samples(service="results", profile="fullphyschem",
+                              monitoring_location_identifier=location)
+    out = DataRetrieval._attach_datetime_columns(df)
+    timed = out[.!ismissing.(out.Activity_StartTime), :]
+    zone in timed.Activity_StartTimeZone || return "no row has zone $zone"
+    return all(!ismissing, timed.Activity_StartDateTime) ? nothing :
+           "some timed rows have no UTC time"
+end
+
+function published_zone_lists()
+    get(url) = HTTP.get(url; retries=0, readtimeout=60, redirect=true).body
+    usgs = usgs_zone_list(get(USGS_ZONE_URL))
+    wqx = wqx_zone_list(get(WQX_ZONE_URL))
+    wqx_wins = Set(["SST", "BST"])
+    stale = [c for (c, m) in wqx if DataRetrieval._zone_offset(c) != m]
+    append!(stale, [c for (c, m) in usgs if !(c in wqx_wins) && DataRetrieval._zone_offset(c) != m])
+    return isempty(stale) ? nothing :
+           "the zone table disagrees with the published list for $(join(sort(stale), ", "))"
+end
+
 const SMOKE_QUERIES = SmokeQuery[
     # ── WaterData: OGC collections ────────────────────────────────────────────
     SmokeQuery(WaterData.daily,
         () -> WaterData.daily(monitoring_location_id=GAGE, parameter_code="00060",
                               time="2025-01-01/2025-01-07", limit=10),
-        frame(OGC_MONITORING_COLUMNS..., "time")),
+        typed_frame(OGC_MONITORING_COLUMNS..., "time";
+                    types=("value" => Float64, "time" => Date, "last_modified" => DateTime))),
     SmokeQuery(WaterData.continuous,
         () -> WaterData.continuous(monitoring_location_id="USGS-06904500",
                                    parameter_code="00065",
                                    time="2025-01-01/2025-01-02", limit=10),
-        frame(OGC_MONITORING_COLUMNS..., "time", "continuous_id")),
+        typed_frame(OGC_MONITORING_COLUMNS..., "time", "continuous_id";
+                    types=("value" => Float64, "time" => DateTime))),
     SmokeQuery(WaterData.monitoring_locations,
         () -> WaterData.monitoring_locations(monitoring_location_id=GAGE, limit=10),
-        frame("monitoring_location_id", "monitoring_location_name", "state_name")),
+        typed_frame("monitoring_location_id", "monitoring_location_name", "state_name";
+                    types=("altitude" => Float64,))),
     SmokeQuery(WaterData.series_metadata,
         () -> WaterData.series_metadata(monitoring_location_id=GAGE, skip_geometry=true,
                                         limit=10),
@@ -137,6 +183,16 @@ const SMOKE_QUERIES = SmokeQuery[
     SmokeQuery(WaterData.organizations,
         () -> WaterData.organizations(profile="count", state_fips="US:01"),
         frame("recordCount")),
+
+    SmokeQuery(WaterData.samples,
+        () -> pacific_samples_resolve("USGS-16854500", "GST"), result -> result;
+        label="zone GST (Guam)"),
+    SmokeQuery(WaterData.samples,
+        () -> pacific_samples_resolve("USGS-141037169391201", "ZP-11"), result -> result;
+        label="zone ZP-11 (American Samoa)"),
+    SmokeQuery(WaterData.samples,
+        () -> published_zone_lists(), result -> result;
+        label="zone lists match the published ones"),
 
     # ── WQP ───────────────────────────────────────────────────────────────────
     SmokeQuery(WQP.results,

@@ -175,36 +175,10 @@ end
 
 # ── Time zones ───────────────────────────────────────────────────────────────
 
-# "-11:00" or " 00:00" or "-1100" to minutes east of UTC.
-function _offset_minutes(text)
-    s = replace(strip(text), ":" => "")
-    sign = startswith(s, "-") ? -1 : 1
-    s = lstrip(s, ['+', '-'])
-    return sign * (parse(Int, s[1:2]) * 60 + parse(Int, s[3:4]))
-end
-
-# The codes of the USGS list, standard and daylight, with their offsets.
-function _usgs_zone_list(xml)
-    codes = Dict{String,Int}()
-    for m in eachmatch(r"<ListItem>(.*?)</ListItem>"s, xml)
-        field(name) = (f = match(Regex("<$name>(.*?)</$name>", "s"), m.captures[1]); f === nothing ? "null" : f.captures[1])
-        codes[field("Code")] = _offset_minutes(field("UTCOffset"))
-        dst = field("DSTCode")
-        dst == "null" || (codes[dst] = _offset_minutes(field("DSTUTCOffset")))
-    end
-    return codes
-end
-
-# The codes of the WQX TimeZone domain, with offsets in (fractional) hours.
-function _wqx_zone_list(path)
-    rows = CSV.File(path; types=Dict(:Code => String), stringtype=String)
-    return Dict(String(r.Code) => round(Int, r.Offset * 60) for r in rows)
-end
-
 @testset "Time zones" begin
     fixtures = joinpath(@__DIR__, "fixtures")
-    usgs = _usgs_zone_list(read(joinpath(fixtures, "usgs_timezones.xml"), String))
-    wqx = _wqx_zone_list(joinpath(fixtures, "wqx_timezones.csv"))
+    usgs = usgs_zone_list(read(joinpath(fixtures, "usgs_timezones.xml")))
+    wqx = wqx_zone_list(read(joinpath(fixtures, "wqx_timezones.csv")))
     # The table follows WQX where the two lists differ: SST (American Samoa in WQX,
     # Swedish Summer Time in USGS) and BST.
     wqx_wins = Set(["SST", "BST"])
