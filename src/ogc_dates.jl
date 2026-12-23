@@ -56,7 +56,7 @@ function _parse_instant(s::AbstractString)
     return _Instant(seconds, fraction)
 end
 
-_is_blank(x) = x === nothing || x === missing || x == "" || x == _OPEN_BOUND
+_is_open_bound(x) = x === nothing || x === missing || x == "" || x == _OPEN_BOUND
 
 # One non-blank element as an instant. A `Date` is midnight of that day; a naive
 # `DateTime` is UTC, as a naive string is. Anything else throws an `ArgumentError`
@@ -79,7 +79,7 @@ end
 # One element as the API writes it: `..` for a blank, else a date or a UTC datetime.
 # Fractional seconds are kept, because truncating them changes a closed bound.
 function _format_instant(x, date::Bool, name::AbstractString)
-    _is_blank(x) && return _OPEN_BOUND
+    _is_open_bound(x) && return _OPEN_BOUND
     t = _to_instant(x, name)
     date && return Dates.format(t.seconds, dateformat"yyyy-mm-dd")
     fraction = t.micro == 0 ? "" : "." * rstrip(lpad(t.micro, 6, '0'), '0')

@@ -45,7 +45,7 @@
             Dict("id" => "b", "properties" => Dict("x" => 2),
                  "geometry" => Dict("type" => "Point")),
         ])
-        df = WaterData._flatten_ogc_features(parsed)
+        df = DataRetrieval._feature_page(parsed)
         @test nrow(df) == 2
         @test "geometry" in names(df)
         @test ismissing(df.geometry[1])

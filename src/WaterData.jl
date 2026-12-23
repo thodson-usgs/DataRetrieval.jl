@@ -526,12 +526,14 @@ function _ogc_get(service::String, output_id::String; ssl_check=true, no_paging=
                   state_rule=nothing, kwargs...)
   args = _ogc_args(kwargs; no_normalize=_NO_NORMALIZE, json_arrays=_JSON_ARRAYS,
                    state_rule=state_rule)
-  return _ogc_fetch(service, output_id, args; ssl_check=ssl_check, no_paging=no_paging)
+  return _ogc_fetch(service, output_id, args; ssl_check=ssl_check, no_paging=no_paging,
+                    finish=kwargs)
 end
 
-# Send the request for prepared `args` and fetch every page.
+# Send the request for prepared `args` and fetch every page. `finish` holds the caller's
+# keyword arguments that shape the result (`properties`, `skip_geometry`).
 function _ogc_fetch(service::String, output_id::String, args::AbstractVector;
-                  ssl_check=true, no_paging=false, extra_query=())
+                  ssl_check=true, no_paging=false, extra_query=(), finish=(;))
   req = _ogc_request(service, output_id, args; base_url=_ogc_api_url(), dialect=OGC_DIALECT,
                      extra_query=extra_query)
   df = _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check, adapter=:waterdata),
