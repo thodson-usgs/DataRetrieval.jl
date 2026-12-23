@@ -128,7 +128,9 @@ function _shape_geometry(df::DataFrame, mode::OgcResultMode)
     end
     has || return df
     coordinates = Any[_coordinates(g) for g in df.geometry]
-    all(ismissing, coordinates) && return select(df, Not("geometry"); copycols=false)
+    # A result with rows has the column only if some feature has geometry; an empty one
+    # always has it, as the schema lists it.
+    nrow(df) > 0 && all(ismissing, coordinates) && return select(df, Not("geometry"); copycols=false)
     df = copy(df)
     df[!, "geometry"] = coordinates
     return df

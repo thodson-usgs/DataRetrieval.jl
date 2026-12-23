@@ -514,9 +514,10 @@ function _finish_ogc(result, output_id; collection="", properties=nothing,
   # The reference tables are the collections without geometry.
   mode = _result_mode(spatial=collection ∉ METADATA_COLLECTIONS,
                       skip_geometry=skip_geometry === true)
-  schema() = collect(keys(get(first(ogc_requests(endpoint=collection,
-                                                 request_type="schema"))[1],
-                              "properties", Dict{String,Any}())))
+  function schema()
+    payload, _ = ogc_requests(endpoint=collection, request_type="schema")
+    return collect(keys(get(payload, "properties", Dict{String,Any}())))
+  end
   return _finalize_ogc(df, meta; mode=mode, output_id=output_id, collection=collection,
                        properties=properties isa AbstractVector ? properties : nothing,
                        columns=OGC_COLUMNS, schema=schema)

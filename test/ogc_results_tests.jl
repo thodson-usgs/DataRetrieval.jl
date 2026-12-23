@@ -272,3 +272,108 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
         @test all(!ismissing, methods.end .- methods.begin)
     end
 end
+
+# ── Through the public functions ─────────────────────────────────────────────
+
+# A page of features as the service sends it, with a `next` link when `next` is given.
+function _service_page(features; next=nothing)
+    links = next === nothing ? Any[] : Any[Dict("rel" => "next", "href" => next)]
+    return JSON.json(Dict("type" => "FeatureCollection", "features" => features,
+                          "links" => links, "numberReturned" => length(features)))
+end
+
+@testset "OGC results through the public functions" begin
+    ogc_fixtures = JSON.parsefile(joinpath(@__DIR__, "fixtures", "waterdata_ogc_fixtures.json"))
+
+    @testset "a time with an offset is a UTC instant" begin
+        feature = _feature("c1", Dict("monitoring_location_id" => "USGS-06904500",
+                                      "time" => "2024-07-01T12:00:00-05:00",
+                                      "last_modified" => "2024-07-01T12:00:00.123456+00:00",
+                                      "value" => "0.39"); geometry=_point(-94.5, 38.9))
+        with_fake() do fake
+            queue!(fake, reply(_service_page([feature])))
+            df, _ = WaterData.continuous(monitoring_location_id="USGS-06904500")
+            @test df.time == [DateTime(2024, 7, 1, 17)]
+            @test df.last_modified == [DateTime(2024, 7, 1, 12, 0, 0, 123)]
+            @test df.value == [0.39]
+            @test df.continuous_id == ["c1"]
+        end
+    end
+
+    @testset "whole-number values are floating point (#428)" begin
+        # (Python test_get_daily_value_is_float_when_every_value_is_whole)
+        body = deepcopy(ogc_fixtures["daily"])
+        for feature in body["features"]
+            feature["properties"]["value"] = "42"
+        end
+        with_fake() do fake
+            queue!(fake, reply(JSON.json(body)))
+            df, _ = WaterData.daily(monitoring_location_id="USGS-05427718", parameter_code="00060")
+            @test eltype(df.value) == Union{Missing,Float64}
+            @test all(==(42.0), df.value)
+        end
+    end
+
+    @testset "daily from the Python fixture" begin
+        with_fake() do fake
+            queue!(fake, reply(JSON.json(ogc_fixtures["daily"])))
+            df, meta = WaterData.daily(monitoring_location_id="USGS-05427718")
+            @test eltype(df.time) == Union{Missing,Date}
+            @test df.time[1] == Date(2025, 12, 26)
+            @test "geometry" in names(df)
+            @test !("daily_id" in names(df)) && !("id" in names(df))
+            @test df.monitoring_location_id == ["USGS-05427718", "USGS-05427718"]
+        end
+    end
+
+    @testset "a result has the same types however it was paged" begin
+        page(id, value, unit) = _feature(id, Dict("monitoring_location_id" => "USGS-1",
+            "time" => "2025-01-0$id", "value" => value, "unit_of_measure" => unit))
+        url = "https://api.waterdata.usgs.gov/ogcapi/v0/collections/daily/items?cursor=2"
+        with_fake() do fake
+            queue!(fake, reply(_service_page([page(1, 1, "ft")]; next=url)),
+                         reply(_service_page([page(2, nothing, nothing)])))
+            paged, _ = WaterData.daily(monitoring_location_id="USGS-1", limit=1)
+            queue!(fake, reply(_service_page([page(1, 1, "ft"), page(2, nothing, nothing)])))
+            whole, _ = WaterData.daily(monitoring_location_id="USGS-1")
+            @test isequal(paged, whole)
+            @test eltype(paged.unit_of_measure) == Union{Missing,String}
+            @test eltype(paged.value) == Union{Missing,Float64}
+            @test isequal(paged.value, [1.0, missing])
+        end
+    end
+
+    @testset "an empty result has the schema's columns and types" begin
+        schema = JSON.json(Dict("properties" => Dict("monitoring_location_id" => Dict(),
+                                                    "time" => Dict(), "value" => Dict())))
+        with_fake() do fake
+            queue!(fake, reply(schema); match="/schema")
+            queue!(fake, reply(_service_page([])))
+            df, _ = WaterData.daily(monitoring_location_id="USGS-0")
+            @test nrow(df) == 0
+            @test Set(names(df)) == Set(["monitoring_location_id", "time", "value", "geometry"])
+            @test eltype(df.time) == Union{Missing,DateTime}
+            @test eltype(df.value) == Union{Missing,Float64}
+        end
+    end
+
+    @testset "properties choose and order the columns, and id is the output id" begin
+        feature = _feature("m1", Dict("monitoring_location_name" => "A", "state_name" => "Ohio",
+                                      "altitude" => "871"); geometry=_point(1.0, 2.0))
+        with_fake() do fake
+            queue!(fake, reply(_service_page([feature])))
+            df, _ = WaterData.monitoring_locations(properties=["state_name", "id"])
+            @test names(df) == ["state_name", "monitoring_location_id", "geometry"]
+            @test df.monitoring_location_id == ["m1"]
+        end
+    end
+
+    @testset "skip_geometry leaves out the geometry column" begin
+        feature = _feature("m1", Dict("state_name" => "Ohio"); geometry=_point(1.0, 2.0))
+        with_fake() do fake
+            queue!(fake, reply(_service_page([feature])))
+            df, _ = WaterData.monitoring_locations(skip_geometry=true)
+            @test !("geometry" in names(df))
+        end
+    end
+end
