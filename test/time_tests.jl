@@ -275,3 +275,26 @@ end
         @test DataRetrieval._attach_datetime_columns(plain) == plain
     end
 end
+
+# (Python utils_test.py::TestFormatDatetime)
+@testset "A datetime column from a date, a time and a zone column" begin
+    df = DataFrame(sample_dt=["2018-01-24", "2018-06-24"], sample_tm=["10:30", "10:30"],
+                   sample_tz_cd=["EST", "EDT"])
+    out = DataRetrieval._format_datetime(df, "sample_dt", "sample_tm", "sample_tz_cd")
+    # EST is -0500 and EDT -0400, so the same wall clock is a different instant in each row
+    @test out.datetime == [DateTime(2018, 1, 24, 15, 30), DateTime(2018, 6, 24, 14, 30)]
+    # the caller's frame is as it was, so a second call gives the same answer (Python's
+    # replaces the zone column with offsets and then reads every zone as unknown)
+    @test names(df) == ["sample_dt", "sample_tm", "sample_tz_cd"]
+    @test df.sample_tz_cd == ["EST", "EDT"]
+    @test DataRetrieval._format_datetime(df, "sample_dt", "sample_tm", "sample_tz_cd").datetime ==
+          out.datetime
+
+    # a row with a missing date is missing, with one warning that names the columns
+    df = DataFrame(sample_dt=["2018-01-24", missing], sample_tm=["10:30", "10:30"],
+                   sample_tz_cd=["EST", "EST"])
+    out = @test_logs (:warn, r"^1 incomplete dates found.*'sample_dt', 'sample_tm' and 'sample_tz_cd'") begin
+        DataRetrieval._format_datetime(df, "sample_dt", "sample_tm", "sample_tz_cd")
+    end
+    @test count(ismissing, out.datetime) == 1 && count(!ismissing, out.datetime) == 1
+end

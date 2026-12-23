@@ -73,14 +73,14 @@ function pacific_samples_resolve(location, zone)
 end
 
 function published_zone_lists()
-    get(url) = HTTP.get(url; retries=0, readtimeout=60, redirect=true).body
+    get(url) = DataRetrieval._request("GET", url).body
     usgs = usgs_zone_list(get(USGS_ZONE_URL))
     wqx = wqx_zone_list(get(WQX_ZONE_URL))
     wqx_wins = Set(["SST", "BST"])
     stale = [c for (c, m) in wqx if DataRetrieval._zone_offset(c) != m]
     append!(stale, [c for (c, m) in usgs if !(c in wqx_wins) && DataRetrieval._zone_offset(c) != m])
     return isempty(stale) ? nothing :
-           "the zone table disagrees with the published list for $(join(sort(stale), ", "))"
+           "the zone table disagrees with the published list for $(join(sort(unique(stale)), ", "))"
 end
 
 const SMOKE_QUERIES = SmokeQuery[

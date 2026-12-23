@@ -9,6 +9,7 @@
 #   _zone_offset(code)               a service's zone code ("PST", "ZP-11") -> minutes
 #   _utc_datetime(date, time, zone)  one date, time and zone code -> UTC `DateTime`
 #   _attach_datetime_columns(df)     add `<prefix>DateTime` for each triplet in `df`
+#   _format_datetime(df, d, t, z)    add one `datetime` column from three named columns
 #
 # Times are UTC `DateTime` with no zone attached, and date-only values are `Date`.
 # python-dataretrieval keeps a column's single UTC offset on its timestamps instead;
@@ -394,5 +395,27 @@ function _attach_datetime_columns(df::AbstractDataFrame)
     end
     key = _datetime_sort_key(names(out))
     key === nothing || sort!(out, key; alg=MergeSort)
+    return out
+end
+
+"""
+    _format_datetime(df, date_field, time_field, tz_field) -> DataFrame
+
+A copy of `df` with a UTC `datetime` column made from the columns named `date_field`,
+`time_field` and `tz_field` (a zone abbreviation, as in NWIS RDB output). `df` is not
+changed. A row with a missing part or an unknown zone is `missing`, and one warning counts
+those rows and names the columns to check.
+
+python-dataretrieval's `format_datetime` replaces the caller's zone column with offsets,
+so a second call on the same frame reads every zone as unknown (see `python-bugs.md`).
+"""
+function _format_datetime(df::AbstractDataFrame, date_field, time_field, tz_field)
+    out = copy(df)
+    out[!, "datetime"] = Union{Missing,DateTime}[
+        _utc_datetime(d, t, z) for (d, t, z) in zip(df[!, date_field], df[!, time_field], df[!, tz_field])]
+    incomplete = count(ismissing, out.datetime)
+    incomplete > 0 && @warn string(
+        incomplete, " incomplete dates found; those rows are missing in 'datetime'. ",
+        "Check their '", date_field, "', '", time_field, "' and '", tz_field, "' values.")
     return out
 end
