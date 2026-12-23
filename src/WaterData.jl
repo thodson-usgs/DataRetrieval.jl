@@ -134,7 +134,7 @@ function data(service; cql=nothing, ssl_check=true, kwargs...)
                    json_arrays=_JSON_ARRAYS)
 
   if cql === nothing
-    return _ogc_get(svc, output_id, args; ssl_check=ssl_check, no_paging=no_paging)
+    return _ogc_fetch(svc, output_id, args; ssl_check=ssl_check, no_paging=no_paging)
   end
 
   cql_body = cql isa AbstractDict ? JSON.json(cql) : String(cql)
@@ -362,9 +362,24 @@ function continuous(; ssl_check=true, kwargs...)
 end
 
 """
-    monitoring_locations(; ssl_check=true, kwargs...)
+    monitoring_locations(; ssl_check=true, state=nothing, kwargs...)
 
 Query monitoring-location metadata from the USGS Waterdata OGC API.
+
+Any filter takes a list of values and returns the rows of each value:
+`state_name=["Delaware", "District of Columbia"]` returns both states. A list is sent
+as a CQL2 `in` predicate in a POST body, or, beside a CQL text `filter`, folded into
+that filter as `prop IN (...)`.
+
+`state` takes a state, district or territory by name, postal code or FIPS code
+(`"Wisconsin"`, `"WI"`, `"55"`, `"US:55"`) and sets `state_name`. It cannot be combined
+with `state_name` or `state_code`.
+
+A time argument (`time`, `last_modified`, `begin`, `end`) is a `Date`, a `DateTime`
+(read as UTC), an ISO 8601 string, a start and an end (`"2024-01-01" => nothing`, a
+vector, or `"2024-01-01/.."`), or a duration (`"P7D"`). One that cannot be read throws
+an `ArgumentError` naming the argument before any request is sent.
+`monitoring_location_id` must carry its agency prefix, as in `"USGS-01646500"`.
 """
 function monitoring_locations(; ssl_check=true, kwargs...)
   return _ogc_get("monitoring-locations", "monitoring_location_id"; ssl_check=ssl_check, state_rule=_STATE_NAME, kwargs...)
@@ -455,7 +470,7 @@ function reference_table(collection; query=Dict{String,Any}(), ssl_check=true)
     replace(c, "-" => "_")
   end
 
-  return _ogc_get(c, output_id, Pair{String,Any}[]; ssl_check=ssl_check, extra_query=query)
+  return _ogc_fetch(c, output_id, Pair{String,Any}[]; ssl_check=ssl_check, extra_query=query)
 end
 
 """
@@ -491,10 +506,11 @@ function _ogc_get(service::String, output_id::String; ssl_check=true, no_paging=
                   state_rule=nothing, kwargs...)
   args = _ogc_args(kwargs; no_normalize=_NO_NORMALIZE, json_arrays=_JSON_ARRAYS,
                    state_rule=state_rule)
-  return _ogc_get(service, output_id, args; ssl_check=ssl_check, no_paging=no_paging)
+  return _ogc_fetch(service, output_id, args; ssl_check=ssl_check, no_paging=no_paging)
 end
 
-function _ogc_get(service::String, output_id::String, args::AbstractVector;
+# Send the request for prepared `args` and fetch every page.
+function _ogc_fetch(service::String, output_id::String, args::AbstractVector;
                   ssl_check=true, no_paging=false, extra_query=())
   req = _ogc_request(service, output_id, args; base_url=OGC_BASE_URL, dialect=OGC_DIALECT,
                      extra_query=extra_query)

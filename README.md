@@ -136,6 +136,17 @@ julia> stats_por, _ = WaterData.stats_por(
        )
 ```
 
+Any filter takes a list and returns the rows of every value in it:
+
+```julia
+julia> df, _ = WaterData.monitoring_locations(state_name=["Delaware", "District of Columbia"])
+```
+
+`state="WI"` (a name, postal code or FIPS code) also works wherever `state_name` does.
+A date argument takes a `Date`, a `DateTime`, an ISO 8601 string, a start and an end
+(`["2024-01-01", nothing]`) or a duration (`"P7D"`); an unreadable one raises before
+any request is sent.
+
 Each function returns a `DataFrame` and a `Metadata` with the request URL, the
 elapsed time in seconds and the response headers:
 

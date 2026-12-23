@@ -21,7 +21,7 @@ const _DURATION_RE = r"^[Pp]T?\d"
 # (`Z`, `+05:00`, `-0500`). A space needs seconds and takes no offset, and a bare date
 # takes none, as in python-dataretrieval.
 const _DATETIME_RE =
-    r"^(\d{4})-(\d{1,2})-(\d{1,2})(?:([T ])(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d{1,6}))?)?(Z|[+-]\d{2}(?::?\d{2})?)?)?$"
+    r"^(\d{4})-(\d{1,2})-(\d{1,2})(?:([T ])(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d{1,6}))?)?(Z|[+-]\d{2}(?::?\d{2})?)?)?\z"
 
 # One instant: whole seconds in UTC, and the microseconds after them.
 struct _Instant

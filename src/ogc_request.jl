@@ -61,7 +61,7 @@ const _MAX_PAGE_SIZE = 50_000
 
 # `agency-id`: a hyphen-separated agency prefix and a local id. The local id may contain
 # hyphens, because NGWMN aggregates agencies whose local ids are not only digits.
-const _MONITORING_LOCATION_ID_RE = r"^[^-\s]+-\S+$"
+const _MONITORING_LOCATION_ID_RE = r"^[^-\s]+-\S+\z"
 
 const _ID_EXAMPLE = "Expected 'AGENCY-ID' format, e.g., 'USGS-01646500'."
 
@@ -121,16 +121,18 @@ end
 const _NO_NORMALIZE_PARAMS = union(_DATE_RANGE_PARAMS, Set(["bbox"]))
 
 # One argument as it is sent: ids and properties are checked, a collection of strings
-# becomes a vector, a date or number passes. `no_normalize` names the parameters whose
-# elements are not strings, which become a plain vector.
+# becomes a vector, a date or number passes. A date argument is left to
+# `_format_api_dates`, which reads every shape of it. `no_normalize` names the
+# parameters whose elements are not strings, which become a plain vector.
 function _normalize_arg(key::AbstractString, value, no_normalize)
     key == "monitoring_location_id" && return _check_monitoring_location_id(value)
     key == "properties" && return _as_str_list(value, key)
-    if key in no_normalize && (_is_collection(value) || value isa Pair)
-        return value isa Pair ? value : collect(Any, value)
+    key in _DATE_RANGE_PARAMS && return value
+    if key in no_normalize && _is_collection(value)
+        return collect(Any, value)
     end
-    (value isa AbstractString || !(_is_collection(value) || value isa AbstractDict)) &&
-        return value isa AbstractString ? String(value) : value
+    value isa AbstractString && return String(value)
+    _is_collection(value) || value isa AbstractDict || value isa Pair || return value
     return _normalize_str_iterable(value, key)
 end
 
@@ -303,7 +305,7 @@ end
 function _page_size(limit)
     limit === nothing && return _MAX_PAGE_SIZE
     n = limit isa AbstractString ? tryparse(Int, limit) : limit
-    n isa Integer && n >= 1 || throw(ArgumentError(
+    n isa Integer && !(n isa Bool) && n >= 1 || throw(ArgumentError(
         "limit must be a positive integer, e.g. 1000 (got $(repr(limit)))."))
     return min(Int(n), _MAX_PAGE_SIZE)
 end

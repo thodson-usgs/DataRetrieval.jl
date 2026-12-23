@@ -388,6 +388,32 @@ query_of(req) = Dict(req.query)
         @test args == Pair{String,Any}["a" => "1", "b" => "2"]
     end
 
+    @testset "a date argument that is not a date names the argument" begin
+        e = try build("daily"; time=Dict("a" => "b")) catch e e end
+        @test e isa ArgumentError
+        @test startswith(e.msg, "time must be a date, a string")
+    end
+
+    @testset "reference_table sends its query verbatim, with the default page size" begin
+        with_fake() do fake
+            queue!(fake, reply("""{"type":"FeatureCollection","features":[]}"""))
+            WaterData.reference_table("agency-codes"; query=Dict("id" => "AK001,AK008", "limit" => "20"))
+            q = query_params(only(requests(fake)))
+            @test q["id"] == "AK001,AK008"
+            @test q["limit"] == "20"
+        end
+        with_fake() do fake
+            queue!(fake, reply("""{"type":"FeatureCollection","features":[]}"""))
+            WaterData.reference_table("agency-codes")
+            @test query_params(only(requests(fake)))["limit"] == "50000"
+        end
+    end
+
+    @testset "an id with a trailing newline is not valid" begin
+        @test_throws ArgumentError DataRetrieval._check_monitoring_location_id("USGS-1\n")
+        @test_throws ArgumentError DataRetrieval._format_api_dates("2024-01-01\n"; name="time")
+    end
+
     @testset "the id of the caller's location" begin
         @test_throws ArgumentError build("daily"; monitoring_location_id="dog")
     end
