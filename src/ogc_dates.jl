@@ -1,0 +1,148 @@
+# Date and datetime marshalling for OGC time parameters.
+#
+# Renders the time-shaped arguments of an OGC query (a single instant, a start and an
+# end, an ISO 8601 duration, an open `..` bound) into the form the API expects. No I/O
+# and no service names. Ported from python-dataretrieval's `ogc/dates.py`.
+
+# Parameters that take a date or datetime (a single value, a start and an end, or an
+# interval or duration string) rather than a list of values.
+const _DATE_RANGE_PARAMS =
+    Set(["datetime", "last_modified", "begin", "begin_utc", "end", "end_utc", "time"])
+
+# The OGC API notation for an open interval bound, as in "2024-01-01/..".
+const _OPEN_BOUND = ".."
+
+# Anchored to `P<digit>` so a word that merely starts with `p` ("Apr") is not taken for
+# an ISO 8601 duration; the optional `T` admits time-only forms such as `PT36H`.
+const _DURATION_RE = r"^[Pp]T?\d"
+
+# The forms of a date or datetime string: a date; `T` or a space, then hours and
+# minutes; optionally seconds and a fraction of up to six digits; optionally an offset
+# (`Z`, `+05:00`, `-0500`). A space needs seconds and takes no offset, and a bare date
+# takes none, as in python-dataretrieval.
+const _DATETIME_RE =
+    r"^(\d{4})-(\d{1,2})-(\d{1,2})(?:([T ])(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d{1,6}))?)?(Z|[+-]\d{2}(?::?\d{2})?)?)?$"
+
+# One instant: whole seconds in UTC, and the microseconds after them.
+struct _Instant
+    seconds::DateTime
+    micro::Int
+end
+
+# `s` as an instant in UTC (a string without an offset is UTC), or `nothing` when it
+# matches no supported form or is not a real date.
+function _parse_instant(s::AbstractString)
+    m = match(_DATETIME_RE, s)
+    m === nothing && return nothing
+    year, month, day = parse.(Int, m.captures[1:3])
+    sep, zone = m.captures[4], m.captures[9]
+    hour = m.captures[5] === nothing ? 0 : parse(Int, m.captures[5])
+    minute = m.captures[6] === nothing ? 0 : parse(Int, m.captures[6])
+    second = m.captures[7] === nothing ? 0 : parse(Int, m.captures[7])
+    # A space separates the date from a time that has seconds and no zone.
+    sep == " " && (m.captures[7] === nothing || zone !== nothing) && return nothing
+    year >= 1 || return nothing
+    fraction = m.captures[8] === nothing ? 0 : parse(Int, rpad(m.captures[8], 6, '0'))
+    seconds = try
+        DateTime(year, month, day, hour, minute, second)
+    catch
+        return nothing
+    end
+    if zone !== nothing && zone != "Z"
+        digits = replace(zone[2:end], ":" => "")
+        offset = parse(Int, digits[1:2]) * 60 + (length(digits) > 2 ? parse(Int, digits[3:4]) : 0)
+        seconds -= Minute(zone[1] == '-' ? -offset : offset)
+    end
+    return _Instant(seconds, fraction)
+end
+
+_is_blank(x) = x === nothing || x === missing || x == "" || x == _OPEN_BOUND
+
+# One non-blank element as an instant. A `Date` is midnight of that day; a naive
+# `DateTime` is UTC, as a naive string is. Anything else throws an `ArgumentError`
+# naming `name`.
+_to_instant(x::DateTime, ::AbstractString) =
+    _Instant(DateTime(Dates.year(x), Dates.month(x), Dates.day(x), Dates.hour(x),
+                      Dates.minute(x), Dates.second(x)),
+             Dates.millisecond(x) * 1000)
+_to_instant(x::Date, ::AbstractString) = _Instant(DateTime(x), 0)
+function _to_instant(x, name::AbstractString)
+    parsed = x isa AbstractString ? _parse_instant(x) : nothing
+    parsed === nothing && throw(ArgumentError(
+        "$name could not be read as a date or datetime: $(repr(x)). " *
+        "Pass an ISO 8601 date or datetime such as '2024-01-01' or " *
+        "'2024-01-01T12:00:00Z' (a Date or DateTime also works), and nothing for an " *
+        "open end of a range (\"2024-01-01\" => nothing)."))
+    return parsed
+end
+
+# One element as the API writes it: `..` for a blank, else a date or a UTC datetime.
+# Fractional seconds are kept, because truncating them changes a closed bound.
+function _format_instant(x, date::Bool, name::AbstractString)
+    _is_blank(x) && return _OPEN_BOUND
+    t = _to_instant(x, name)
+    date && return Dates.format(t.seconds, dateformat"yyyy-mm-dd")
+    fraction = t.micro == 0 ? "" : "." * rstrip(lpad(t.micro, 6, '0'), '0')
+    return string(Dates.format(t.seconds, dateformat"yyyy-mm-dd\THH:MM:SS"), fraction, "Z")
+end
+
+# The elements of a date argument. A lone value is one element, a pair is two, and a
+# vector or tuple is its elements.
+_date_items(x::Pair, ::AbstractString) = Any[first(x), last(x)]
+_date_items(x::Union{AbstractVector,Tuple}, ::AbstractString) = collect(Any, x)
+_date_items(x::AbstractDict, name::AbstractString) = throw(ArgumentError(
+    "$name must be a date, a string, or a sequence of them, not $(typeof(x))."))
+_date_items(x, ::AbstractString) = Any[x]
+
+# A "start/end" string as its two sides; each is then formatted like a list element,
+# so "2024-01-01T10:00:00/.." sends the same range as ("2024-01-01T10:00:00" => nothing).
+# Neither side may be a duration: Water Data and NGWMN answer "2024-01-01/P7D" with 400.
+function _split_interval(interval::AbstractString, name::AbstractString)
+    sides = String.(strip.(split(interval, '/'; keepempty=true)))
+    (length(sides) != 2 || any(s -> occursin(_DURATION_RE, s), sides)) &&
+        throw(ArgumentError(
+            "$name is not a valid interval: $(repr(interval)). Pass a start and an end " *
+            "separated by '/', such as '2024-01-01/2024-12-31', with '..' for an open " *
+            "end ('2024-01-01/..'). Neither side can be a duration."))
+    return Any[sides[1], sides[2]]
+end
+
+"""
+    _format_api_dates(input; date=false, name="date input", single_value_hint=…,
+                      open_start="..") -> Union{String,Nothing}
+
+`input` as the value of an OGC time argument.
+
+`input` is one date or datetime, a start and an end (a `Pair`, vector or tuple), or an
+interval string `"start/end"`. An element is a `Date`, a `DateTime` (naive, so read as
+UTC), or a string in ISO 8601 form, with or without `Z` or a numeric offset, or
+`"YYYY-MM-DD HH:MM:SS"`. A `nothing`, `missing`, `""` or `".."` element is an open
+bound. A single ISO 8601 duration (`"P7D"`, `"PT36H"`) passes through unchanged.
+
+The result is `nothing` for no filter (`nothing`, or every element blank), a single
+value, or `"start/end"`. A value with an offset is converted to UTC and written with a
+`Z`; with `date=true` only its UTC date is written. An open end is `".."`, and an open
+start is `open_start`.
+
+An element that is not blank and cannot be read, or more than two elements, throws an
+`ArgumentError` that begins with `name`, so the caller can correct the argument they
+passed. `single_value_hint` is how the message describes an acceptable single value.
+"""
+function _format_api_dates(input; date::Bool=false, name::AbstractString="date input",
+                           single_value_hint::AbstractString="an instant or a duration ('2020-01-01', 'P7D')",
+                           open_start::AbstractString=_OPEN_BOUND)
+    input === nothing && return nothing
+    items = _date_items(input, name)
+    length(items) == 1 && items[1] isa AbstractString && occursin('/', items[1]) &&
+        (items = _split_interval(items[1], name))
+    all(_is_blank, items) && return nothing
+    length(items) > 2 && throw(ArgumentError(
+        "$name takes at most 2 values, got $(length(items)): $(repr(items)). " *
+        "Pass one value for $single_value_hint, or two for a closed interval " *
+        "('2020-01-01', '2020-12-31')."))
+    length(items) == 1 && items[1] isa AbstractString &&
+        occursin(_DURATION_RE, items[1]) && return String(items[1])
+    formatted = [_format_instant(x, date, name) for x in items]
+    length(formatted) == 2 && formatted[1] == _OPEN_BOUND && (formatted[1] = open_start)
+    return join(formatted, '/')
+end
