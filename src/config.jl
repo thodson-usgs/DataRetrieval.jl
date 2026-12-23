@@ -647,7 +647,7 @@ end
 # is. An unknown name warns, so a file written for a newer release still works. A name
 # this release knows but that table cannot use raises: it can never take effect, and
 # ignoring it would leave the caller believing it had.
-function _accepted_keys(table::AbstractDict, path, where, allowed)
+function _accepted_keys(table::AbstractDict, path, at, allowed)
     out = Dict{Symbol,Any}()
     for key in sort!(collect(keys(table)))
         value = table[key]
@@ -655,12 +655,12 @@ function _accepted_keys(table::AbstractDict, path, where, allowed)
         name = Symbol(key)
         if name in BLOCK_ONLY_SETTINGS
             throw(ConfigurationError(
-                "$path: '$name' at $where may only be set in code, in a with_config() " *
+                "$path: '$name' at $at may only be set in code, in a with_config() " *
                 "block, never from a file."))
         end
         if !(name in allowed)
-            _reject_known_setting(name, path, where, allowed)
-            @warn "$path: unknown setting '$key' at $where (ignored). " *
+            _reject_known_setting(name, path, at, allowed)
+            @warn "$path: unknown setting '$key' at $at (ignored). " *
                   "Known settings: $(join(SETTINGS, ", "))."
             continue
         end
@@ -669,27 +669,27 @@ function _accepted_keys(table::AbstractDict, path, where, allowed)
     return out
 end
 
-function _reject_known_setting(name, path, where, allowed)
-    if where == _TOP_LEVEL && name in ADAPTER_ONLY_SETTINGS
+function _reject_known_setting(name, path, at, allowed)
+    if at == _TOP_LEVEL && name in ADAPTER_ONLY_SETTINGS
         throw(ConfigurationError(
-            "$path: '$name' at $where names one service and has no package-wide value; " *
+            "$path: '$name' at $at names one service and has no package-wide value; " *
             "set it in the table of the adapter it belongs to, such as [waterdata]."))
     end
     name in _ALL_SETTINGS && throw(ConfigurationError(
-        "$path: '$name' at $where is not a setting that table accepts. " *
+        "$path: '$name' at $at is not a setting that table accepts. " *
         "It accepts: $(join(sort!(collect(allowed)), ", "))."))
     return nothing
 end
 
 # Check one table, in the two forms its readers need: the chain takes raw strings, and
 # a profile being loaded takes the TOML values to pass to a `Configuration`.
-function _checked_table(table::AbstractDict, path, where, allowed)
+function _checked_table(table::AbstractDict, path, at, allowed)
     checked = Dict{Symbol,Tuple{Any,String}}()
-    for (name, value) in _accepted_keys(table, path, where, allowed)
-        if where == _TOP_LEVEL && haskey(_TOP_LEVEL_WARNINGS, name)
+    for (name, value) in _accepted_keys(table, path, at, allowed)
+        if at == _TOP_LEVEL && haskey(_TOP_LEVEL_WARNINGS, name)
             @warn "$path: $(_TOP_LEVEL_WARNINGS[name])"
         end
-        label = "$path: '$name' at $where"
+        label = "$path: '$name' at $at"
         raw = _coerce_typed(name, value, label)
         _validate_raw(name, raw, label)
         checked[name] = (value, raw)
@@ -697,8 +697,8 @@ function _checked_table(table::AbstractDict, path, where, allowed)
     return checked
 end
 
-_scalars(table, path, where, allowed) = Dict{Symbol,String}(
-    name => raw for (name, (_, raw)) in _checked_table(table, path, where, allowed))
+_scalars(table, path, at, allowed) = Dict{Symbol,String}(
+    name => raw for (name, (_, raw)) in _checked_table(table, path, at, allowed))
 
 # The `[<adapter>]` table's own keys: the adapter's default profile. They outrank the
 # top level of the file, within the file. Validated on first use.
@@ -709,11 +709,11 @@ function _adapter_file_settings(adapter::Symbol, path::AbstractString, parsed::_
         state = _FILE_STATE[]
         cache = state !== nothing && state.parsed === parsed ? state.adapters : nothing
         cache !== nothing && haskey(cache, adapter) && return cache[adapter]
-        where = "[$adapter]"
-        label = "$path $where"
+        at = "[$adapter]"
+        label = "$path $at"
         result = Dict{Symbol,Tuple{String,String}}(
             name => (raw, label) for (name, raw) in
-            _scalars(table, path, where, _accepted_settings(adapter)))
+            _scalars(table, path, at, _accepted_settings(adapter)))
         cache === nothing || (cache[adapter] = result)
         return result
     end
@@ -737,20 +737,20 @@ function _named_profile(adapter::Symbol, profile::AbstractString)
         throw(ConfigurationError(
             "$path: no [$adapter.$profile] table. Profiles defined for $adapter: $defined."))
     end
-    where = "[$adapter.$profile]"
+    at = "[$adapter.$profile]"
     table = named[profile]
     # A profile is one flat set of settings for one adapter, so a table inside one has no
     # meaning. Most likely a file migrated from the retired [profiles.bulk.ngwmn].
     # Dropping it quietly would leave the author believing they had tuned something.
     nested = sort!([k for (k, v) in table if v isa AbstractDict])
     isempty(nested) || throw(ConfigurationError(
-        "$path: $where contains a table, [$adapter.$profile.$(first(nested))]. A " *
+        "$path: $at contains a table, [$adapter.$profile.$(first(nested))]. A " *
         "profile names settings for one adapter and nothing else; to configure two " *
         "adapters for one run, give each its own profile and select both in the same " *
         "with_config() block."))
     return Dict{Symbol,Any}(
         name => value for (name, (value, _)) in
-        _checked_table(table, path, where, _accepted_settings(adapter)))
+        _checked_table(table, path, at, _accepted_settings(adapter)))
 end
 
 """
@@ -856,9 +856,13 @@ function _resolve(name::Symbol, adapter::Union{Nothing,Symbol}=nothing)
     # `nothing` unless the adapter reads this setting, so one outside its vocabulary
     # resolves package-wide.
     scoped = adapter !== nothing && name in _accepted_settings(adapter) ? adapter : nothing
-    return something(_resolve_from_block(name, scoped),
-                     _resolve_from_env(name),
-                     Some(_resolve_from_file(name, scoped)))
+    # Each source is read only when the ones above it supplied nothing, so a block that
+    # sets a value never touches a broken file.
+    from_block = _resolve_from_block(name, scoped)
+    from_block === nothing || return from_block
+    from_env = _resolve_from_env(name)
+    from_env === nothing || return from_env
+    return _resolve_from_file(name, scoped)
 end
 
 _origin_label(name::Symbol, adapter=nothing) = _resolve(name, adapter)[2]
@@ -979,7 +983,7 @@ function _print_aligned(io::IO, rows)
     widths = [maximum(textwidth(r[i]) for r in rows) for i in 1:(length(first(rows)) - 1)]
     for row in rows
         cells = [rpad(row[i], widths[i]) for i in eachindex(widths)]
-        println(io, "  "^0, join(cells, "  "), "  ", row[end])
+        println(io, join(cells, "  "), "  ", row[end])
     end
 end
 
