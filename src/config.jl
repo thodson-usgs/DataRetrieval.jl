@@ -504,6 +504,10 @@ mutable struct _FileState
 end
 
 const _FILE_STATE = Ref{Union{Nothing,_FileState}}(nothing)
+# Whether a matching change time proves the file is unchanged. Windows reports the
+# creation time there, so it cannot, and the content is compared instead. A `Ref` so the
+# tests can exercise that branch on any platform.
+const _TRUST_CHANGE_TIME = Ref(!Sys.iswindows())
 const _FILE_PERMISSION_WARNED = Set{String}()
 # Tasks resolve settings concurrently, and the file state is shared.
 const _FILE_LOCK = ReentrantLock()
@@ -618,7 +622,7 @@ function _load_file(path::AbstractString)
         # The change time moves on any change to the file, even one that restores the
         # modification time. Windows reports creation time instead, so there the content
         # is compared on every read.
-        if !Sys.iswindows() && same_path && state.stamp == _stamp(st)
+        if _TRUST_CHANGE_TIME[] && same_path && state.stamp == _stamp(st)
             return state.parsed
         end
         content, opened = _read_file_content(path)
