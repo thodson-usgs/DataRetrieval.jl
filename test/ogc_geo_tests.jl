@@ -29,7 +29,7 @@ _geo_result(body; kwargs...) = DataRetrieval._finalize_ogc(
         # (Python test_get_resp_data_attaches_wgs84_crs)
         df = _geo_result(located)
         @test names(df) == ["x_id", "geometry", "monitoring_location_id", "v"]
-        @test GI.crs(df) == GEO.EPSG(4326)
+        @test GI.crs(df) == GEO.GFT.EPSG(4326)
         @test GI.geometrycolumns(df) == (:geometry,)
         @test GI.geomtrait(df.geometry[1]) isa GI.PointTrait
         @test GI.coordinates(df.geometry[1]) == [-76.5, 39.2]
@@ -62,7 +62,7 @@ _geo_result(body; kwargs...) = DataRetrieval._finalize_ogc(
         # (Python test_get_resp_data_keeps_one_geospatial_type_when_geometry_is_missing)
         without = _geo_result(_page(_feature("1", Dict("value" => 1))))
         @test "geometry" in names(without) && all(ismissing, without.geometry)
-        @test GI.crs(without) == GEO.EPSG(4326)
+        @test GI.crs(without) == GEO.GFT.EPSG(4326)
         with = _geo_result(located)
         for combined in (vcat(with, without; cols=:union), vcat(without, with; cols=:union))
             @test "geometry" in names(combined)
@@ -76,7 +76,7 @@ _geo_result(body; kwargs...) = DataRetrieval._finalize_ogc(
             output_id="daily_id", collection="daily", properties=["monitoring_location_id"])
         @test nrow(empty) == 0
         @test names(empty) == ["monitoring_location_id", "geometry"]
-        @test GI.crs(empty) == GEO.EPSG(4326)
+        @test GI.crs(empty) == GEO.GFT.EPSG(4326)
         @test GI.geometrycolumns(empty) == (:geometry,)
         real = DataFrame(monitoring_location_id=["USGS-1"],
                          geometry=[GI.Wrappers.Point([1.0, 2.0])])

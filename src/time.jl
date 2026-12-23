@@ -169,14 +169,12 @@ _utc(p::ParsedTime) = p.offset === nothing ? p.datetime : p.datetime - Minute(p.
 # ── A column of times ────────────────────────────────────────────────────────
 
 # A value a service sends for "no value": absent, null, or an empty string.
-_is_blank(x) = x === missing || x === nothing || (x isa AbstractString && isempty(strip(x)))
+_is_blank(x) = x === missing || x === nothing || (x isa AbstractFloat && isnan(x)) ||
+               (x isa AbstractString && isempty(strip(x)))
 
 _plural(n::Integer) = n == 1 ? "1 value" : "$n values"
 
 # One value of a time column as a `ParsedTime`, `nothing` for a value that is not a time.
-_read_time(x::AbstractString) = _parse_iso8601(x)
-_read_time(x::DateTime) = ParsedTime(x, true, nothing)
-_read_time(x::Date) = ParsedTime(DateTime(x), false, nothing)
 _read_time(x) = _parse_iso8601(string(x))
 
 """

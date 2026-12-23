@@ -9,7 +9,8 @@ using GeoDataFrames
 using DataFrames: DataFrame, metadata!
 const GI = GeoDataFrames.GeoInterface
 
-const WGS84 = GeoDataFrames.EPSG(4326)
+# `GFT` is GeoFormatTypes as GeoDataFrames imports it, in every version this package allows.
+const WGS84 = GeoDataFrames.GFT.EPSG(4326)
 
 _floats(coords::AbstractVector) =
     coords isa AbstractVector{<:Number} ? Float64.(coords) : [_floats(c) for c in coords]

@@ -208,12 +208,11 @@ end
 const _NUMBER_TEXT = r"^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$|^[+-]?(?:inf|infinity)$"i
 
 _to_number(x::Bool) = Float64(x)
-_to_number(x::Real) = isnan(x) ? nothing : Float64(x)
+_to_number(x::Real) = Float64(x)
 function _to_number(x::AbstractString)
     s = strip(x)
     occursin(_NUMBER_TEXT, s) || return nothing
-    v = tryparse(Float64, s)
-    return v === nothing || isnan(v) ? nothing : v
+    return tryparse(Float64, s)
 end
 _to_number(::Any) = nothing
 
