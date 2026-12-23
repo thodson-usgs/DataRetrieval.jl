@@ -23,9 +23,11 @@ const GAGE = "USGS-05427718"
 const SAMPLES_SITE = "USGS-05288705"
 const WQP_SITE = "USGS-05427718"
 
-# NLDI validates data sources against a list it reads from the service, and that
-# read currently falls back to a stale built-in list that lacks `vigil`. `vigil`
-# is the smallest source (about 70 features), so list it while the call runs.
+# NLDI checks a data source against a list it reads from the service. The service
+# now answers with a JSON array, but `_fetch_data_sources_once!` expects an object
+# with a "sources" key, so the read always throws and the code falls back to a
+# built-in list that lacks `vigil`. `vigil` is the smallest source (about 70
+# features), so list it while the call runs. Remove this once the read is fixed.
 function nldi_small_source(f)
     saved = DataRetrieval.NLDI.AVAILABLE_DATA_SOURCES[]
     DataRetrieval.NLDI.AVAILABLE_DATA_SOURCES[] = ["vigil"]
