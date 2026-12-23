@@ -40,6 +40,49 @@ end
 
 const OGC_MONITORING_COLUMNS = ("monitoring_location_id", "parameter_code", "value")
 
+# A check on a summary (a NamedTuple) a query built from several calls: `ok` returns
+# nothing, or a message.
+summary_check(ok) = result -> result isa NamedTuple ? ok(result) :
+                    "expected a summary of the calls, got $(typeof(result))"
+
+# Rows a query of `getter` returns, for each of `values` of `argument`, and for all of them
+# in one call. A list must return the union of the rows of its values.
+function union_of_rows(getter, argument::Symbol, values; kwargs...)
+    both, _ = getter(; (argument => values,)..., kwargs...)
+    singles = [nrow(getter(; (argument => v,)..., kwargs...)[1]) for v in values]
+    return (both=nrow(both), singles=singles)
+end
+
+function union_ok(r)
+    all(>(0), r.singles) || return "a single value returned no rows: $(r.singles)"
+    r.both == sum(r.singles) ||
+        return "the list returned $(r.both) rows; its values return $(r.singles) separately"
+    return nothing
+end
+
+# The same rows selected by a CQL2 JSON filter and by its text form.
+function json_and_text_filters()
+    json = "{\"op\": \"=\", \"args\": [{\"property\": \"approval_status\"}, \"Approved\"]}"
+    as_json, _ = WaterData.daily(; filter=json, filter_lang="cql-json", WI_AREA...)
+    as_text, _ = WaterData.daily(; filter="approval_status = 'Approved'", WI_AREA...)
+    # `daily` drops its id column, so compare the rows by what identifies one.
+    key(df) = sort(string.(df.time, "|", df.parameter_code, "|", df.monitoring_location_id))
+    return (json=key(as_json), text=key(as_text))
+end
+
+# The API rejects the CQL2 `''` escape, so a value with `'` is double-quoted in the filter.
+function names_with_an_apostrophe()
+    names = ["DEVILS LAKE TRIBUTARY NEAR BARABOO, WI",
+             "KOSHKONONG CR 50' DS STP OUTFALL SUN PRAIRIE, WI"]
+    df, _ = WaterData.monitoring_locations(monitoring_location_name=names,
+                filter="agency_code = 'USGS'", skip_geometry=true)
+    return (got=sort(df.monitoring_location_name), wanted=sort(names))
+end
+
+# A small area and week with several approval statuses.
+const WI_AREA = (bbox=[-89.6, 42.9, -89.2, 43.2], time="2024-01-01/2024-01-05",
+                 skip_geometry=true)
+
 const SMOKE_QUERIES = SmokeQuery[
     # ── WaterData: OGC collections ────────────────────────────────────────────
     SmokeQuery(WaterData.daily,
@@ -95,6 +138,47 @@ const SMOKE_QUERIES = SmokeQuery[
         () -> WaterData.reference_table("agency-codes";
                                         query=Dict("id" => "AK001,AK008", "limit" => "20")),
         frame("agency_code", "agency_name"; min_rows=2)),
+
+    # ── WaterData: queries with a list of values or a filter ──────────────────
+    # A list returned no rows and no error before the request builder sent it as CQL2.
+    SmokeQuery(WaterData.monitoring_locations,
+        () -> union_of_rows(WaterData.monitoring_locations, :state_name,
+                            ["Delaware", "District of Columbia"]; skip_geometry=true),
+        summary_check(union_ok); label="a list of states returns the union of its states"),
+    SmokeQuery(WaterData.monitoring_locations,
+        () -> WaterData.monitoring_locations(state="DC", skip_geometry=true, limit=5),
+        frame("monitoring_location_id", "state_name"); label="state as a postal code"),
+    SmokeQuery(WaterData.daily,
+        () -> union_of_rows(WaterData.daily, :approval_status, ["Approved", "Provisional"];
+                            WI_AREA...),
+        summary_check(union_ok); label="a multi-value filter returns the union of its values"),
+    SmokeQuery(WaterData.daily,
+        () -> union_of_rows(WaterData.daily, :approval_status, ["Approved", "Provisional"];
+                            filter="time >= '2024-01-03'", WI_AREA...),
+        summary_check(union_ok); label="a multi-value filter beside a text filter"),
+    SmokeQuery(WaterData.daily, json_and_text_filters,
+        summary_check(r -> isempty(r.text) ? "the text filter returned no rows" :
+                           r.json == r.text ? nothing :
+                           "the JSON filter returned rows that differ from the text filter's");
+        label="a CQL2 JSON filter selects like its text form"),
+    SmokeQuery(WaterData.monitoring_locations, names_with_an_apostrophe,
+        summary_check(r -> r.got == r.wanted ? nothing : "got $(r.got), wanted $(r.wanted)");
+        label="a list value with an apostrophe folds into a text filter"),
+    SmokeQuery(WaterData.daily,
+        () -> WaterData.daily(monitoring_location_id=GAGE, parameter_code="00060",
+                              time=["2025-01-01", nothing], limit=5, skip_geometry=true),
+        frame(OGC_MONITORING_COLUMNS...); label="an open end of a time range"),
+    SmokeQuery(WaterData.continuous,
+        () -> WaterData.continuous(monitoring_location_id="USGS-06904500",
+                                   parameter_code="00065",
+                                   time=["2025-01-01T00:00:00-06:00", "2025-01-01T06:00:00-06:00"],
+                                   limit=5, skip_geometry=true),
+        frame(OGC_MONITORING_COLUMNS...); label="a time with an offset"),
+    SmokeQuery(WaterData.data,
+        () -> WaterData.data("monitoring-locations";
+                cql="{\"op\":\"=\",\"args\":[{\"property\":\"state_name\"},\"Delaware\"]}",
+                limit=5, skip_geometry=true),
+        frame("monitoring_location_id", "state_name"); label="a CQL2 body"),
 
     # ── WaterData: statistics ─────────────────────────────────────────────────
     SmokeQuery(WaterData.stats_por,
