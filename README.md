@@ -136,13 +136,40 @@ julia> stats_por, _ = WaterData.stats_por(
        )
 ```
 
-Each function returns a `DataFrame` and a `HTTP.Response` object.
-You can inspect the HTTP status of any call:
+Each function returns a `DataFrame` and a `Metadata` with the request URL, the
+elapsed time in seconds and the response headers:
 
 ```julia
-julia> iv_response.status
-200
+julia> iv_response.url
+"https://api.waterdata.usgs.gov/ogcapi/v0/collections/continuous/items?..."
+
+julia> iv_response["x-ratelimit-remaining"]
+"998"
 ```
+
+A failed call raises a `DataRetrievalError`, so one `catch` covers every service,
+network and certificate failure. `isretryable(e)`, `status_code(e)` and
+`retry_after(e)` tell a script what to do next, and a failure partway through a
+paged result raises instead of returning the pages so far. Transient failures are
+retried first; set `API_USGS_RETRIES` (default 4) and `API_USGS_STALL_TIMEOUT`
+(seconds without data before retrying stops, default 60) to change that.
+
+### A certificate error on a network that inspects TLS
+
+Some networks re-sign HTTPS traffic with their own root certificate, which Julia's
+certificate bundle does not contain. The Water Quality Portal is served this way
+on some U.S. government networks, and the call raises a `CertificateError`. To fix
+it, make a copy of Julia's bundle, append your network's root certificate (PEM) to
+it, and point Julia at the result before starting it:
+
+```sh
+cat "$(julia -e 'print(joinpath(Sys.BINDIR, "..", "share", "julia", "cert.pem"))')" \
+    my-network-root.pem > ~/ca-bundle.pem
+export SSL_CERT_FILE=~/ca-bundle.pem        # or JULIA_SSL_CA_ROOTS_PATH
+```
+
+As a last resort, `ssl_check=false` skips verification (and warns), which lets
+anyone on the network path read or alter the data.
 
 ## Documentation
 

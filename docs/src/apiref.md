@@ -20,6 +20,37 @@ WaterData
 NLDI
 ```
 
+## Errors and metadata
+
+Every failure the package reports on purpose is a `DataRetrievalError`. Branch on
+`isretryable`, `status_code` and `retry_after` rather than on the concrete type.
+
+```@meta
+CurrentModule = DataRetrieval
+```
+
+```@docs
+DataRetrievalError
+HTTPError
+HTTPStatusError
+TransientError
+RateLimited
+ServiceUnavailable
+NetworkError
+ConnectionError
+CertificateError
+RequestTooLarge
+URLTooLong
+Unchunkable
+LinkError
+PaginationError
+ConfigurationError
+status_code
+retry_after
+isretryable
+Metadata
+```
+
 ## WQP Functions
 Functions that are related to the
 [Water Quality Portal](https://waterqualitydata.us/).

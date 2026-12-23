@@ -26,11 +26,13 @@ df, response = WaterData.monitoring_locations(monitoring_location_id=siteID);
 df
 ```
 
-We can also look at the raw API response status.
+We can also look at the request that was made. The second value returned by every
+function is a `Metadata` with the request URL, the time the service took and the
+response headers.
 
 ```@example 01491000
-# print the response status code
-response.status
+# print the request URL
+response.url
 ```
 
 Now we can get daily discharge values. We will obtain data for the first three days of January 1980.
