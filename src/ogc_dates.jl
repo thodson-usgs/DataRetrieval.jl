@@ -137,7 +137,7 @@ function _format_api_dates(input; date::Bool=false, name::AbstractString="date i
     items = _date_items(input, name)
     length(items) == 1 && items[1] isa AbstractString && occursin('/', items[1]) &&
         (items = _split_interval(items[1], name))
-    all(_is_blank, items) && return nothing
+    all(_is_open_bound, items) && return nothing
     length(items) > 2 && throw(ArgumentError(
         "$name takes at most 2 values, got $(length(items)): $(repr(items)). " *
         "Pass one value for $single_value_hint, or two for a closed interval " *

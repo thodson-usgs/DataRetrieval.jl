@@ -12,8 +12,8 @@ const GI = GeoDataFrames.GeoInterface
 # `GFT` is GeoFormatTypes as GeoDataFrames imports it, in every version this package allows.
 const WGS84 = GeoDataFrames.GFT.EPSG(4326)
 
-_floats(coords::AbstractVector) =
-    coords isa AbstractVector{<:Number} ? Float64.(coords) : [_floats(c) for c in coords]
+_floats(x::Number) = Float64(x)
+_floats(coords::AbstractVector) = [_floats(c) for c in coords]
 
 # One GeoJSON geometry (a decoded object) as a GeoInterface geometry. The wrapper is
 # chosen by the GeoJSON `type`; one that is not a GeoJSON type is an error, because a
