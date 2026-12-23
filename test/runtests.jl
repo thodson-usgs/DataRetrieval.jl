@@ -15,6 +15,8 @@ include("helpers.jl")
 using .TestHelpers
 include("live_support.jl")
 using .LiveSupport
+include("timezone_lists.jl")
+using .TimeZoneLists
 include("live_queries.jl")
 
 const GROUP = lowercase(get(ENV, "DATARETRIEVAL_TEST_GROUP", "offline"))
@@ -44,8 +46,12 @@ if GROUP in ("offline", "all")
                 include("config_tests.jl")
                 include("validation_tests.jl")
                 include("csv_tests.jl")
+                include("time_tests.jl")
+                include("ogc_results_tests.jl")
                 include("manifest_tests.jl")
                 include("live_support_tests.jl")
+                # Last: loading GeoDataFrames switches on its extensions for later tests.
+                include("ogc_geo_tests.jl")
             end
         end
     end

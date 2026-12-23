@@ -181,6 +181,15 @@ julia> iv_response["x-ratelimit-remaining"]
 "998"
 ```
 
+Times are UTC. A time with an offset is converted (`2024-07-01T12:00:00-05:00` is
+`2024-07-01T17:00:00`), fractional seconds are kept to the millisecond, and the result is a
+`DateTime` with no zone attached. A column with only dates, such as `daily`'s `time`, holds
+`Date`s. A column that mixes values with and without an offset reads the ones without as UTC
+and warns with a count. Numeric columns are always `Float64`, and a value that cannot be read
+is `missing` with a warning that counts them. If `GeoDataFrames` is loaded, a result with
+geometry holds GeoInterface geometries and carries the CRS EPSG:4326; otherwise `geometry`
+holds the raw GeoJSON coordinate lists.
+
 A failed call raises a `DataRetrievalError`, so one `catch` covers every service,
 network and certificate failure. `isretryable(e)`, `status_code(e)` and
 `retry_after(e)` tell a script what to do next, and a failure partway through a

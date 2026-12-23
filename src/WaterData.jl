@@ -18,7 +18,7 @@ using Dates
 import .._query_value, .._header, .._metadata,
        .._paginate, .._resolve_next_url, .._read_code_csv,
        ..OgcDialect, .._ogc_args, .._ogc_request, .._ogc_cql_request, .._send_ogc,
-       .._send_ogc_next
+       .._send_ogc_next, .._feature_page, .._finalize_ogc, .._result_mode, ..OgcColumns
 
 # Configuration (config.jl) and the endpoint roots (endpoints.jl).
 import .._ogc_api_url, .._samples_url, .._statistics_api_url, .._refuse_credential_keywords
@@ -61,6 +61,16 @@ const _JSON_ARRAYS = ("qualifier",)
 # The unified `state` argument (a name, postal code or FIPS code), for the getters that
 # take it, as the API parameter it filters on.
 const _STATE_NAME = (to="name", into="state_name", reject=("state_code", "state_name"))
+
+# Which result columns are times and numbers, and how rows are sorted. `construction_date`
+# is deliberately not a time: the service sends it at day, month or year precision
+# (`19950812`, `199508`, `2005`), which no one time parse keeps, so it stays as sent.
+const OGC_COLUMNS = OgcColumns(
+  time_cols=Set(["begin", "begin_utc", "end", "end_utc", "last_modified", "time"]),
+  numerical_cols=Set(["altitude", "altitude_accuracy", "contributing_drainage_area",
+                      "drainage_area", "hole_constructed_depth", "value",
+                      "well_constructed_depth"]),
+  sort_cols=["time", "monitoring_location_id"])
 
 const CODE_SERVICES = Set([
     "characteristicgroup",
@@ -143,7 +153,8 @@ function data(service; cql=nothing, ssl_check=true, kwargs...)
                    json_arrays=_JSON_ARRAYS)
 
   if cql === nothing
-    return _ogc_fetch(svc, output_id, args; ssl_check=ssl_check, no_paging=no_paging)
+    return _ogc_fetch(svc, output_id, args; ssl_check=ssl_check, no_paging=no_paging,
+                      finish=kwargs)
   end
 
   cql_body = cql isa AbstractDict ? JSON.json(cql) : String(cql)
@@ -151,7 +162,7 @@ function data(service; cql=nothing, ssl_check=true, kwargs...)
   df = _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check, adapter=:waterdata),
                   cursor -> _send_ogc_next(req, cursor; ssl_check=ssl_check, adapter=:waterdata),
                   no_paging)
-  return _finish_ogc(df, output_id)
+  return _finish_ogc(df, output_id; collection=svc, ssl_check=ssl_check, kwargs...)
 end
 
 """
@@ -526,7 +537,7 @@ function _ogc_fetch(service::String, output_id::String, args::AbstractVector;
   df = _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check, adapter=:waterdata),
                   cursor -> _send_ogc_next(req, cursor; ssl_check=ssl_check, adapter=:waterdata),
                   no_paging)
-  return _finish_ogc(df, output_id)
+  return _finish_ogc(df, output_id; collection=service, ssl_check=ssl_check, finish...)
 end
 
 # Fetch every page of an OGC collection. `first_page()` sends the request and
@@ -539,11 +550,22 @@ function _ogc_pages(first_page, next_page, no_paging)
                    next_page)
 end
 
-function _finish_ogc(result, output_id)
+# Shape the joined pages (see `_finalize_ogc`). `properties` and `skip_geometry` are the
+# caller's own arguments and the rest of `kwargs` is ignored. A result with no rows gets
+# its columns from the collection schema.
+function _finish_ogc(result, output_id; collection="", properties=nothing,
+                     skip_geometry=false, ssl_check=true, kwargs...)
   df, meta = result
-  _rename_id!(df, output_id)
-  _cast_columns!(df)
-  return df, meta
+  # The reference tables are the collections without geometry.
+  mode = _result_mode(spatial=collection ∉ METADATA_COLLECTIONS,
+                      skip_geometry=skip_geometry === true)
+  function schema()
+    payload, _ = ogc_requests(endpoint=collection, request_type="schema", ssl_check=ssl_check)
+    return collect(keys(get(payload, "properties", Dict{String,Any}())))
+  end
+  return _finalize_ogc(df, meta; mode=mode, output_id=output_id, collection=collection,
+                       properties=properties isa AbstractVector ? properties : nothing,
+                       columns=OGC_COLUMNS, schema=schema)
 end
 
 # One page: its rows and the cursor (the next-page URL, or `nothing`).
@@ -552,7 +574,7 @@ function _parse_ogc_page(reply, no_paging)
   parsed isa AbstractDict || throw(ArgumentError(
     "expected a JSON object from the OGC API, got $(typeof(parsed))"))
   cursor = no_paging ? nothing : _next_link(parsed, reply.url)
-  return _flatten_ogc_features(parsed), cursor
+  return _feature_page(parsed), cursor
 end
 
 # The next-page URL of an OGC page, or `nothing` on the last page. A page with no
@@ -569,90 +591,6 @@ function _next_link(parsed, page_url)
     return _resolve_next_url(href, page_url; service="OGC")
   end
   return nothing
-end
-
-function _flatten_ogc_features(parsed)
-  features = get(parsed, "features", Any[])
-  rows = Dict{Symbol,Any}[]
-  for feat in features
-    row = Dict{Symbol,Any}()
-    props = get(feat, "properties", Dict{String,Any}())
-    for (k, v) in props
-      row[Symbol(replace(String(k), "-" => "_"))] = v
-    end
-    if haskey(feat, "id")
-      row[:id] = feat["id"]
-    end
-    if get(feat, "geometry", nothing) !== nothing
-      row[:geometry] = feat["geometry"]
-    end
-    push!(rows, row)
-  end
-
-  isempty(rows) && return DataFrame()
-  # Rows can have different keys (a feature with null geometry has no
-  # `:geometry`), and `DataFrame(::Vector{Dict})` takes its columns from the
-  # first row only.
-  cols = Symbol[]
-  seen = Set{Symbol}()
-  for row in rows, k in keys(row)
-    k in seen || (push!(seen, k); push!(cols, k))
-  end
-  return DataFrame([c => Any[get(row, c, missing) for row in rows] for c in cols])
-end
-
-function _rename_id!(df::DataFrame, output_id::String)
-  if "id" in names(df)
-    rename!(df, "id" => output_id)
-  end
-  return df
-end
-
-function _cast_columns!(df::DataFrame)
-  isempty(df) && return df
-
-  numeric_cols = Set([
-    "altitude",
-    "altitude_accuracy",
-    "contributing_drainage_area",
-    "drainage_area",
-    "hole_constructed_depth",
-    "value",
-    "well_constructed_depth",
-  ])
-  date_cols = Set([
-    "begin",
-    "begin_utc",
-    "construction_date",
-    "end",
-    "end_utc",
-    "last_modified",
-    "time",
-  ])
-
-  for c in names(df)
-    col_name = lowercase(string(c))
-    if col_name in numeric_cols
-      df[!, c] = map(x -> x === missing ? missing : tryparse(Float64, string(x)), df[!, c])
-    elseif col_name in date_cols
-      df[!, c] = map(x -> _try_datetime(x), df[!, c])
-    end
-  end
-  return df
-end
-
-function _try_datetime(x)
-  x === missing && return missing
-  s = string(x)
-  
-  # Strip timezone offsets like +00:00 or -05:00 as base DateTime doesn't support them natively
-  s_clean = replace(s, r"([+-]\d{2}:\d{2}|Z)$" => "")
-
-  for fmt in (dateformat"yyyy-mm-ddTHH:MM:SS", dateformat"yyyy-mm-dd")
-    dt = tryparse(DateTime, s_clean, fmt)
-    dt === nothing || return dt
-  end
-  return missing
 end
 
 function _stats_get(endpoint::String; ssl_check=true, expand_percentiles=true, kwargs...)
