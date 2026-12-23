@@ -741,46 +741,46 @@ ticket,file,test,live,source,changed_by,status,julia_test,reason
 15,nwdc_test.py,test_variables_are_comma_joined,,main,,pending,,
 15,nwdc_test.py,test_wateruse_alias_re_exports_the_same_objects,,main,,pending,,
 15,nwdc_test.py,test_wateruse_alias_warns_and_names_the_replacement,,main,,pending,,
-16,streamstats_test.py,test_a_base_url_redirects_both_services,,#496,,pending,,
-16,streamstats_test.py,test_a_characteristic_ss_hydro_did_not_compute_is_nan_with_a_warning,,#496,,pending,,
-16,streamstats_test.py,test_a_response_with_no_characteristics_raises,,#496,,pending,,
-16,streamstats_test.py,test_a_response_with_no_delineation_raises_before_ss_hydro,,#496,,pending,,
-16,streamstats_test.py,test_a_series_of_codes_names_the_characteristics,,#496,,pending,,
-16,streamstats_test.py,test_a_streamstats_services_name_still_works_with_a_warning,,#496,,pending,,
-16,streamstats_test.py,test_a_streamstats_services_option_is_deprecated,,#496,,pending,,
-16,streamstats_test.py,test_a_streamstats_services_response_is_rejected,,#496,,pending,,
-16,streamstats_test.py,test_an_old_and_a_new_name_for_one_parameter_raise,,#496,,pending,,
-16,streamstats_test.py,test_an_unknown_format_raises_before_any_request,,#496,,pending,,
-16,streamstats_test.py,test_another_crs_raises_before_any_request,,#496,,pending,,
-16,streamstats_test.py,test_characteristics_with_the_raw_response_raise_before_any_request,,#496,,pending,,
-16,streamstats_test.py,test_default_format_returns_the_raw_delineation,,#496,,pending,,
-16,streamstats_test.py,test_download_workspace_is_deprecated_and_raises,,#496,,pending,,
-16,streamstats_test.py,test_each_request_retries_a_transient_failure,,#496,,pending,,
-16,streamstats_test.py,test_every_characteristic_with_the_raw_response_only_warns,,#496,,pending,,
-16,streamstats_test.py,test_flow_statistics_are_refused_before_any_request,,#496,,pending,,
-16,streamstats_test.py,test_from_streamstats_json_builds_independent_instances,,#496,,pending,,
-16,streamstats_test.py,test_get_sample_watershed_uses_the_documented_sample_location,,main,#496,pending,,
-16,streamstats_test.py,test_get_watershed_does_not_retry_a_rejected_query,,main,#496,pending,,
-16,streamstats_test.py,test_get_watershed_geojson_returns_raw_response,,main,removed-by-#496,pending,,
-16,streamstats_test.py,test_get_watershed_object_returns_instance,,main,removed-by-#496,pending,,
-16,streamstats_test.py,test_get_watershed_retries_transient_failure,,main,removed-by-#496,pending,,
-16,streamstats_test.py,test_get_watershed_shape_raises_not_implemented,,main,removed-by-#496,pending,,
-16,streamstats_test.py,test_includeparameters_still_names_the_basin_characteristics,,#496,,pending,,
-16,streamstats_test.py,test_named_characteristics_are_sent_separated_by_semicolons,,#496,,pending,,
-16,streamstats_test.py,test_no_characteristics_sends_only_the_delineation,,#496,,pending,,
-16,streamstats_test.py,test_no_characteristics_with_the_raw_response_is_accepted,,#496,,pending,,
-16,streamstats_test.py,test_object_format_delineates_and_computes_every_characteristic,,#496,,pending,,
-16,streamstats_test.py,test_shape_format_raises_not_implemented,,#496,,pending,,
-16,streamstats_test.py,test_the_former_default_includeparameters_still_works,,#496,,pending,,
-16,streamstats_test.py,test_the_not_computed_warning_names_the_redirected_code_list,,#496,,pending,,
-16,streamstats_test.py,test_the_region_code_is_escaped_in_the_path,,#496,,pending,,
-16,streamstats_test.py,test_the_sample_point_still_delineates_and_computes_drainage_area,yes,#496,,pending,,
-16,streamstats_test.py,test_the_service_reason_is_in_the_error,,#496,,pending,,
-16,streamstats_test.py,test_the_watershed_constructor_takes_the_old_names,,#496,,pending,,
-16,streamstats_test.py,test_watershed_constructor_delineates_and_computes_every_characteristic,,#496,,pending,,
-16,streamstats_test.py,test_watershed_constructor_delineates_and_parses,,main,removed-by-#496,pending,,
-16,streamstats_test.py,test_watershed_from_streamstats_json_builds_independent_instances,,main,removed-by-#496,pending,,
-16,streamstats_test.py,test_wgs84_is_accepted,,#496,,pending,,
+16,streamstats_test.py,test_a_base_url_redirects_both_services,,#496,,n/a,,Configuration (base_url) arrives with ticket 04; the base URL is a private constant until then. Ticket 04 should port this.
+16,streamstats_test.py,test_a_characteristic_ss_hydro_did_not_compute_is_nan_with_a_warning,,#496,,ported,"streamstats_tests.jl::a characteristic that did not compute is missing, with one warning",
+16,streamstats_test.py,test_a_response_with_no_characteristics_raises,,#496,,ported,streamstats_tests.jl::a response with no characteristics raises,
+16,streamstats_test.py,test_a_response_with_no_delineation_raises_before_ss_hydro,,#496,,ported,streamstats_tests.jl::a response with no delineation raises before SS-Hydro,
+16,streamstats_test.py,test_a_series_of_codes_names_the_characteristics,,#496,,ported,streamstats_tests.jl::named characteristics are sent separated by semicolons,
+16,streamstats_test.py,test_a_streamstats_services_name_still_works_with_a_warning,,#496,,n/a,,"Deprecated Python names (rcode, xlocation, ylocation) are not ported (spec)."
+16,streamstats_test.py,test_a_streamstats_services_option_is_deprecated,,#496,,n/a,,"Retired options (includeflowtypes, includefeatures, simplify) are not ported (spec: deprecated names)."
+16,streamstats_test.py,test_a_streamstats_services_response_is_rejected,,#496,,ported,streamstats_tests.jl::a Watershed is built from a response without a request,
+16,streamstats_test.py,test_an_old_and_a_new_name_for_one_parameter_raise,,#496,,n/a,,Deprecated Python names are not ported (spec).
+16,streamstats_test.py,test_an_unknown_format_raises_before_any_request,,#496,,n/a,,Julia has no format= argument; watershed returns a Watershed and basin(ws; as_json) picks the basin representation.
+16,streamstats_test.py,test_another_crs_raises_before_any_request,,#496,,ported,"streamstats_tests.jl::WGS84 is accepted, another crs raises before any request",
+16,streamstats_test.py,test_characteristics_with_the_raw_response_raise_before_any_request,,#496,,n/a,,"Julia has no raw-response format; watershed always returns a Watershed, so there is no geojson mode to combine with basin_characteristics."
+16,streamstats_test.py,test_default_format_returns_the_raw_delineation,,#496,,ported,"streamstats_tests.jl::a call delineates, then computes every characteristic",
+16,streamstats_test.py,test_download_workspace_is_deprecated_and_raises,,#496,,n/a,,download_workspace is a deprecated Python stub; StreamStats has no workspace and Julia does not port it.
+16,streamstats_test.py,test_each_request_retries_a_transient_failure,,#496,,ported,streamstats_tests.jl::each request retries a transient failure,
+16,streamstats_test.py,test_every_characteristic_with_the_raw_response_only_warns,,#496,,ported,streamstats_tests.jl::named characteristics are sent separated by semicolons,
+16,streamstats_test.py,test_flow_statistics_are_refused_before_any_request,,#496,,n/a,,"includeflowtypes is a retired option and is not ported; Julia has no such argument, so an unknown keyword raises MethodError."
+16,streamstats_test.py,test_from_streamstats_json_builds_independent_instances,,#496,,ported,streamstats_tests.jl::a Watershed is built from a response without a request,
+16,streamstats_test.py,test_get_sample_watershed_uses_the_documented_sample_location,,main,#496,ported,streamstats_tests.jl::the sample watershed uses the documented sample location,
+16,streamstats_test.py,test_get_watershed_does_not_retry_a_rejected_query,,main,#496,ported,streamstats_tests.jl::a rejected query is not retried,
+16,streamstats_test.py,test_get_watershed_geojson_returns_raw_response,,main,removed-by-#496,n/a,,Removed by #496 (replaced by the default-format test).
+16,streamstats_test.py,test_get_watershed_object_returns_instance,,main,removed-by-#496,n/a,,Removed by #496 (replaced by the object-format test).
+16,streamstats_test.py,test_get_watershed_retries_transient_failure,,main,removed-by-#496,n/a,,Removed by #496 (replaced by the each-request-retries test).
+16,streamstats_test.py,test_get_watershed_shape_raises_not_implemented,,main,removed-by-#496,n/a,,Removed by #496; Julia has no format= argument.
+16,streamstats_test.py,test_includeparameters_still_names_the_basin_characteristics,,#496,,n/a,,Deprecated Python name includeparameters is not ported (spec).
+16,streamstats_test.py,test_named_characteristics_are_sent_separated_by_semicolons,,#496,,ported,streamstats_tests.jl::named characteristics are sent separated by semicolons,
+16,streamstats_test.py,test_no_characteristics_sends_only_the_delineation,,#496,,ported,streamstats_tests.jl::no characteristics sends only the delineation,
+16,streamstats_test.py,test_no_characteristics_with_the_raw_response_is_accepted,,#496,,n/a,,Julia has no raw-response format (no format= argument); basin_characteristics=false is covered by the no-characteristics test.
+16,streamstats_test.py,test_object_format_delineates_and_computes_every_characteristic,,#496,,ported,"streamstats_tests.jl::a call delineates, then computes every characteristic",
+16,streamstats_test.py,test_shape_format_raises_not_implemented,,#496,,n/a,,"Julia has no format= argument, so there is no unimplemented shape format."
+16,streamstats_test.py,test_the_former_default_includeparameters_still_works,,#496,,n/a,,Deprecated Python name includeparameters is not ported (spec).
+16,streamstats_test.py,test_the_not_computed_warning_names_the_redirected_code_list,,#496,,ported,streamstats_tests.jl::the warning names the code list,
+16,streamstats_test.py,test_the_region_code_is_escaped_in_the_path,,#496,,ported,streamstats_tests.jl::the region code is escaped in the path,
+16,streamstats_test.py,test_the_sample_point_still_delineates_and_computes_drainage_area,yes,#496,,ported,live_queries.jl::sample point drainage area,
+16,streamstats_test.py,test_the_service_reason_is_in_the_error,,#496,,ported,streamstats_tests.jl::the service reason is in the error,
+16,streamstats_test.py,test_the_watershed_constructor_takes_the_old_names,,#496,,n/a,,Deprecated Python names are not ported (spec).
+16,streamstats_test.py,test_watershed_constructor_delineates_and_computes_every_characteristic,,#496,,ported,"streamstats_tests.jl::a call delineates, then computes every characteristic",
+16,streamstats_test.py,test_watershed_constructor_delineates_and_parses,,main,removed-by-#496,n/a,,Removed by #496 (replaced by the constructor test).
+16,streamstats_test.py,test_watershed_from_streamstats_json_builds_independent_instances,,main,removed-by-#496,n/a,,Removed by #496 (replaced by the from-json test).
+16,streamstats_test.py,test_wgs84_is_accepted,,#496,,ported,"streamstats_tests.jl::WGS84 is accepted, another crs raises before any request",
 18,configuration_test.py,test_a_message_names_the_stac_key_only_where_it_is_sent,,#479,,pending,,
 18,configuration_test.py,test_catalog_searches_are_sent_the_stac_api_key,,#479,,pending,,
 18,configuration_test.py,test_no_key_is_sent_to_another_host,,#479,,pending,,

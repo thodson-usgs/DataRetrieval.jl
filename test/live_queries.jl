@@ -38,6 +38,18 @@ function nldi_small_source(f)
     end
 end
 
+# The StreamStats sample point must delineate a polygon basin and compute a positive
+# drainage area. Fails when SS-Delineate or SS-Hydro moves or changes its response.
+function drainage_area_check(ws)
+    ws isa StreamStats.Watershed || return "expected a Watershed, got $(typeof(ws))"
+    ws.polygon["features"][1]["geometry"]["type"] == "Polygon" ||
+        return "the basin is not a Polygon"
+    DataFrames.nrow(ws.parameters) == 1 || return "expected one basin characteristic"
+    ws.parameters.code[1] == "DRNAREA" || return "expected DRNAREA"
+    v = ws.parameters.value[1]
+    return !ismissing(v) && v > 0 ? nothing : "DRNAREA is not positive: $v"
+end
+
 const OGC_MONITORING_COLUMNS = ("monitoring_location_id", "parameter_code", "value")
 
 const SMOKE_QUERIES = SmokeQuery[
@@ -194,4 +206,12 @@ const SMOKE_QUERIES = SmokeQuery[
         () -> NLDI.search(feature_source="WQP", feature_id="USGS-054279485", find="basin",
                           as_json=true),
         keys_present("type", "features")),
+
+    # ── StreamStats: SS-Delineate, then SS-Hydro ──────────────────────────────
+    SmokeQuery(StreamStats.watershed,
+        () -> StreamStats.watershed("NY", -74.524, 43.939; basin_characteristics=["DRNAREA"]),
+        drainage_area_check; label="sample point drainage area"),
+    SmokeQuery(StreamStats.sample_watershed,
+        () -> StreamStats.sample_watershed(),
+        ws -> ws isa StreamStats.Watershed ? nothing : "expected a Watershed, got $(typeof(ws))"),
 ]
