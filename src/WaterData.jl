@@ -141,7 +141,7 @@ function data(service; cql=nothing, ssl_check=true, kwargs...)
     cursor -> _request("POST", cursor; body=cql_body, headers=cql_headers,
                        ssl_check=ssl_check, warn=false),
     no_paging)
-  return _finish_ogc(df, output_id; collection=svc, kwargs...)
+  return _finish_ogc(df, output_id; collection=svc, ssl_check=ssl_check, kwargs...)
 end
 
 """
@@ -492,7 +492,7 @@ function _ogc_get(service::String, output_id::String; ssl_check=true, kwargs...)
     () -> _custom_get(url; query_params=query_params, ssl_check=ssl_check),
     cursor -> _custom_get(cursor; ssl_check=ssl_check, warn=false),
     no_paging)
-  return _finish_ogc(df, output_id; collection=service, kwargs...)
+  return _finish_ogc(df, output_id; collection=service, ssl_check=ssl_check, kwargs...)
 end
 
 # Fetch every page of an OGC collection. `first_page()` sends the request and
@@ -506,16 +506,16 @@ function _ogc_pages(first_page, next_page, no_paging)
 end
 
 # Shape the joined pages (see `_finalize_ogc`). `properties` and `skip_geometry` are the
-# caller's own arguments; the rest of `kwargs` is not used here. A result with no rows
-# gets its columns from the collection schema.
+# caller's own arguments and the rest of `kwargs` is ignored. A result with no rows gets
+# its columns from the collection schema.
 function _finish_ogc(result, output_id; collection="", properties=nothing,
-                     skip_geometry=false, kwargs...)
+                     skip_geometry=false, ssl_check=true, kwargs...)
   df, meta = result
   # The reference tables are the collections without geometry.
   mode = _result_mode(spatial=collection ∉ METADATA_COLLECTIONS,
                       skip_geometry=skip_geometry === true)
   function schema()
-    payload, _ = ogc_requests(endpoint=collection, request_type="schema")
+    payload, _ = ogc_requests(endpoint=collection, request_type="schema", ssl_check=ssl_check)
     return collect(keys(get(payload, "properties", Dict{String,Any}())))
   end
   return _finalize_ogc(df, meta; mode=mode, output_id=output_id, collection=collection,

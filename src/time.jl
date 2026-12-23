@@ -174,9 +174,6 @@ _is_blank(x) = x === missing || x === nothing || (x isa AbstractFloat && isnan(x
 
 _plural(n::Integer) = n == 1 ? "1 value" : "$n values"
 
-# One value of a time column as a `ParsedTime`, `nothing` for a value that is not a time.
-_read_time(x) = _parse_iso8601(string(x))
-
 """
     _parse_times(raw, name) -> Vector
 
@@ -197,7 +194,7 @@ function _parse_times(raw::AbstractVector, name::AbstractString)
     unreadable = 0
     for (k, x) in enumerate(raw)
         _is_blank(x) && continue
-        p = _read_time(x)
+        p = _parse_iso8601(string(x))
         p === nothing ? (unreadable += 1) : (parsed[k] = p)
     end
     present = filter(!isnothing, parsed)
