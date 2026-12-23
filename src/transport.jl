@@ -528,6 +528,8 @@ raise a [`DataRetrievalError`](@ref):
   `redirect_limit` raises [`LinkError`](@ref).
 
 Transient failures are retried as `policy` (default: from the environment) allows.
+`retry_statuses` sets which statuses count as transient when `policy` is not given;
+a `policy` carries its own `retryable_statuses` and `retry_statuses` is then ignored.
 Redirects are followed here rather than by HTTP.jl so that the default headers,
 including the API key, are rebuilt for each hop's URL and never forwarded to
 another host or over http. `ssl_check=false` warns, once per call unless

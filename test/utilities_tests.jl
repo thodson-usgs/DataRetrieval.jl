@@ -146,4 +146,20 @@
             @test sum(sleeps(fake)) == 10.0
         end
     end
+    @testset "concurrent tasks retry independently" begin
+        withenv("API_USGS_RETRIES" => "2") do
+        with_fake() do fake
+            for i in 1:12
+                m = req -> query_params(req)["page"] == string(i)
+                queue!(fake, reply("busy"; status=503), reply("page $i"); match=m)
+            end
+            tasks = [Threads.@spawn String(DataRetrieval._custom_get(
+                         "https://example.test/x"; query_params=Dict("page" => i)).body)
+                     for i in 1:12]
+            @test sort(fetch.(tasks)) == sort(["page $i" for i in 1:12])
+            @test length(requests(fake)) == 24
+            @test length(sleeps(fake)) == 12
+        end
+        end
+    end
 end
