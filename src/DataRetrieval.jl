@@ -6,9 +6,16 @@ import DataFrames
 import CSV
 using Dates
 
-# Include utility functions first so submodules can access them
+# Errors, the metadata type and the transport come first so submodules can use them.
+include("errors.jl")
+include("metadata.jl")
 include("utilities.jl")
+include("transport.jl")
 export set_token!, clear_token!
+export DataRetrievalError, HTTPError, HTTPStatusError, TransientError, RateLimited,
+       ServiceUnavailable, NetworkError, ConnectionError, CertificateError,
+       RequestTooLarge, URLTooLong, Unchunkable, LinkError, PaginationError,
+       ConfigurationError, status_code, retry_after, isretryable, Metadata
 
 # Shared by every function in the NWIS stub.
 const _NWIS_REMOVED_MESSAGE =

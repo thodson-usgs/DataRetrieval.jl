@@ -63,17 +63,20 @@ function _default_headers(url)
     return headers
 end
 
-# The two points where the package touches the outside world. Every request goes
-# through `_http_request` and every wait through `_sleep`, so the tests can
-# replace both (see `_with_handlers`) and run without a network or a real delay.
-# The fields are atomic so tasks spawned for fan-out always see the current
-# handler.
+# The points where the package touches the outside world. Every request goes
+# through `_http_request`, every wait through `_sleep` and every reading of the
+# clock through `_now`, so the tests can replace all three (see `_with_handlers`)
+# and run without a network, a real delay or real elapsed time. The fields are
+# atomic so tasks spawned for fan-out always see the current handler.
 mutable struct _Handlers
     @atomic http::Any
     @atomic sleep::Any
+    @atomic clock::Any
 end
 
-const _HANDLERS = _Handlers(HTTP.request, Base.sleep)
+_monotonic_seconds() = time_ns() / 1.0e9
+
+const _HANDLERS = _Handlers(HTTP.request, Base.sleep, _monotonic_seconds)
 
 # Same signature as `HTTP.request(method, url, headers, body; kwargs...)`.
 _http_request(args...; kwargs...) = (@atomic _HANDLERS.http)(args...; kwargs...)
@@ -81,62 +84,35 @@ _http_request(args...; kwargs...) = (@atomic _HANDLERS.http)(args...; kwargs...)
 # Same signature as `Base.sleep(seconds)`.
 _sleep(seconds) = (@atomic _HANDLERS.sleep)(seconds)
 
-"""
-    _with_handlers(f; http=nothing, sleep=nothing)
+# Seconds on a monotonic clock; only differences are meaningful.
+_now() = (@atomic _HANDLERS.clock)()::Float64
 
-Call `f()` with the HTTP and sleep handlers replaced, then restore the previous
-ones. A `nothing` argument leaves that handler as it is. The replacement is
-visible to every task, including tasks started by `f`. Scopes may nest but must
-not overlap in time. Used by the tests only.
 """
-function _with_handlers(f; http=nothing, sleep=nothing)
+    _with_handlers(f; http=nothing, sleep=nothing, clock=nothing)
+
+Call `f()` with the HTTP, sleep and clock handlers replaced, then restore the
+previous ones. A `nothing` argument leaves that handler as it is. The replacement
+is visible to every task, including tasks started by `f`. Scopes may nest but
+must not overlap in time. Used by the tests only.
+"""
+function _with_handlers(f; http=nothing, sleep=nothing, clock=nothing)
     old_http = @atomic _HANDLERS.http
     old_sleep = @atomic _HANDLERS.sleep
+    old_clock = @atomic _HANDLERS.clock
     http === nothing || (@atomic _HANDLERS.http = http)
     sleep === nothing || (@atomic _HANDLERS.sleep = sleep)
+    clock === nothing || (@atomic _HANDLERS.clock = clock)
     try
         return f()
     finally
         @atomic _HANDLERS.http = old_http
         @atomic _HANDLERS.sleep = old_sleep
+        @atomic _HANDLERS.clock = old_clock
     end
 end
 
-"""
-    _request(method, url; body, headers, query, ssl_check, redirect_limit)
-
-Send an HTTP request with the package default headers. Redirects are followed
-here rather than by HTTP.jl so that the default headers, including the API
-token, are rebuilt for each hop's URL and never forwarded to another host.
-"""
-function _request(method, url; body=UInt8[], headers=Pair{String,String}[],
-                  query=nothing, ssl_check=true, redirect_limit=3)
-    response = _http_request(method, url, vcat(_default_headers(url), headers), body;
-                            query=query, connect_timeout=30, retries=5,
-                            require_ssl_verification=ssl_check, redirect=false)
-
-    location = HTTP.header(response, "Location")
-    if response.status ∉ (301, 302, 303, 307, 308) || isempty(location) ||
-       redirect_limit == 0
-        return response
-    end
-    next_uri = HTTP.URIs.resolvereference(response.request_url, location)
-    if next_uri.scheme ∉ ("http", "https") || isempty(next_uri.host)
-        throw(ArgumentError("unsupported redirect target: $next_uri"))
-    end
-    # The resolved Location carries its own query string. 307/308 preserve the
-    # method, body, and extra headers; other redirects become a bare GET.
-    next_url = string(next_uri)
-    keep = response.status in (307, 308)
-    return _request(keep ? method : "GET", next_url;
-                    body=keep ? body : UInt8[],
-                    headers=keep ? headers : Pair{String,String}[],
-                    ssl_check=ssl_check, redirect_limit=redirect_limit - 1)
-end
-
-_custom_get(url; query_params=nothing, ssl_check=true) =
-    _request("GET", url; query=query_params, ssl_check=ssl_check)
-
+# A query value as sent: a collection is joined with commas, anything else is
+# `string`ed (so `true` is `true` and `44.2` is `44.2`).
 function _query_value(v)
     v isa AbstractVector ? join(string.(v), ",") : string(v)
 end
