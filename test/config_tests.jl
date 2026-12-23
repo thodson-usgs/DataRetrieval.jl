@@ -740,7 +740,15 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         @testset "an unresolvable home leaves the file layer inert" begin
             path = CFG._default_home_path(() -> error("no home directory"))
             @test path == joinpath("~", ".dataretrieval", "config.toml")
-            @test !ispath(path)
+            # It is never read, even when the working directory has a directory named `~`.
+            mktempdir() do dir
+                mkpath(joinpath(dir, "~", ".dataretrieval"))
+                write(joinpath(dir, "~", ".dataretrieval", "config.toml"), "concurrency = 3\n")
+                cd(dir) do
+                    CFG._reset_file_cache()
+                    @test CFG._load_file(path) === CFG._NO_FILE
+                end
+            end
         end
         @testset "a missing working directory is a configuration error" begin
             gone() = throw(Base.IOError("pwd()", -2))
@@ -925,6 +933,9 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
     end
 
     @testset "base_url must be an absolute http URL" begin
+        # The message never echoes credentials embedded in the value.
+        msg = config_error(() -> Configuration(:waterdata; base_url="user:hunter2@mirror.example"))
+        @test msg !== nothing && !occursin("hunter2", msg)
         @test occursin("absolute", config_error(() -> Configuration(:waterdata; base_url="mirror.example")))
         @test occursin("absolute", config_error(() -> Configuration(:waterdata; base_url="file:///etc/passwd")))
         # A trailing slash is dropped, so paths join without a double slash.

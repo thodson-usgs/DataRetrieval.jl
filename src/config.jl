@@ -212,13 +212,18 @@ _parse_retries(raw, label) = _parse_int(raw, label; default=DEFAULT_RETRIES, min
 _parse_target_chunks(raw, label) =
     _parse_int(raw, label; default=DEFAULT_TARGET_CHUNKS, minimum=1, examples="2, 8, 32")
 
+# `user:password@` before the host, with or without a scheme: a value that failed the
+# scheme check may be exactly such a mistyped URL, and the message must not echo it.
+_without_userinfo(raw::AbstractString) =
+    replace(String(raw), r"^([A-Za-z][A-Za-z0-9+.\-]*://)?[^/?#]*@" => s"\1")
+
 # Only the scheme is checked: this file cannot know what a service's paths look like,
 # but it can reject the shapes that are never a base URL (a bare host, `file://`).
 function _parse_base_url(raw::AbstractString, label::AbstractString)
     value = strip(raw)
     (startswith(value, "http://") || startswith(value, "https://")) ||
         throw(ConfigurationError(
-            "$label must be an absolute http:// or https:// URL (got $(repr(String(raw))))."))
+            "$label must be an absolute http:// or https:// URL (got $(repr(_without_userinfo(raw))))."))
     return String(rstrip(value, '/'))
 end
 
@@ -606,6 +611,10 @@ end
 
 # The parsed file at `path`, reparsed only when it changes on disk.
 function _load_file(path::AbstractString)
+    # The unexpanded `~/...` that `_default_home_path` returns when no home exists. It
+    # is a name for the report, not a place: statting it would read a directory that
+    # happens to be called `~` in the working directory (a common shell-quoting accident).
+    startswith(path, "~") && return _NO_FILE
     lock(_FILE_LOCK) do
         st = _stat_config_file(path)
         st === nothing && return _NO_FILE
