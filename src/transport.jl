@@ -154,6 +154,12 @@ function _retryable(e, statuses::Set{Int}=_RETRYABLE_STATUSES)
     return (false, nothing)
 end
 
+# A wait the server named is not time without data, so it is credited back to the
+# stall budget by moving the last-data stamp forward. Never past the present: a
+# stamp in the future would make the time without data negative, and nothing would
+# ever reduce it, so the budget would stop bounding anything.
+_credit_wait(last_data::Real, delay::Real) = min(_now(), last_data + delay)
+
 # Run `attempt()`, sending it again after a transient failure as `policy` allows.
 # Waits go through `_sleep` and time through `_now`, so tests control both.
 function _with_retry(attempt::Function, policy::RetryPolicy)
@@ -172,10 +178,7 @@ function _with_retry(attempt::Function, policy::RetryPolicy)
             delay = _backoff(policy, tries, server_delay)
             _allows_wait(policy, tries, delay, _now() - last_data, server_delay) || rethrow()
             _sleep(delay)
-            # A wait the server named is not time without data. Credit it back, but
-            # never past the present, or the budget would go negative and stop
-            # bounding anything.
-            server_delay === nothing || (last_data = min(_now(), last_data + delay))
+            server_delay === nothing || (last_data = _credit_wait(last_data, delay))
         end
     end
 end
@@ -398,6 +401,11 @@ const _UNVERIFIED_TLS_WARNING =
     "network inspects TLS with its own root certificate, set the SSL_CERT_FILE " *
     "environment variable to a CA bundle that contains it, and leave ssl_check=true."
 
+# No USGS service accepts a URL anywhere near this long (Water Data answers 414 above
+# about 8,200 bytes), and HTTP.jl fails with an opaque protocol error on a very long
+# one. Refuse it before sending, as python-dataretrieval's HTTP client does.
+const _MAX_URL_BYTES = 65_536
+
 const _CONNECT_TIMEOUT = 30
 const _READ_IDLE_TIMEOUT = 60
 
@@ -412,6 +420,10 @@ end
 # One hop: send, and return `(status, headers, body, elapsed)`. `elapsed` covers
 # only this exchange.
 function _send_hop(method, url::AbstractString, headers, body, query, ssl_check)
+    sent_bytes = ncodeunits(_url_with_query(url, query))
+    sent_bytes > _MAX_URL_BYTES && throw(URLTooLong(
+        "Request URL too long ($sent_bytes bytes; the limit this package sends is " *
+        "$_MAX_URL_BYTES). $_URL_TOO_LONG_ADVICE"))
     start = _now()
     raw = try
         _http_request(method, url, _send_headers(url, headers), body;

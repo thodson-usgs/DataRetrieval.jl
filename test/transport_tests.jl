@@ -717,6 +717,15 @@ end
             @test length(requests(fake)) == 1
         end
     end
+    @testset "a URL too long to send is refused before any request" begin
+        with_fake() do fake
+            ids = ["USGS-$(lpad(i, 8, '0'))" for i in 1:8000]          # ~72 kB of query
+            e = try WaterData.daily(monitoring_location_id=ids) catch e e end
+            @test e isa URLTooLong && occursin("Modify your query", e.message)
+            @test isempty(requests(fake))
+            @test_throws URLTooLong DataRetrieval._custom_get("https://example.test/x?q=" * "a"^70_000)
+        end
+    end
     @testset "a protocol failure is a ConnectionError" begin
         # A very long URL (hundreds of kilobytes) makes the live server drop the HTTP/2
         # connection rather than answer 414, so HTTP.jl raises a ProtocolError. Nothing in
@@ -726,6 +735,118 @@ end
             queue!(fake, cause)
             e = try get_with(OTHER_URL; policy=quick(max_retries=0)) catch e e end
             @test e isa ConnectionError
+        end
+    end
+end
+
+@testset "Request building and the stall budget across pages" begin
+    @testset "numeric, boolean and list values are sent, and nothing is dropped from the request" begin
+        with_fake() do fake
+            queue!(fake, reply("ok"))
+            DataRetrieval._custom_get("https://example.test/x";
+                query_params=Dict("lat" => 44.2, "within" => 5, "flag" => true,
+                                  "ids" => [1, 2], "n" => nothing))
+            params = query_params(only(requests(fake)))
+            @test params["lat"] == "44.2" && params["within"] == "5"
+            @test params["flag"] == "true" && params["ids"] == "1,2"
+            @test !haskey(params, "n")
+        end
+    end
+
+    @testset "retry is on by default and set by the environment" begin
+        withenv("API_USGS_RETRIES" => "1") do
+            with_fake() do fake
+                queue!(fake, reply("busy"; status=503), reply("ok"))
+                @test String(DataRetrieval._custom_get("https://example.test/x?a=1").body) == "ok"
+                @test length(requests(fake)) == 2
+            end
+        end
+        withenv("API_USGS_RETRIES" => "0") do
+            with_fake() do fake
+                queue!(fake, reply("busy"; status=503), reply("ok"))
+                @test_throws ServiceUnavailable DataRetrieval._custom_get("https://example.test/x?a=1")
+                @test length(requests(fake)) == 1
+            end
+        end
+    end
+
+    @testset "the key is withheld at send time, even from a caller header on the authorized host over http" begin
+        withenv("API_USGS_PAT" => "test-fake-token-abc123") do
+            headers = DataRetrieval._send_headers("http://api.waterdata.usgs.gov/next",
+                                                  ["X-Api-Key" => "test-fake-token-abc123"])
+            @test !any(h -> lowercase(first(h)) == "x-api-key", headers)
+            headers = DataRetrieval._send_headers(TOKEN_URL, ["x-api-key" => "stolen"])
+            @test count(h -> lowercase(first(h)) == "x-api-key", headers) == 1
+            @test Dict(headers)["X-Api-Key"] == "test-fake-token-abc123"
+        end
+    end
+
+    @testset "credit for a wait never passes the present" begin
+        with_fake() do fake
+            now = DataRetrieval._now()
+            @test DataRetrieval._credit_wait(now - 10, 300.0) == now      # clamped to now
+            @test DataRetrieval._credit_wait(now - 100, 30.0) == now - 70
+            # So a long wait cannot make the time without data negative.
+            allows = DataRetrieval._allows_wait
+            policy = DataRetrieval.RetryPolicy(stall_timeout=60.0)
+            stamp = DataRetrieval._credit_wait(now, 300.0)
+            @test now - stamp >= 0
+            advance!(fake, 200)
+            @test !allows(policy, 5, 30.0, DataRetrieval._now() - stamp)
+        end
+    end
+
+    @testset "arriving pages restart the stall budget" begin
+        base = "https://api.waterdata.usgs.gov/ogcapi/v0/collections/daily/items"
+        page(i, next) = reply(JSON.json(Dict(
+            "features" => [Dict("id" => "$i", "properties" => Dict("val" => i))],
+            "links" => next === nothing ? [] : [Dict("rel" => "next", "href" => next)])))
+        busy(fake) = req -> (advance!(fake, 15); reply("busy"; status=503))
+        withenv("API_USGS_RETRIES" => "4", "API_USGS_STALL_TIMEOUT" => "60") do
+            with_fake() do fake
+                # Page 1 takes 100 s but arrives. Page 2 fails three times at 15 s each
+                # (45 s without data) and then succeeds. Measured from the start of the
+                # whole call it would have been out of budget after the second failure.
+                queue!(fake, req -> (advance!(fake, 100); page(1, "$base?offset=1")),
+                             busy(fake), busy(fake), busy(fake), page(2, nothing))
+                df, _ = WaterData.daily(monitoring_location_id="x")
+                @test nrow(df) == 2
+                @test length(requests(fake)) == 5
+            end
+        end
+    end
+
+    @testset "a page handed to the parser yields its rows and next link" begin
+        body = JSON.json(Dict("features" => [Dict("id" => "1", "properties" => Dict("v" => 1))],
+                              "links" => [Dict("rel" => "next", "href" => "https://example.test/page2")]))
+        r = DataRetrieval._Reply(200, Vector{UInt8}(codeunits(body)), Pair{String,String}[],
+                                 "https://example.test/page1", 0.1)
+        df, cursor = WaterData._parse_ogc_page(r, false)
+        @test nrow(df) == 1 && cursor == "https://example.test/page2"
+        @test WaterData._parse_ogc_page(r, true)[2] === nothing
+    end
+
+    @testset "errors survive deepcopy with their fields" begin
+        for err in (RateLimited("slow down"; retry_after=5.0), ServiceUnavailable("down"; status=502),
+                    HTTPStatusError("not found"; status=404), ConnectionError("x"; permanent=true),
+                    URLTooLong("long"), Unchunkable("big"), LinkError("link"),
+                    ConfigurationError("setting"), CertificateError("cert"))
+            copy = deepcopy(err)
+            @test typeof(copy) === typeof(err) && copy.message == err.message
+            @test status_code(copy) == status_code(err)
+            @test retry_after(copy) == retry_after(err)
+            @test isretryable(copy) === isretryable(err)
+        end
+    end
+
+    @testset "WQP reports an untrusted certificate with the fix" begin
+        cause = HTTP.TLSHandshakeError(ErrorException("tls: certificate signed by unknown authority"))
+        with_fake() do fake
+            queue!(fake, cause; repeat=true)
+            e = try WQP.data("Station"; statecode="US:55") catch e e end
+            @test e isa CertificateError
+            @test occursin("www.waterqualitydata.us", e.message) && occursin("SSL_CERT_FILE", e.message)
+            @test length(requests(fake)) == 1
         end
     end
 end
