@@ -1,6 +1,7 @@
 # Test groups, chosen with the DATARETRIEVAL_TEST_GROUP environment variable:
 #   offline (default)  no network; every request goes to the fake in helpers.jl
-#   live               calls the real USGS services; run nightly or on demand
+#   live               calls the real USGS services (test/live_tests.jl); run nightly
+#                      or on demand with test/run_live.sh
 #   all                both
 using DataRetrieval
 using Test
@@ -12,6 +13,9 @@ using CSV
 
 include("helpers.jl")
 using .TestHelpers
+include("live_support.jl")
+using .LiveSupport
+include("live_queries.jl")
 
 const GROUP = lowercase(get(ENV, "DATARETRIEVAL_TEST_GROUP", "offline"))
 GROUP in ("offline", "live", "all") ||
@@ -29,16 +33,12 @@ if GROUP in ("offline", "all")
                 include("nldi_tests.jl")
                 include("utilities_tests.jl")
                 include("manifest_tests.jl")
+                include("live_support_tests.jl")
             end
         end
     end
 end
 
 if GROUP in ("live", "all")
-    @testset "Live" begin
-        include("wqp_live_tests.jl")
-        include("waterdata_live_tests.jl")
-        include("nldi_live_tests.jl")
-        include("utilities_live_tests.jl")
-    end
+    include("live_tests.jl")
 end

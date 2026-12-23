@@ -46,20 +46,9 @@
 # concurrency/retry/stall variables, and points DATARETRIEVAL_CONFIG at a missing
 # file. Change a variable inside a test with `withenv`.
 #
-# Add a live test: put it in a `*_live_tests.jl` file, call the real service
-# through `_try_live`, and include the file in the live group of runtests.jl.
-#
-#     @testset "WaterData daily Live" begin
-#         df, meta = _try_live(service_name="WaterData") do
-#             WaterData.daily(monitoring_location_id="USGS-05427718", limit=10)
-#         end
-#         df === nothing || @test nrow(df) > 0
-#     end
-#
-# When the service is down (HTTP 429/503/504 or a connection error), `_try_live`
-# records a skipped (Broken) result and returns `(nothing, nothing)`, so an
-# outage never counts as a pass. Run live tests with
-# `DATARETRIEVAL_TEST_GROUP=live julia --project -e 'using Pkg; Pkg.test()'`.
+# Live tests are separate: see live_queries.jl (the queries), live_support.jl
+# (outcome classification) and live_tests.jl (the runner). Run them with
+# `test/run_live.sh`. They never use the fake.
 module TestHelpers
 
 using DataRetrieval
@@ -68,7 +57,7 @@ using Test
 
 export FakeHTTP, UnexpectedRequest, RecordedRequest, with_fake, queue!, reply,
        connect_error, requests, last_request, sleeps, header, bodystring,
-       query_params, read_fixture, isolated_environment, _try_live
+       query_params, read_fixture, isolated_environment
 
 const FIXTURE_DIR = joinpath(@__DIR__, "fixtures")
 
@@ -279,30 +268,6 @@ function isolated_environment(f::Function)
         end
     finally
         DataRetrieval._USGS_API_TOKEN_OVERRIDE[] = saved_token
-    end
-end
-
-"""
-    _try_live(f; service_name="Upstream")
-
-Run a live test body. If the service is unavailable (HTTP 429, 503 or 504, or a
-connection error), record a skipped result and return `(nothing, nothing)`;
-otherwise return the value of `f()`.
-"""
-function _try_live(f; service_name="Upstream")
-    try
-        return f()
-    catch e
-        if e isa HTTP.StatusError && e.status in (429, 503, 504)
-            reason = "$service_name service unavailable ($(e.status))"
-        elseif e isa HTTP.HTTPError
-            reason = "$service_name connection/timeout error: $(sprint(showerror, e))"
-        else
-            rethrow(e)
-        end
-        @warn "$reason. Skipping test."
-        Test.record(Test.get_testset(), Test.Broken(:skipped, reason))
-        return nothing, nothing
     end
 end
 

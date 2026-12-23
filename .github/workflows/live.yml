@@ -1,0 +1,53 @@
+# Runs the live smoke suite: one small query per public function, against the
+# real USGS services.
+#
+# This is separate from CI.yml on purpose. A mocked test shows whether our
+# parsing still works; only a live one shows whether the service still returns
+# what we parse. Running it on every push would make an unrelated change depend
+# on USGS uptime, so it runs on a schedule, and a failure means something
+# upstream changed. An outage (HTTP 429 or 5xx, a timeout) is retried and then
+# reported as skipped, never as a pass. The run fails if any query fails, or if
+# every query for one service was skipped.
+#
+# Run it locally with `test/run_live.sh`.
+
+name: Live API Tests
+
+on:
+  schedule:
+    # 07:00 UTC daily, outside US working hours, when service load is low.
+    - cron: "0 7 * * *"
+  # On demand, to confirm a suspected upstream change or to check a branch that
+  # touches request building.
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: Live smoke - Julia ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        version:
+          - '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687 # v3.0.3
+        with:
+          version: ${{ matrix.version }}
+      - uses: julia-actions/cache@9353db09a0f2bbbdec6f41791918c75d37391b36 # v3.5.0
+      - uses: julia-actions/julia-buildpkg@e3eb439fad4f9aba7da2667e7510e4a46ebc46e1 # v1.7.0
+      - uses: julia-actions/julia-runtest@e89ac6c957d7c4d7e0cb3162f12d8290a008f9d1 # v1.13.0
+        env:
+          DATARETRIEVAL_TEST_GROUP: live
+          # Optional. Without it Water Data rate-limits harder, and a limited
+          # query is skipped after its retries.
+          API_USGS_PAT: ${{ secrets.API_USGS_PAT }}
