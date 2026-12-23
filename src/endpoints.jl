@@ -12,6 +12,7 @@ const OGC_API_VERSION = "v0"
 const _OGC_API_PATH = "/ogcapi"
 const _SAMPLES_PATH = "/samples-data"
 const _STATISTICS_API_PATH = "/statistics/v0"
+const _STAC_API_PATH = "/stac/v0"
 
 # `path` beneath the Water Data root in effect for this call.
 _waterdata_endpoint(path::AbstractString) =
@@ -27,3 +28,4 @@ end
 
 _samples_url() = _waterdata_endpoint(_SAMPLES_PATH)
 _statistics_api_url() = _waterdata_endpoint(_STATISTICS_API_PATH)
+_stac_url() = _waterdata_endpoint(_STAC_API_PATH)

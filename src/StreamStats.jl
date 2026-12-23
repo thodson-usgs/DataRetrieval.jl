@@ -21,7 +21,9 @@ import HTTP
 import JSON
 import DataFrames: DataFrame
 
-import .._custom_get, .._request, .._metadata, .._GATEWAY_STATUSES, .._require_one_of
+import .._custom_get as _transport_get, .._request as _transport_request
+import .._metadata, .._GATEWAY_STATUSES, .._require_one_of
+import .._base_url as _configured_base_url
 import ..DataRetrievalError, ..Metadata
 
 const STREAMSTATS_URL = "https://streamstats.usgs.gov"
@@ -36,8 +38,13 @@ const _NOT_COMPUTED = -999.0
 # query again only adds load. Gateway failures are still retried.
 const _RETRY = _GATEWAY_STATUSES
 
-# The StreamStats base this call targets. Ticket 04 (configuration) redirects it.
-_base_url() = STREAMSTATS_URL
+# Every request this module makes is for the `:streamstats` adapter, so its table in the
+# configuration file and its `with_config` blocks apply.
+_custom_get(url; kwargs...) = _transport_get(url; adapter=:streamstats, kwargs...)
+_request(method, url; kwargs...) = _transport_request(method, url; adapter=:streamstats, kwargs...)
+
+# The StreamStats base this call targets, which a `with_config` block may redirect.
+_base_url() = _configured_base_url(; adapter=:streamstats, default=STREAMSTATS_URL)
 
 """
     StreamStatsResponseError(message)

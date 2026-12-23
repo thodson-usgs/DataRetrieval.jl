@@ -10,10 +10,9 @@
 # 07's executor will run them concurrently and make an interrupted batch resumable.
 
 import ..Metadata, ..HTTPStatusError, ..LinkError, ..RequestTooLarge
-import .._read_rdb, .._extract_rdb_comment, .._require_one_of
+import .._read_rdb, .._extract_rdb_comment, .._require_one_of, .._stac_url
 import DataFrames: metadata!
 
-const STAC_BASE_URL = "https://api.waterdata.usgs.gov/stac/v0"
 const RATING_FILE_TYPES = ("exsa", "base", "corr")
 const _RATINGS_PAGE_LIMIT = 10_000
 
@@ -166,7 +165,7 @@ function _search_ratings_catalog(filter, datetime, bbox, limit, ssl_check)
     datetime === nothing || push!(query, "datetime" => datetime)
     bbox === nothing || push!(query, "bbox" => bbox)
     frame, meta = _paginate(
-        () -> _request("GET", string(STAC_BASE_URL, "/search"); query=query,
+        () -> _request("GET", string(_stac_url(), "/search"); query=query,
                        ssl_check=ssl_check),
         _parse_stac_page,
         cursor -> _request("GET", cursor; ssl_check=ssl_check, warn=false))
