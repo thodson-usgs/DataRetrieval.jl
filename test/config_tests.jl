@@ -886,6 +886,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         # And the policy each module's requests use really is that adapter's.
         calls = Dict(:waterdata => () -> WaterData.daily(monitoring_location_id="USGS-05427718"),
                      :wqp => () -> WQP.results(statecode="US:55"),
+                     :streamstats => () -> StreamStats.watershed("NY", -74.524, 43.939),
                      :nldi => () -> NLDI.search(feature_source="WQP", feature_id="USGS-054279485",
                                                 find="basin", as_json=true))
         for (adapter, call) in calls
@@ -995,7 +996,6 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
     end
 
     @testset "base_url changes every endpoint family and api_version only OGC" begin
-        # The ratings catalog (ticket 11) joins this list when it lands.
         daily = read_fixture("waterdata_daily.json")
         for (setting, value, root, ogc_version) in
                 ((:base_url, "https://mirror.example/waterdata", "https://mirror.example/waterdata", "v0"),
@@ -1022,7 +1022,6 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
     @testset "a code base_url redirects the adapter's requests" begin
         # Two adapters with unrelated request paths: "the configuration reaches the
         # request" is a claim about each path, and one passing says nothing of the other.
-        # (StreamStats is added with ticket 16.)
         mirror = "https://mirror.example/waterdata"
         with_fake() do fake
             queue!(fake, reply(read_fixture("waterdata_daily.json")), reply(read_fixture("waterdata_daily.json")))
@@ -1048,7 +1047,11 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
             @test startswith(last_request(fake).url, "https://mirror.example/data/Result/search")
         end
         with_fake() do fake
-            queue!(fake, reply("{}"))
+            # NLDI (ticket 13) checks the data source against the catalog first, which is
+            # read from the configured root too; the answer is cached for the process.
+            DataRetrieval.NLDI.AVAILABLE_DATA_SOURCES[] = nothing
+            queue!(fake, reply("""[{"source":"WQP"}]"""); match=r"nldi/$")
+            queue!(fake, reply("{}"); match="/basin")
             without_file() do
                 with_config(Configuration(:nldi; base_url="https://mirror.example/nldi")) do
                     NLDI.search(feature_source="WQP", feature_id="USGS-054279485",
@@ -1057,6 +1060,32 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
             end
             @test startswith(last_request(fake).url,
                              "https://mirror.example/nldi/WQP/USGS-054279485/basin")
+            @test all(startswith(r.url, "https://mirror.example/nldi/") for r in requests(fake))
+            DataRetrieval.NLDI.AVAILABLE_DATA_SOURCES[] = nothing
+        end
+    end
+
+    @testset "base_url redirects the ratings catalog and StreamStats" begin
+        mirror = "https://mirror.example/waterdata"
+        with_fake() do fake
+            queue!(fake, reply("""{"features": [], "links": []}"""))
+            without_file() do
+                with_config(Configuration(:waterdata; base_url=mirror)) do
+                    WaterData.ratings(monitoring_location_id="USGS-01104475", file_type="exsa")
+                end
+            end
+            @test startswith(first(requests(fake)).url, "$mirror/stac/v0/search")
+        end
+        with_fake() do fake
+            queue!(fake, reply(read_fixture("streamstats_delineation.json")),
+                   reply(read_fixture("streamstats_basin_characteristics.json")))
+            without_file() do
+                with_config(Configuration(:streamstats; base_url="https://mirror.example/ss")) do
+                    StreamStats.watershed("NY", -74.524, 43.939)
+                end
+            end
+            @test all(startswith(r.url, "https://mirror.example/ss/") for r in requests(fake))
+            @test length(requests(fake)) == 2
         end
     end
 

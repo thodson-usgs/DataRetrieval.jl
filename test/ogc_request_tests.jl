@@ -7,7 +7,15 @@
 # (python-dataretrieval tests/data at 40407228, trimmed to the collections used here).
 
 const _EMPTY_FEATURES = """{"type":"FeatureCollection","features":[]}"""
+const _EMPTY_SCHEMA = "{\"properties\":{\"id\":{},\"state_name\":{}}}"
 const _OGC = "https://api.waterdata.usgs.gov/ogcapi/v0"
+
+# An empty page, then the schema request that an empty result makes for its columns
+# (ticket 06). The request under test is the first one.
+function queue_empty!(fake)
+    queue!(fake, reply(_EMPTY_FEATURES))
+    queue!(fake, reply(_EMPTY_SCHEMA); match="/schema")
+end
 
 # The request for `collection` with the keyword arguments of a getter.
 function build(collection; dialect=WaterData.OGC_DIALECT, id="x_id", kwargs...)
@@ -29,9 +37,9 @@ query_of(req) = Dict(req.query)
 
     @testset "a list in state_name returns both states (was 0 rows, no error)" begin
         with_fake() do fake
-            queue!(fake, reply(_EMPTY_FEATURES))
+            queue_empty!(fake)
             WaterData.monitoring_locations(state_name=["Delaware", "District of Columbia"])
-            req = only(requests(fake))
+            req = first(requests(fake))
             # A comma-joined GET reads as one value, which matches nothing and raises nothing.
             @test req.method == "POST"
             @test header(req, "Content-Type") == "application/query-cql-json"
@@ -47,9 +55,9 @@ query_of(req) = Dict(req.query)
 
     @testset "a single value stays in the URL" begin
         with_fake() do fake
-            queue!(fake, reply(_EMPTY_FEATURES))
+            queue_empty!(fake)
             WaterData.monitoring_locations(state_name="Delaware")
-            req = only(requests(fake))
+            req = first(requests(fake))
             @test req.method == "GET"
             @test query_params(req)["state_name"] == "Delaware"
             @test isempty(req.body)
@@ -118,9 +126,9 @@ query_of(req) = Dict(req.query)
     @testset "WaterData.data sends the cql verbatim and rejects stray filters" begin
         body = "{\"op\":\"=\",\"args\":[{\"property\":\"state_name\"},\"Ohio\"]}"
         with_fake() do fake
-            queue!(fake, reply(_EMPTY_FEATURES))
+            queue_empty!(fake)
             WaterData.data("monitoring-locations"; cql=body, limit=5, skip_geometry=true)
-            req = only(requests(fake))
+            req = first(requests(fake))
             @test req.method == "POST"
             @test bodystring(req) == body
             @test query_params(req)["limit"] == "5"
@@ -134,9 +142,9 @@ query_of(req) = Dict(req.query)
         end
         # A dict is serialized.
         with_fake() do fake
-            queue!(fake, reply(_EMPTY_FEATURES))
+            queue_empty!(fake)
             WaterData.data("daily"; cql=Dict("op" => "=", "args" => ["a", "b"]))
-            @test JSON.parse(bodystring(only(requests(fake))))["op"] == "="
+            @test JSON.parse(bodystring(first(requests(fake))))["op"] == "="
         end
     end
 
@@ -396,16 +404,16 @@ query_of(req) = Dict(req.query)
 
     @testset "reference_table sends its query verbatim, with the default page size" begin
         with_fake() do fake
-            queue!(fake, reply("""{"type":"FeatureCollection","features":[]}"""))
+            queue_empty!(fake)
             WaterData.reference_table("agency-codes"; query=Dict("id" => "AK001,AK008", "limit" => "20"))
-            q = query_params(only(requests(fake)))
+            q = query_params(first(requests(fake)))
             @test q["id"] == "AK001,AK008"
             @test q["limit"] == "20"
         end
         with_fake() do fake
-            queue!(fake, reply("""{"type":"FeatureCollection","features":[]}"""))
+            queue_empty!(fake)
             WaterData.reference_table("agency-codes")
-            @test query_params(only(requests(fake)))["limit"] == "50000"
+            @test query_params(first(requests(fake)))["limit"] == "50000"
         end
     end
 

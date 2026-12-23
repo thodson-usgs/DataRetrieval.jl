@@ -116,8 +116,9 @@
     @testset "a getter resolves state to state_name" begin
         with_fake() do fake
             queue!(fake, reply("""{"type":"FeatureCollection","features":[]}"""))
+            queue!(fake, reply("""{"properties":{"id":{}}}"""); match="/schema")   # an empty result asks for its columns
             WaterData.monitoring_locations(state="55")   # FIPS in, full name out
-            req = only(requests(fake))
+            req = first(requests(fake))
             @test query_params(req)["state_name"] == "Wisconsin"
             @test !haskey(query_params(req), "state")
         end
@@ -135,8 +136,9 @@
     @testset "data does not touch state" begin
         with_fake() do fake
             queue!(fake, reply("""{"type":"FeatureCollection","features":[]}"""))
+            queue!(fake, reply("""{"properties":{"id":{}}}"""); match="/schema")   # an empty result asks for its columns
             WaterData.data("monitoring-locations"; state="WI")
-            @test query_params(only(requests(fake)))["state"] == "WI"
+            @test query_params(first(requests(fake)))["state"] == "WI"
         end
     end
 end
