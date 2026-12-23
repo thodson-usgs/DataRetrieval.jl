@@ -1,119 +1,149 @@
-# Testing utilities functions
-isdefined(Main, :_try_live) || include("test_utils.jl")
+# Testing utilities functions through the fake HTTP seam (no network)
 
 @testset "Utilities Testing" begin
 
-    # test the custom get function (wrapper around HTTP.request)
-
-    # no query params - use a local mock server to avoid network dependency
-    let
-        mock_server = HTTP.serve!("127.0.0.1", 49152; listenany=true, verbose=-1) do req
-            HTTP.Response(200, "mock")
-        end
-        mock_port = HTTP.port(mock_server)
-        try
-            url = "http://127.0.0.1:$mock_port/"
-            response = DataRetrieval._custom_get(url)
+    @testset "_custom_get sends the package headers" begin
+        with_fake() do fake
+            queue!(fake, reply("mock"))
+            response = DataRetrieval._custom_get("https://example.test/")
             @test response.status == 200
             @test isa(response, HTTP.Response)
-            @test any(h -> lowercase(h[1]) == "user-agent", response.request.headers)
-        finally
-            close(mock_server)
+            @test String(response.body) == "mock"
+            req = only(requests(fake))
+            @test req.method == "GET"
+            @test startswith(header(req, "User-Agent"), "julia-dataretrieval/")
         end
     end
 
-    # with query params
-    url = WQP.url("ActivityMetric");
-    query_params = Dict("statecode"=>"US:38",
-                        "startDateLo"=>"07-01-2006",
-                        "startDateHi"=>"07-01-2007");
-    response_qp, _ = _try_live(service_name="WQP") do
-        (DataRetrieval._custom_get(url, query_params=query_params), nothing)
-    end
-    if response_qp !== nothing
-        @test response_qp.status == 200
-        @test isa(response_qp, HTTP.Response)
-        @test any(h -> lowercase(h[1]) == "user-agent", response_qp.request.headers)
-    end
-
-    # API token wiring: ENV fallback and runtime override.
-    previous_env = get(ENV, "API_USGS_PAT", nothing)
-    token_url = "https://api.waterdata.usgs.gov/ogcapi/v0/collections/daily/items"
-    api_key(url) = get(Dict(DataRetrieval._default_headers(url)), "X-Api-Key", nothing)
-    try
-        # --- Case 1: no token at all ---
-        pop!(ENV, "API_USGS_PAT", nothing)
-        clear_token!()
-        @test api_key(token_url) === nothing
-        headers = Dict(DataRetrieval._default_headers(token_url))
-        @test startswith(headers["User-Agent"], "julia-dataretrieval/")
-        @test !endswith(headers["User-Agent"], "version-unknown")
-        @test headers["Accept"] == "application/json"
-        @test headers["lang"] == "en-US"
-        # Other hosts get only the User-Agent.
-        @test Dict(DataRetrieval._default_headers(
-            "https://www.waterqualitydata.us/data/Result/search?")) ==
-            Dict("User-Agent" => headers["User-Agent"])
-
-        # --- Case 2: ENV token ---
-        ENV["API_USGS_PAT"] = "env-token"
-        @test api_key(token_url) == "env-token"
-
-        # --- Case 3: runtime override takes priority ---
-        set_token!("runtime-token")
-        @test api_key(token_url) == "runtime-token"
-
-        # --- Case 4: clear runtime, fall back to ENV ---
-        clear_token!()
-        @test api_key(token_url) == "env-token"
-
-        # --- Case 5: token is scoped to HTTPS api.waterdata.usgs.gov ---
-        @test api_key("https://API.WaterData.USGS.gov/samples-data") == "env-token"
-        for url in ("http://api.waterdata.usgs.gov/ogcapi/v0",
-                    "https://waterservices.usgs.gov/nwis/iv/",
-                    "https://www.waterqualitydata.us/data/Result/search?",
-                    "https://api.waterdata.usgs.gov.evil.example/ogcapi/v0",
-                    "https://api.waterdata.usgs.gov:8443/ogcapi/v0",
-                    "https://evil.example/?u=https://api.waterdata.usgs.gov")
-            @test api_key(url) === nothing
+    @testset "_custom_get applies query parameters" begin
+        url = WQP.url("ActivityMetric")
+        query_params_in = Dict("statecode" => "US:38",
+                               "startDateLo" => "07-01-2006",
+                               "startDateHi" => "07-01-2007")
+        with_fake() do fake
+            queue!(fake, reply("ok"))
+            DataRetrieval._custom_get(url, query_params=query_params_in)
+            req = only(requests(fake))
+            @test query_params(req) == query_params_in
+            @test startswith(req.full_url, url)
         end
+    end
 
-        # --- Case 6: redirects are followed with headers rebuilt per hop ---
-        mock_server = HTTP.serve!("127.0.0.1", 49152; listenany=true, verbose=-1) do req
-            if req.target == "/start"
-                return HTTP.Response(302, ["Location" => "/end"])
-            elseif req.target == "/post" && req.method == "POST"
-                return HTTP.Response(307, ["Location" => "/echo"])
-            elseif req.target == "/echo"
-                return HTTP.Response(200, String(req.body))
-            elseif req.target == "/ftp"
-                return HTTP.Response(302, ["Location" => "ftp://example.com/x"])
-            end
-            return HTTP.Response(200, "redirected")
+    @testset "the fake rejects unqueued requests and failures propagate" begin
+        with_fake() do fake
+            @test_throws UnexpectedRequest DataRetrieval._custom_get("https://example.test/")
+            queue!(fake, connect_error())
+            @test_throws HTTP.ConnectError DataRetrieval._custom_get("https://example.test/")
+            queue!(fake, reply("down"; status=503))
+            @test_throws HTTP.StatusError DataRetrieval._custom_get("https://example.test/")
+            @test length(requests(fake)) == 3
         end
+    end
+
+    # The same ENV and token wiring the service functions rely on. The
+    # environment is already isolated by runtests.jl; each case sets what it needs.
+    @testset "API token wiring" begin
+        token_url = "https://api.waterdata.usgs.gov/ogcapi/v0/collections/daily/items"
+        api_key(url) = get(Dict(DataRetrieval._default_headers(url)), "X-Api-Key", nothing)
         try
-            base = "http://127.0.0.1:$(HTTP.port(mock_server))"
+            # --- Case 1: no token at all ---
+            clear_token!()
+            @test api_key(token_url) === nothing
+            headers = Dict(DataRetrieval._default_headers(token_url))
+            @test startswith(headers["User-Agent"], "julia-dataretrieval/")
+            @test !endswith(headers["User-Agent"], "version-unknown")
+            @test headers["Accept"] == "application/json"
+            @test headers["lang"] == "en-US"
+            # Other hosts get only the User-Agent.
+            @test Dict(DataRetrieval._default_headers(
+                "https://www.waterqualitydata.us/data/Result/search?")) ==
+                Dict("User-Agent" => headers["User-Agent"])
+
+            withenv("API_USGS_PAT" => "env-token") do
+                # --- Case 2: ENV token ---
+                @test api_key(token_url) == "env-token"
+
+                # --- Case 3: runtime override takes priority ---
+                set_token!("runtime-token")
+                @test api_key(token_url) == "runtime-token"
+
+                # --- Case 4: clear runtime, fall back to ENV ---
+                clear_token!()
+                @test api_key(token_url) == "env-token"
+
+                # --- Case 5: token is scoped to HTTPS api.waterdata.usgs.gov ---
+                @test api_key("https://API.WaterData.USGS.gov/samples-data") == "env-token"
+                for url in ("http://api.waterdata.usgs.gov/ogcapi/v0",
+                            "https://waterservices.usgs.gov/nwis/iv/",
+                            "https://www.waterqualitydata.us/data/Result/search?",
+                            "https://api.waterdata.usgs.gov.evil.example/ogcapi/v0",
+                            "https://api.waterdata.usgs.gov:8443/ogcapi/v0",
+                            "https://evil.example/?u=https://api.waterdata.usgs.gov")
+                    @test api_key(url) === nothing
+                end
+
+                # The key reaches the wire for the token host only.
+                with_fake() do fake
+                    queue!(fake, reply("a"), reply("b"))
+                    DataRetrieval._custom_get(token_url)
+                    DataRetrieval._custom_get("https://www.waterqualitydata.us/data/x")
+                    first_req, second_req = requests(fake)
+                    @test header(first_req, "X-Api-Key") == "env-token"
+                    @test header(second_req, "X-Api-Key") === nothing
+                end
+            end
+        finally
+            clear_token!()
+        end
+    end
+
+    @testset "redirects are followed with headers rebuilt per hop" begin
+        base = "http://example.test"
+        with_fake() do fake
+            queue!(fake, reply(""; status=302, headers=["Location" => "/end"]),
+                         reply("redirected"))
             response = DataRetrieval._request("GET", "$base/start";
                                               headers=["X-Hop" => "first"])
             @test response.status == 200
             @test String(response.body) == "redirected"
-            # Headers are rebuilt for the new hop, not forwarded by HTTP.jl.
-            @test !any(h -> h[1] == "X-Hop", response.request.headers)
+            first_req, second_req = requests(fake)
+            @test header(first_req, "X-Hop") == "first"
+            # Headers are rebuilt for the new hop, not forwarded.
+            @test header(second_req, "X-Hop") === nothing
+            @test second_req.url == "$base/end"
+        end
 
+        with_fake() do fake
+            queue!(fake, reply(""; status=307, headers=["Location" => "/echo"]),
+                         reply("payload"))
             response = DataRetrieval._request("POST", "$base/post"; body="payload")
             @test String(response.body) == "payload"
-
-            @test_throws ArgumentError DataRetrieval._custom_get("$base/ftp")
-        finally
-            close(mock_server)
+            first_req, second_req = requests(fake)
+            @test second_req.method == "POST"
+            @test bodystring(second_req) == "payload"
         end
-    finally
-        clear_token!()
-        if previous_env === nothing
-            pop!(ENV, "API_USGS_PAT", nothing)
-        else
-            ENV["API_USGS_PAT"] = previous_env
+
+        with_fake() do fake
+            queue!(fake, reply(""; status=302, headers=["Location" => "ftp://example.com/x"]))
+            @test_throws ArgumentError DataRetrieval._custom_get("$base/ftp")
         end
     end
 
+    @testset "the fake is safe with concurrent tasks" begin
+        with_fake() do fake
+            for i in 1:20
+                queue!(fake, reply("page $i"); match=req -> query_params(req)["page"] == string(i))
+            end
+            tasks = [Threads.@spawn begin
+                         r = DataRetrieval._custom_get("https://example.test/x";
+                                                       query_params=Dict("page" => i, "z" => 1))
+                         DataRetrieval._sleep(0.5)
+                         String(r.body)
+                     end for i in 1:20]
+            bodies = fetch.(tasks)
+            @test sort(bodies) == sort(["page $i" for i in 1:20])
+            @test length(requests(fake)) == 20
+            @test sum(sleeps(fake)) == 10.0
+        end
+    end
 end

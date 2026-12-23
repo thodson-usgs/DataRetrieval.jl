@@ -63,6 +63,45 @@ function _default_headers(url)
     return headers
 end
 
+# The two points where the package touches the outside world. Every request goes
+# through `_http_request` and every wait through `_sleep`, so the tests can
+# replace both (see `_with_handlers`) and run without a network or a real delay.
+# The fields are atomic so tasks spawned for fan-out always see the current
+# handler.
+mutable struct _Handlers
+    @atomic http::Any
+    @atomic sleep::Any
+end
+
+const _HANDLERS = _Handlers(HTTP.request, Base.sleep)
+
+# Same signature as `HTTP.request(method, url, headers, body; kwargs...)`.
+_http_request(args...; kwargs...) = (@atomic _HANDLERS.http)(args...; kwargs...)
+
+# Same signature as `Base.sleep(seconds)`.
+_sleep(seconds) = (@atomic _HANDLERS.sleep)(seconds)
+
+"""
+    _with_handlers(f; http=nothing, sleep=nothing)
+
+Call `f()` with the HTTP and sleep handlers replaced, then restore the previous
+ones. A `nothing` argument leaves that handler as it is. The replacement is
+visible to every task, including tasks started by `f`. Scopes may nest but must
+not overlap in time. Used by the tests only.
+"""
+function _with_handlers(f; http=nothing, sleep=nothing)
+    old_http = @atomic _HANDLERS.http
+    old_sleep = @atomic _HANDLERS.sleep
+    http === nothing || (@atomic _HANDLERS.http = http)
+    sleep === nothing || (@atomic _HANDLERS.sleep = sleep)
+    try
+        return f()
+    finally
+        @atomic _HANDLERS.http = old_http
+        @atomic _HANDLERS.sleep = old_sleep
+    end
+end
+
 """
     _request(method, url; body, headers, query, ssl_check, redirect_limit)
 
@@ -72,7 +111,7 @@ token, are rebuilt for each hop's URL and never forwarded to another host.
 """
 function _request(method, url; body=UInt8[], headers=Pair{String,String}[],
                   query=nothing, ssl_check=true, redirect_limit=3)
-    response = HTTP.request(method, url, vcat(_default_headers(url), headers), body;
+    response = _http_request(method, url, vcat(_default_headers(url), headers), body;
                             query=query, connect_timeout=30, retries=5,
                             require_ssl_verification=ssl_check, redirect=false)
 
