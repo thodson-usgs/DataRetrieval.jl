@@ -301,12 +301,14 @@ end
 
 # The message for an error status: `<status>: <detail>`, with no URL.
 function _error_message(status::Integer, body::AbstractVector{UInt8}, url::AbstractString,
-                        reason::AbstractString="")
+                        reason::AbstractString=""; detail::Union{Nothing,AbstractString}=nothing)
     if status == 429
         advice = _is_token_host(url) ? "Please obtain an API token or try again later." :
                                        "Please try again later."
         return "429: Too many requests made. $advice"
     end
+    # A reason the adapter read from the response (`detail_from`) outranks the generic ones.
+    detail === nothing || return "$status: $detail"
     detail = _json_error_detail(body)
     detail === nothing || return "$status: $detail"
     snippet = _snippet(body)
@@ -321,13 +323,15 @@ const _URL_TOO_LONG_ADVICE =
 
 # Raise the typed error for an error status. `url` is already safe to print.
 function _raise_for_status(status::Integer, headers, body::AbstractVector{UInt8},
-                           url::AbstractString, reason::AbstractString="")
+                           url::AbstractString, reason::AbstractString="";
+                           detail_from::Union{Nothing,Function}=nothing)
     status < 400 && return nothing
     if status in (413, 414)
         throw(URLTooLong("Request URL too long (API response: " *
                          "$status $(_reason(status, reason))). $_URL_TOO_LONG_ADVICE"))
     end
-    message = string(_error_message(status, body, url, reason), " (URL: ", url, ")")
+    detail = detail_from === nothing ? nothing : detail_from(headers, body)
+    message = string(_error_message(status, body, url, reason; detail), " (URL: ", url, ")")
     throw(_error_for_status(status, message;
                             retry_after=_parse_retry_after(_header(headers, "Retry-After"))))
 end
@@ -460,7 +464,7 @@ end
 
 # One attempt: follow redirects hop by hop, rebuilding the default headers (and so
 # the API key rule) for each hop's URL, then classify the final status.
-function _attempt(method, url, body, headers, query, ssl_check, redirect_limit)
+function _attempt(method, url, body, headers, query, ssl_check, redirect_limit, detail_from=nothing)
     hops = 0
     first_url = String(url)
     current_url = first_url
@@ -490,7 +494,7 @@ function _attempt(method, url, body, headers, query, ssl_check, redirect_limit)
             continue
         end
         safe = _safe_url(sent_url)
-        _raise_for_status(hop.status, hop.headers, hop.body, safe, hop.reason)
+        _raise_for_status(hop.status, hop.headers, hop.body, safe, hop.reason; detail_from)
         if hop.status >= 300  # a redirect with no usable Location, or a 304
             throw(HTTPStatusError("$(hop.status): unexpected redirect status " *
                                   "(URL: $safe)"; status=hop.status))
@@ -521,18 +525,20 @@ a `policy` carries its own `retryable_statuses` and `retry_statuses` is then ign
 Redirects are followed here rather than by HTTP.jl so that the default headers,
 including the API key, are rebuilt for each hop's URL and never forwarded to
 another host or over http. `ssl_check=false` warns, once per call unless
-`warn=false`.
+`warn=false`. `detail_from(headers, body)`, when given, is called for an error status and
+returns the service's own reason (a `String`) or `nothing`; the error message names it.
 """
 function _request(method, url; body=UInt8[], headers=Pair{String,String}[],
                   query=nothing, ssl_check::Bool=true, redirect_limit::Integer=3,
                   retry_statuses::Set{Int}=_RETRYABLE_STATUSES,
                   policy::Union{Nothing,RetryPolicy}=nothing, warn::Bool=true,
-                  adapter::Union{Nothing,Symbol}=nothing)
+                  adapter::Union{Nothing,Symbol}=nothing,
+                  detail_from::Union{Nothing,Function}=nothing)
     ssl_check || !warn || @warn _UNVERIFIED_TLS_WARNING
     pairs = _query_pairs(query)
     pol = policy === nothing ? _retry_policy(retry_statuses; adapter) : policy
     return _with_retry(pol) do
-        _attempt(string(method), url, body, headers, pairs, ssl_check, redirect_limit)
+        _attempt(string(method), url, body, headers, pairs, ssl_check, redirect_limit, detail_from)
     end
 end
 
