@@ -51,6 +51,7 @@ if GROUP in ("offline", "all")
                 include("manifest_tests.jl")
                 include("live_support_tests.jl")
                 # Last: loading GeoDataFrames switches on its extensions for later tests.
+                include("nldi_geo_tests.jl")
                 include("ogc_geo_tests.jl")
             end
         end
