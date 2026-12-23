@@ -56,7 +56,7 @@ function resolved_settings()
     return snapshot
 end
 
-message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message : rethrow() end
+config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message : rethrow() end
 
 @testset "Configuration" begin
 
@@ -231,16 +231,16 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
                                      ((retries="2",), "integer"),
                                      ((progress=[],), "bool"),
                                      ((target_chunks=true,), "integer"))
-            msg = message_of(() -> Configuration(; settings...))
+            msg = config_error(() -> Configuration(; settings...))
             @test msg !== nothing && occursin(expected, msg)
         end
         # The message gives the type, never the value, which may be a key.
-        @test !occursin("sekrit", something(message_of(() -> Configuration(api_key=:sekrit)), ""))
+        @test !occursin("sekrit", something(config_error(() -> Configuration(api_key=:sekrit)), ""))
     end
 
     @testset "a non-finite stall timeout is refused" begin
         for bad in (Inf, NaN)
-            msg = message_of(() -> Configuration(stall_timeout=bad))
+            msg = config_error(() -> Configuration(stall_timeout=bad))
             @test msg !== nothing && occursin("finite", msg)
         end
         @test_throws ConfigurationError Configuration(stall_timeout=-1)
@@ -265,10 +265,10 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
     @testset "two configurations for one adapter raise" begin
         # The one pairing with no defined order: the last one winning would make a
         # block's meaning depend on argument order.
-        msg = message_of(() -> with_config(() -> nothing, Configuration(:waterdata; concurrency=2),
+        msg = config_error(() -> with_config(() -> nothing, Configuration(:waterdata; concurrency=2),
                                            Configuration(:waterdata; retries=1)))
         @test msg !== nothing && occursin("two configurations", msg)
-        msg = message_of(() -> with_config(() -> nothing, Configuration(retries=1),
+        msg = config_error(() -> with_config(() -> nothing, Configuration(retries=1),
                                            Configuration(retries=2)))
         @test msg !== nothing && occursin("package-wide", msg)
         # Two different adapters in one block is what the feature exists for.
@@ -463,7 +463,7 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
             # Unread, like every other problem inside an unselected profile.
             @test CFG._retries(adapter=:ngwmn) == CFG.DEFAULT_RETRIES
             @test CFG._target_chunks(adapter=:waterdata) == CFG.DEFAULT_TARGET_CHUNKS
-            msg = message_of(() -> load_profile(:waterdata, "bulk"))
+            msg = config_error(() -> load_profile(:waterdata, "bulk"))
             @test msg !== nothing && occursin("[waterdata.bulk.ngwmn]", msg)
         end
     end
@@ -474,26 +474,26 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
         text = "[waterdata]\nconcurrency = 4\n\n[waterdata.bulk]\nretries = 8\n\n" *
                "[waterdata.polite]\nretries = 1\n\n[ngwmn.gentle]\nconcurrency = 2\n"
         with_file(text) do _
-            msg = message_of(() -> load_profile(:waterdata, "bluk"))
+            msg = config_error(() -> load_profile(:waterdata, "bluk"))
             @test occursin("no [waterdata.bluk]", msg)
             @test occursin("bulk, polite", msg)
             @test !occursin("gentle", msg)
         end
         with_file("[waterdata]\nconcurrency = 4\n") do _
-            @test occursin("waterdata: none", message_of(() -> load_profile(:waterdata, "bulk")))
+            @test occursin("waterdata: none", config_error(() -> load_profile(:waterdata, "bulk")))
         end
     end
 
     @testset "loading a profile with no file says so" begin
         without_file() do
-            msg = message_of(() -> load_profile(:waterdata, "also-gone"))
+            msg = config_error(() -> load_profile(:waterdata, "also-gone"))
             @test occursin("no configuration file", msg)
         end
     end
 
     @testset "the package-wide configuration has no profiles" begin
         with_file("[waterdata.bulk]\nconcurrency = 8\n") do _
-            msg = message_of(() -> load_profile(nothing, "bulk"))
+            msg = config_error(() -> load_profile(nothing, "bulk"))
             @test occursin("package-wide", msg)
         end
     end
@@ -522,7 +522,7 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
 
     @testset "the retired profiles table names its replacement" begin
         with_file("[profiles.bulk]\nconcurrency = 4\n") do _
-            msg = message_of(CFG._concurrency)
+            msg = config_error(CFG._concurrency)
             @test occursin("[<adapter>.<name>]", msg)
         end
     end
@@ -534,7 +534,7 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
             @test headers["X-Api-Key"] == "good"
             @test CFG._concurrency(adapter=:waterdata) == CFG.DEFAULT_CONCURRENCY
             # Selecting it still reports the problem.
-            msg = message_of(() -> load_profile(:waterdata, "experimental"))
+            msg = config_error(() -> load_profile(:waterdata, "experimental"))
             @test occursin("experimental", msg)
         end
     end
@@ -551,7 +551,7 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
     @testset "an unknown table raises" begin
         # A profile written as [bulk] instead of [waterdata.bulk].
         with_file("[bulk]\nconcurrency = 4\n") do _
-            msg = message_of(CFG._concurrency)
+            msg = config_error(CFG._concurrency)
             @test occursin("unknown table", msg)
         end
     end
@@ -565,14 +565,14 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
     @testset "an adapter key that is not a table says what it should be" begin
         # `nldi = 4` at the top level is a caller who meant a table.
         with_file("nldi = 4\n") do _
-            msg = message_of(CFG._retries)
+            msg = config_error(CFG._retries)
             @test occursin("[nldi]", msg) && occursin("table of settings", msg)
         end
     end
 
     @testset "a malformed file raises pointing at the file" begin
         with_file("api_key = \n") do path
-            msg = message_of(CFG._api_key)
+            msg = config_error(CFG._api_key)
             @test occursin("not valid TOML", msg) && occursin(path, msg)
         end
     end
@@ -582,14 +582,14 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
             write(path, UInt8[0x61, 0x70, 0x69, 0x5f, 0x6b, 0x65, 0x79, 0x20, 0x3d, 0x20,
                               0x22, 0xff, 0x22, 0x0a])
             chmod(path, 0o600)
-            @test occursin("not valid UTF-8", message_of(CFG._api_key))
+            @test occursin("not valid UTF-8", config_error(CFG._api_key))
         end
     end
 
     @testset "a directory as the config path raises" begin
         mktempdir() do dir
             without_file("DATARETRIEVAL_CONFIG" => dir) do
-                @test occursin("directory", message_of(CFG._concurrency))
+                @test occursin("directory", config_error(CFG._concurrency))
             end
         end
     end
@@ -603,7 +603,7 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
                 chmod(parent, 0o000)
                 try
                     without_file("DATARETRIEVAL_CONFIG" => path) do
-                        @test occursin("could not access", message_of(CFG._concurrency))
+                        @test occursin("could not access", config_error(CFG._concurrency))
                     end
                 finally
                     chmod(parent, 0o700)
@@ -744,14 +744,14 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
         end
         @testset "a missing working directory is a configuration error" begin
             gone() = throw(Base.IOError("pwd()", -2))
-            msg = message_of(() -> CFG._resolve_against_cwd("config.toml", gone))
+            msg = config_error(() -> CFG._resolve_against_cwd("config.toml", gone))
             @test occursin("working directory is unavailable", msg)
             @test occursin(CFG.CONFIG_PATH_ENV, msg)
         end
         @testset "an unreadable config file names the path" begin
             missing_path = joinpath(tempdir(), "no-such-config-file.toml")
-            @test occursin("could not read", message_of(() -> CFG._read_file_content(missing_path)))
-            @test occursin(missing_path, message_of(() -> CFG._read_file_content(missing_path)))
+            @test occursin("could not read", config_error(() -> CFG._read_file_content(missing_path)))
+            @test occursin(missing_path, config_error(() -> CFG._read_file_content(missing_path)))
         end
     end
 
@@ -796,10 +796,10 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
 
     @testset "an error names the source" begin
         without_file("API_USGS_CONCURRENT" => "nope") do
-            @test occursin("\$API_USGS_CONCURRENT", message_of(CFG._concurrency))
+            @test occursin("\$API_USGS_CONCURRENT", config_error(CFG._concurrency))
         end
         with_file("concurrency = \"nope\"\n") do path
-            @test occursin(path, message_of(CFG._concurrency))
+            @test occursin(path, config_error(CFG._concurrency))
         end
     end
 
@@ -807,7 +807,7 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
         # Each message is one a user reads while their configuration is not working, so
         # it names the setting, what was expected and what was got.
         @testset "a non-numeric stall timeout is rejected by type" begin
-            msg = message_of(() -> CFG._coerce_seconds("soon", "stall_timeout", ""))
+            msg = config_error(() -> CFG._coerce_seconds("soon", "stall_timeout", ""))
             @test occursin("stall_timeout", msg) && occursin("a number of seconds", msg)
         end
         @testset "a bool is not a number of seconds" begin
@@ -822,7 +822,7 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
         end
         @testset "a blank progress toggle is refused in strict mode" begin
             # A config file is strict: a blank value there is a typo, not an unset.
-            msg = message_of(() -> CFG._parse_progress("", "progress"; strict=true))
+            msg = config_error(() -> CFG._parse_progress("", "progress"; strict=true))
             @test occursin("must not be blank", msg)
             @test CFG._parse_progress("", "progress"; strict=false) === false
         end
@@ -832,10 +832,10 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
 
     @testset "an adapter rejects a setting it does not read" begin
         # A single-request adapter has nothing to fan out, so `concurrency` is a typo.
-        msg = message_of(() -> Configuration(:wqp; concurrency=2))
+        msg = config_error(() -> Configuration(:wqp; concurrency=2))
         @test msg !== nothing && occursin("concurrency", msg)
         with_file("[wqp]\nconcurrency = 2\n") do _
-            @test occursin("not a setting that table", message_of(() -> CFG._retries(adapter=:wqp)))
+            @test occursin("not a setting that table", config_error(() -> CFG._retries(adapter=:wqp)))
         end
     end
 
@@ -845,7 +845,7 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
         for adapter in CFG.ADAPTERS
             @test :api_key ∉ CFG._ADAPTER_SETTINGS[adapter]
         end
-        msg = message_of(() -> Configuration(:ngwmn; api_key="x"))
+        msg = config_error(() -> Configuration(:ngwmn; api_key="x"))
         @test msg !== nothing && occursin("api_key", msg)
     end
 
@@ -859,7 +859,7 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
     end
 
     @testset "a configuration outside the roster raises" begin
-        msg = message_of(() -> Configuration(:not_an_adapter; retries=1))
+        msg = config_error(() -> Configuration(:not_an_adapter; retries=1))
         @test msg !== nothing && occursin("not a configurable adapter", msg)
     end
 
@@ -900,9 +900,9 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
     @testset "a misspelled adapter at a read site raises" begin
         # The grep above cannot see a second, misspelled name: with no table and no
         # vocabulary to match, a `[waterdata]` table would be ignored with nothing raised.
-        @test occursin("not a configurable", message_of(() -> CFG._retries(adapter=:waterdatas)))
+        @test occursin("not a configurable", config_error(() -> CFG._retries(adapter=:waterdatas)))
         @test occursin("not a configurable",
-                       message_of(() -> CFG._base_url(adapter=:ngwmns, default="https://example.invalid")))
+                       config_error(() -> CFG._base_url(adapter=:ngwmns, default="https://example.invalid")))
     end
 
     # ── base URL and API version ─────────────────────────────────────────────
@@ -918,15 +918,15 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
         end
         for text in ("base_url = \"https://evil.example\"\n", "[waterdata]\nbase_url = 'x'\n")
             with_file(text) do _
-                msg = message_of(() -> CFG._base_url(adapter=:waterdata))
+                msg = config_error(() -> CFG._base_url(adapter=:waterdata))
                 @test msg !== nothing && occursin("only be set in code", msg)
             end
         end
     end
 
     @testset "base_url must be an absolute http URL" begin
-        @test occursin("absolute", message_of(() -> Configuration(:waterdata; base_url="mirror.example")))
-        @test occursin("absolute", message_of(() -> Configuration(:waterdata; base_url="file:///etc/passwd")))
+        @test occursin("absolute", config_error(() -> Configuration(:waterdata; base_url="mirror.example")))
+        @test occursin("absolute", config_error(() -> Configuration(:waterdata; base_url="file:///etc/passwd")))
         # A trailing slash is dropped, so paths join without a double slash.
         @test Configuration(:waterdata; base_url="https://m.example/").values[:base_url] == "https://m.example/"
         with_config(Configuration(:waterdata; base_url="https://m.example/")) do
@@ -936,13 +936,13 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
 
     @testset "base_url is refused from the environment" begin
         with_file("", "API_USGS_BASE_URL" => "https://evil.example") do _
-            msg = message_of(() -> CFG._base_url(adapter=:waterdata))
+            msg = config_error(() -> CFG._base_url(adapter=:waterdata))
             @test msg !== nothing && occursin("only be set in code", msg)
             # Refused even under a block that sets one, matching the file: the variable
             # cannot work, and being outranked unseen is how it survives to a run where
             # nothing outranks it.
             with_config(Configuration(:waterdata; base_url="https://mirror.example")) do
-                @test occursin("only be set in code", message_of(() -> CFG._base_url(adapter=:waterdata)))
+                @test occursin("only be set in code", config_error(() -> CFG._base_url(adapter=:waterdata)))
             end
             # The report explains this state rather than raising.
             @test occursin("only be set in code", report())
@@ -963,7 +963,7 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
 
     @testset "api_version at the top level names the table to move it to" begin
         with_file("api_version = \"v0\"\n") do _
-            msg = message_of(() -> CFG._api_version(adapter=:waterdata))
+            msg = config_error(() -> CFG._api_version(adapter=:waterdata))
             @test msg !== nothing && occursin("such as [waterdata]", msg)
         end
     end
@@ -971,14 +971,14 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
     @testset "api_version must be a version path segment" begin
         # Checked as a shape, so a version the service adds later passes.
         for bad in ("1", "V1", "v1.2", "latest")
-            @test occursin("such as 'v1'", message_of(() -> Configuration(:waterdata; api_version=bad)))
+            @test occursin("such as 'v1'", config_error(() -> Configuration(:waterdata; api_version=bad)))
         end
         @test Configuration(:waterdata; api_version="v2").values[:api_version] == "v2"
     end
 
     @testset "api_version is refused from the environment" begin
         with_file("", "API_USGS_API_VERSION" => "v0") do _
-            msg = message_of(() -> CFG._api_version(adapter=:waterdata))
+            msg = config_error(() -> CFG._api_version(adapter=:waterdata))
             @test msg !== nothing && occursin("table of the file", msg)
         end
     end
@@ -1089,7 +1089,7 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
             @test CFG._retries(adapter=:waterdata) == 2
             @test Dict(CFG._default_headers("https://api.waterdata.usgs.gov/ogcapi/v0/x"))["X-Api-Key"] == "good"
             # The adapter the table configures still gets the error, naming the table.
-            @test occursin("[nldi]", message_of(() -> CFG._retries(adapter=:nldi)))
+            @test occursin("[nldi]", config_error(() -> CFG._retries(adapter=:nldi)))
         end
     end
 
@@ -1273,8 +1273,8 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
             out = report()   # must not raise
             listed = split(split(out, "profiles in the file: "; limit=2)[2], '\n')[1]
             @test listed == "[waterdata.bulk], [ngwmn.gentle]"
-            @test occursin("integer", message_of(() -> load_profile(:waterdata, "bulk")))
-            @test occursin("contains a table", message_of(() -> load_profile(:ngwmn, "gentle")))
+            @test occursin("integer", config_error(() -> load_profile(:waterdata, "bulk")))
+            @test occursin("contains a table", config_error(() -> load_profile(:ngwmn, "gentle")))
         end
     end
 
@@ -1283,7 +1283,7 @@ message_of(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message :
         without_file("DATARETRIEVAL_CONFIG" => "relative.toml") do
             # `config_path` fails only when the working directory is gone, which a test
             # cannot arrange in-process, so exercise the resolver the report relies on.
-            msg = message_of(() -> CFG._resolve_against_cwd("relative.toml", gone))
+            msg = config_error(() -> CFG._resolve_against_cwd("relative.toml", gone))
             @test occursin("working directory is unavailable", msg)
         end
     end
