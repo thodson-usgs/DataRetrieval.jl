@@ -407,6 +407,16 @@ end
 end
 
 # ──────────────────────────────────────────────────────────────────────────────
+@testset "features with different properties and a null geometry make one frame" begin
+    fc = Dict("type" => "FeatureCollection", "features" => Any[
+        Dict("type" => "Feature", "geometry" => Dict("type" => "Point", "coordinates" => [1.0, 2.0]),
+             "properties" => Dict("a" => 1, "b" => 2)),
+        Dict("type" => "Feature", "geometry" => nothing, "properties" => Dict("a" => 3))])
+    df = DataRetrieval.NLDI._features_to_df(fc)
+    @test nrow(df) == 2
+    @test ismissing(df.b[2])
+end
+
 # Result type: plain tables without GeoDataFrames, geospatial tables with it.
 # This testset runs last in the file because loading GeoDataFrames is permanent
 # for the process.

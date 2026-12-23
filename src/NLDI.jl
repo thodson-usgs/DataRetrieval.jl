@@ -341,8 +341,9 @@ function _features_to_df(feature_collection)
                     get(feature_collection, "features", Any[]) : Any[]
     rows = Dict{Symbol, Any}[]
     for feature in features_list
-        geom = get(feature, "geometry", Dict{String, Any}())
-        props = get(feature, "properties", Dict{String, Any}())
+        # GeoJSON allows a null geometry or properties.
+        geom = something(get(feature, "geometry", nothing), Dict{String, Any}())
+        props = something(get(feature, "properties", nothing), Dict{String, Any}())
         row_dict = Dict{Symbol, Any}()
         for (k, v) in props
             row_dict[Symbol(replace(String(k), "-" => "_"))] = v
@@ -355,7 +356,13 @@ function _features_to_df(feature_collection)
 
         push!(rows, row_dict)
     end
-    fallback_df = isempty(rows) ? DataFrame(geometry=Any[]) : DataFrame(rows)
+    # Features may carry different properties; DataFrame(rows) would read only the first's keys.
+    fallback_df = if isempty(rows)
+        DataFrame(geometry=Any[])
+    else
+        columns = unique!(reduce(vcat, collect.(keys.(rows))))
+        DataFrame([c => Any[get(row, c, missing) for row in rows] for c in columns])
+    end
 
     ext = Base.get_extension(parentmodule(@__MODULE__), :NLDIGeoDataFramesExt)
     if ext !== nothing
