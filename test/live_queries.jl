@@ -38,8 +38,14 @@ function nldi_small_source(f)
     end
 end
 
-# The StreamStats sample point must delineate a polygon basin and compute a positive
-# drainage area. Fails when SS-Delineate or SS-Hydro moves or changes its response.
+# A StreamStats point must delineate a polygon basin and compute a positive drainage
+# area. Fails when SS-Delineate or SS-Hydro moves or changes its response.
+#
+# The query uses a small basin in New York rather than the documented sample point
+# (-74.524, 43.939). On 2026-12-23 SS-Delineate did not snap the sample point to the
+# stream and returned a 200 m² polygon, for which SS-Hydro reports DRNAREA as
+# "Error in AreaOp"; and SS-Hydro answered 403 to any request body over about 8 KB,
+# which the real 1.86 mi² basin there exceeds. `sample_watershed` is still checked.
 function drainage_area_check(ws)
     ws isa StreamStats.Watershed || return "expected a Watershed, got $(typeof(ws))"
     ws.polygon["features"][1]["geometry"]["type"] == "Polygon" ||
@@ -209,8 +215,8 @@ const SMOKE_QUERIES = SmokeQuery[
 
     # ── StreamStats: SS-Delineate, then SS-Hydro ──────────────────────────────
     SmokeQuery(StreamStats.watershed,
-        () -> StreamStats.watershed("NY", -74.524, 43.939; basin_characteristics=["DRNAREA"]),
-        drainage_area_check; label="sample point drainage area"),
+        () -> StreamStats.watershed("NY", -76.5, 42.4; basin_characteristics=["DRNAREA"]),
+        drainage_area_check; label="small basin drainage area"),
     SmokeQuery(StreamStats.sample_watershed,
         () -> StreamStats.sample_watershed(),
         ws -> ws isa StreamStats.Watershed ? nothing : "expected a Watershed, got $(typeof(ws))"),

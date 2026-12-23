@@ -774,7 +774,7 @@ ticket,file,test,live,source,changed_by,status,julia_test,reason
 16,streamstats_test.py,test_the_former_default_includeparameters_still_works,,#496,,n/a,,Deprecated Python name includeparameters is not ported (spec).
 16,streamstats_test.py,test_the_not_computed_warning_names_the_redirected_code_list,,#496,,ported,streamstats_tests.jl::the warning names the code list,
 16,streamstats_test.py,test_the_region_code_is_escaped_in_the_path,,#496,,ported,streamstats_tests.jl::the region code is escaped in the path,
-16,streamstats_test.py,test_the_sample_point_still_delineates_and_computes_drainage_area,yes,#496,,ported,live_queries.jl::sample point drainage area,
+16,streamstats_test.py,test_the_sample_point_still_delineates_and_computes_drainage_area,yes,#496,,ported,live_queries.jl::small basin drainage area,
 16,streamstats_test.py,test_the_service_reason_is_in_the_error,,#496,,ported,streamstats_tests.jl::the service reason is in the error,
 16,streamstats_test.py,test_the_watershed_constructor_takes_the_old_names,,#496,,n/a,,Deprecated Python names are not ported (spec).
 16,streamstats_test.py,test_watershed_constructor_delineates_and_computes_every_characteristic,,#496,,ported,"streamstats_tests.jl::a call delineates, then computes every characteristic",
