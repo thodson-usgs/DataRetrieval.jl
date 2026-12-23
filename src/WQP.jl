@@ -7,10 +7,6 @@ activities, detection limits, habitat metrics, project weights, and activity met
 """
 module WQP
 
-import HTTP
-import DataFrames: DataFrame, names
-import CSV
-
 # Import internal utilities from the parent module
 import .._header, .._metadata, .._read_code_csv, .._require_one_of
 import .._GATEWAY_STATUSES, .._refuse_credential_keywords, .._base_url
