@@ -871,3 +871,28 @@ end
         end
     end
 end
+
+@testset "NLDI names the failed call and keeps the typed error" begin
+    # `_validate_data_source` reads the list of sources once; pre-fill it so the only
+    # request is the one under test.
+    saved = DataRetrieval.NLDI.AVAILABLE_DATA_SOURCES[]
+    DataRetrieval.NLDI.AVAILABLE_DATA_SOURCES[] = ["nwissite"]
+    try
+        with_fake() do fake
+            queue!(fake, reply("not found"; status=404))
+            e = try NLDI.basin("nwissite", "USGS-00000000") catch e e end
+            @test e isa HTTPStatusError && status_code(e) == 404
+            @test occursin("USGS-00000000", e.message) && occursin("API returned status 404", e.message)
+        end
+        with_fake() do fake
+            queue!(fake, reply("busy"; status=503), reply("{\"type\": \"FeatureCollection\", \"features\": []}"))
+            withenv("API_USGS_RETRIES" => "1") do
+                fc, meta = NLDI.basin("nwissite", "USGS-05427718"; as_json=true)
+                @test fc["type"] == "FeatureCollection" && meta isa Metadata
+            end
+            @test length(requests(fake)) == 2
+        end
+    finally
+        DataRetrieval.NLDI.AVAILABLE_DATA_SOURCES[] = saved
+    end
+end

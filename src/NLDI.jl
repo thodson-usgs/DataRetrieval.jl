@@ -17,6 +17,7 @@ import DataFrames: DataFrame, names, nrow, rename!
 
 # Import internal utilities from the parent module
 import .._custom_get, .._query_value, .._metadata, .._GATEWAY_STATUSES
+import ..HTTPStatusError
 
 const API_BASE_URL = "https://api.water.usgs.gov/nldi/linked-data"
 const CRS = "EPSG:4326"
@@ -257,7 +258,15 @@ end
 # ---------------------------------------------------------------------------
 
 function _query_nldi(url, query_params, err_msg)
-    reply = _custom_get(url, query_params=query_params, retry_statuses=_GATEWAY_STATUSES)
+    reply = try
+        _custom_get(url, query_params=query_params, retry_statuses=_GATEWAY_STATUSES)
+    catch e
+        # Say which NLDI call failed, as well as how: keep the typed error.
+        e isa HTTPStatusError && throw(HTTPStatusError(
+            string(err_msg, ". API returned status ", e.status, ": ", e.message);
+            status=e.status))
+        rethrow()
+    end
     return JSON.parse(String(reply.body)), _metadata(reply)
 end
 
