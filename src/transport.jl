@@ -303,24 +303,25 @@ function _json_error_detail(body::AbstractVector{UInt8})
         return nothing
     end
     parsed isa AbstractDict || return nothing
-    # A FastAPI `detail`: a message, or a list of validation errors that each have
-    # a `msg`.
-    detail = get(parsed, "detail", nothing)
-    if detail isa AbstractVector
-        msgs = [_clean_field(get(d, "msg", nothing)) for d in detail if d isa AbstractDict]
-        msgs = filter(!isnothing, msgs)
-        return isempty(msgs) ? nothing : join(msgs, "; ") * "."
-    elseif detail isa AbstractString
-        text = _clean_field(detail)
-        return text === nothing ? nothing : text * "."
-    end
     candidate = get(parsed, "error", nothing)
     candidate isa AbstractDict || (candidate = parsed)
     code = _clean_field(get(candidate, "code", nothing))
     detail = something(_clean_field(get(candidate, "description", nothing)),
                        _clean_field(get(candidate, "message", nothing)), Some(nothing))
     parts = filter(!isnothing, [code, detail])
-    return isempty(parts) ? nothing : join(parts, ". ") * "."
+    isempty(parts) || return join(parts, ". ") * "."
+    return _fastapi_detail(get(parsed, "detail", nothing))
+end
+
+# A FastAPI `detail` (StreamStats, NWDC): a message, or a list of validation errors
+# that each have a `msg`. `nothing` for any other shape.
+function _fastapi_detail(detail)
+    texts = detail isa AbstractString ? [_clean_field(detail)] :
+            detail isa AbstractVector ?
+                [_clean_field(get(d, "msg", nothing)) for d in detail if d isa AbstractDict] :
+            Union{Nothing,String}[]
+    texts = filter(!isnothing, texts)
+    return isempty(texts) ? nothing : join(texts, "; ") * "."
 end
 
 # The message for an error status: `<status>: <detail>`, with no URL.

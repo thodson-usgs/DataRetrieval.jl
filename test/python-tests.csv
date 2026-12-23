@@ -756,7 +756,7 @@ ticket,file,test,live,source,changed_by,status,julia_test,reason
 16,streamstats_test.py,test_default_format_returns_the_raw_delineation,,#496,,ported,"streamstats_tests.jl::a call delineates, then computes every characteristic",
 16,streamstats_test.py,test_download_workspace_is_deprecated_and_raises,,#496,,n/a,,download_workspace is a deprecated Python stub; StreamStats has no workspace and Julia does not port it.
 16,streamstats_test.py,test_each_request_retries_a_transient_failure,,#496,,ported,streamstats_tests.jl::each request retries a transient failure,
-16,streamstats_test.py,test_every_characteristic_with_the_raw_response_only_warns,,#496,,ported,streamstats_tests.jl::named characteristics are sent separated by semicolons,
+16,streamstats_test.py,test_every_characteristic_with_the_raw_response_only_warns,,#496,,n/a,,Julia has no raw-response format; basin_characteristics=true means every characteristic and is covered by the semicolons test.
 16,streamstats_test.py,test_flow_statistics_are_refused_before_any_request,,#496,,n/a,,"includeflowtypes is a retired option and is not ported; Julia has no such argument, so an unknown keyword raises MethodError."
 16,streamstats_test.py,test_from_streamstats_json_builds_independent_instances,,#496,,ported,streamstats_tests.jl::a Watershed is built from a response without a request,
 16,streamstats_test.py,test_get_sample_watershed_uses_the_documented_sample_location,,main,#496,ported,streamstats_tests.jl::the sample watershed uses the documented sample location,

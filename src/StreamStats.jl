@@ -103,7 +103,7 @@ function Watershed(delineation::AbstractDict)
             "response."))
     end
     return Watershed(features["globalwatershedpoint"], features["globalwatershed"],
-                     _empty_parameters(), String(get(wsresp, "workspace_id", "")))
+                     _empty_parameters(), string(something(get(wsresp, "workspace_id", ""), "")))
 end
 
 function Base.show(io::IO, w::Watershed)
@@ -296,15 +296,16 @@ function _read_characteristics(reply)
     missing_codes = String[]
     for item in items
         value = get(item, "value", nothing)
-        number = value isa Real ? Float64(value) : missing
-        if number isa Float64 && number == _NOT_COMPUTED
-            number = missing
-            push!(missing_codes, string(get(item, "code", ""), " (", get(item, "msg", ""), ")"))
-        end
+        # -999 is SS-Hydro's mark for "not computed"; a value that is not a number
+        # cannot be used either, so it is reported the same way.
+        number = value isa Real && !(value isa Bool) && value != _NOT_COMPUTED ?
+                 Float64(value) : missing
+        ismissing(number) && push!(missing_codes,
+            string(get(item, "code", ""), " (", something(get(item, "msg", ""), ""), ")"))
         push!(parameters, (code=string(get(item, "code", "")), name=string(get(item, "name", "")),
                            description=string(get(item, "description", "")),
                            unit=string(get(item, "unit", "")), value=number,
-                           msg=string(get(item, "msg", ""))))
+                           msg=string(something(get(item, "msg", ""), ""))))
     end
     return parameters, missing_codes
 end

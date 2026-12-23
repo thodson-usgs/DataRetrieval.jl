@@ -128,6 +128,18 @@
         end
     end
 
+    @testset "a value that is not a number is missing, with the warning" begin
+        odd = [Dict("code" => "A", "value" => nothing, "msg" => "no data"),
+               Dict("code" => "B", "value" => "n/a", "msg" => nothing),
+               Dict("code" => "C", "value" => -999, "msg" => "failed")]
+        with_fake() do fake
+            services!(fake, JSON.json(odd))
+            ws, _ = @test_logs (:warn, r"A \(no data\), B \(\), C \(failed\)") StreamStats.watershed("NY", -74.524, 43.939)
+            @test all(ismissing, ws.parameters.value)
+            @test ws.parameters.msg == ["no data", "", "failed"]
+        end
+    end
+
     @testset "the warning names the code list" begin
         with_fake() do fake
             queue!(fake, reply(delineation_text), reply(JSON.json([not_found])))
@@ -216,6 +228,9 @@
         push!(w1.parameters, (code="DRNAREA", name="", description="", unit="", value=1.0, msg=""))
         @test nrow(w2.parameters) == 0
         @test w1.polygon["features"][1]["geometry"]["type"] == "Polygon"
+        null_id = JSON.parse(delineation_text)
+        null_id["bcrequest"]["wsresp"]["workspace_id"] = nothing
+        @test StreamStats.Watershed(null_id).workspace_id == ""
         legacy = Dict("featurecollection" => [], "parameters" => [], "workspaceID" => "WS")
         err = try
             StreamStats.Watershed(legacy)
