@@ -56,18 +56,20 @@ listed here for the release notes.
   that names one of these four, as a filter or in `properties`, still works: it is sent to
   v0 with a warning, until v0 is retired on or after 2027-06-01. Use `begin` and `end`, and
   `combined_metadata` for state and hydrologic unit.
-- **`daily` returns its id column.** `daily_id` was dropped from the result; it is now
-  the last column, as Python returns it and as the other collections do.
-- **`construction_date` stays as the service sends it** (a string at day, month or year
-  precision), in `monitoring_locations` and `combined_metadata`.
+- **Each collection's id column is last, and `daily` keeps its.** The service's `id` is
+  renamed to the collection's id (`continuous_id`, `latest_daily_id`, `combined_meta_id`
+  and so on) and placed after the other columns, as Python does. `daily` used to drop
+  `daily_id`; it now returns it.
 - **An unknown argument throws.** `WaterData.daily(monitoring_location_idd="...")` used to
   send the misspelled filter and receive an HTTP 400 from the service. A name that is not a
   filter of the collection now throws an `ArgumentError`.
 - **`reference_table` takes more collections** (`countries` and the method and citation
-  tables) and the keyword `limit`. Its id column for `counties`, `countries` and the method
-  tables is named as the table above describes. `WaterData.METADATA_COLLECTIONS` and
-  `WaterData.OGC_COLLECTIONS` are now derived from the id maps in
-  `src/waterdata_collections.jl`.
+  tables `methods`, `method-categories`, `method-citations`, `citations` and
+  `combined-method-citations`), a `limit` keyword and `max_rows`. The first column of the
+  method and citation tables is named for the column that refers to it, so the tables join.
+  `WaterData.METADATA_COLLECTIONS` and `WaterData.OGC_COLLECTIONS` are derived from the id
+  maps in `src/waterdata_collections.jl`, and `OGC_COLLECTIONS` now also holds
+  `time-series-methods` and `time-series-revisions`.
 - **`data` follows the same path as the getters**: it takes `state`, refuses unknown
   arguments, and `cql=` is handled as `cql` handles it.
 - **`max_rows` and `convert_type`** are arguments of every collection getter. `max_rows`
