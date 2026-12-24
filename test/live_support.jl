@@ -21,7 +21,8 @@ using HTTP
 
 export SmokeQuery, Outcome, QueryTimeout, frame, keys_present, run_query,
        service_of, query_id, by_turns, tally, starved_services, format_summary,
-       public_functions, public_request_functions, uncovered_functions, LiveSettings, live_settings
+       service_modules, public_functions, public_request_functions, uncovered_functions,
+       LiveSettings, live_settings
 
 """One small live query for one public function, and the check on its result."""
 struct SmokeQuery
@@ -218,24 +219,26 @@ end
 const NO_REQUEST = Set(["WQP.url", "StreamStats.basin"])
 
 """
+The exported service modules: `WaterData`, `WQP`, `NLDI` and any later one. The `NWIS` stub only
+throws, so it is left out.
+"""
+service_modules() = [getfield(DataRetrieval, name) for name in names(DataRetrieval)
+                     if name ∉ (:DataRetrieval, :NWIS) && getfield(DataRetrieval, name) isa Module]
+
+"""
     public_functions()
 
-The public functions of every exported service module (`WaterData`, `WQP`, `NLDI`
-and any later one), as `"Module.function"` names. The `NWIS` stub only throws, so it is left out.
+The public functions of every service module, as `"Module.function"` names.
 """
 function public_functions()
     found = String[]
-    for modname in names(DataRetrieval)
-        m = getfield(DataRetrieval, modname)
-        (m isa Module && m !== DataRetrieval && modname !== :NWIS) || continue
-        for n in names(m; all=true)
-            s = string(n)
-            (startswith(s, "#") || startswith(s, "_") || n in (:eval, :include, modname)) && continue
-            isdefined(m, n) || continue
-            f = getfield(m, n)
-            (f isa Function && parentmodule(f) === m) || continue
-            push!(found, string(modname, ".", n))
-        end
+    for m in service_modules(), n in names(m; all=true)
+        s = string(n)
+        (startswith(s, "#") || startswith(s, "_") || n in (:eval, :include, nameof(m))) && continue
+        isdefined(m, n) || continue
+        f = getfield(m, n)
+        (f isa Function && parentmodule(f) === m) || continue
+        push!(found, string(nameof(m), ".", n))
     end
     return sort!(found)
 end

@@ -34,16 +34,15 @@ import Aqua
     # `public` is part of the language from Julia 1.11.
     if VERSION >= v"1.11"
         @testset "the API reference and `public` name the same functions and types of a service" begin
-            services = filter(!=(DataRetrieval), [getfield(DataRetrieval, name) for name in names(DataRetrieval)
-                                                  if getfield(DataRetrieval, name) isa Module])
-            declared = [string(nameof(mod), ".", name) for mod in services for name in names(mod) if name !== nameof(mod)]
+            declared = [string(nameof(mod), ".", name) for mod in service_modules()
+                        for name in names(mod) if name !== nameof(mod)]
             @test symdiff(declared, filter(!startswith("."), listed)) == []
+            # What `?` shows in the REPL.
+            help(id) = string(Core.eval(Main, REPL.helpmode(devnull, id, DataRetrieval)))
             for id in declared
-                @test (id, documented(id)) == (id, true)
-                # What `?` shows in the REPL.
-                help = string(Core.eval(Main, REPL.helpmode(devnull, id, DataRetrieval)))
-                @test !occursin("may be internal", help) && !occursin("No documentation found", help)
+                @test (id, documented(id), occursin("may be internal", help(id))) == (id, true, false)
             end
+            @test occursin("may be internal", help("WaterData.BulkQuery"))   # the text to look for
         end
     end
 
