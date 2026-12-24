@@ -196,8 +196,6 @@ end
 # The `time` column as `Union{Missing,DateTime}`: a result read with `convert_type=false`
 # has the service's text.
 _nearest_times(col::AbstractVector{<:Union{Missing,DateTime}}) = col
-_nearest_times(col::AbstractVector{<:Union{Missing,Date}}) =
-    Union{Missing,DateTime}[ismissing(x) ? missing : DateTime(x) for x in col]
 function _nearest_times(col::AbstractVector)
     return Union{Missing,DateTime}[let t = _is_blank(x) ? nothing : _nearest_instant(string(x))
                                        t === nothing ? missing : t

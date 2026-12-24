@@ -444,13 +444,13 @@ end
     @testset "a window is an ISO 8601 duration, a clock or a period" begin
         # (Python test_window_accepts_any_pandas_timedelta_form) the pandas shorthand
         # ("7min30s") is not read: `Minute(7) + Second(30)` is its Julia form
-        for window in ("PT7M30S", "pt7m30s", "00:07:30", "0:7:30", "PT450S", "PT0.5H",
+        for window in ("PT7M30S", "pt7m30s", "00:07:30", "0:7:30", "PT450S", "PT0.125H",
                        Minute(7) + Second(30), Second(450), Millisecond(450_000))
             with_fake() do fake
                 _nearest_serve!(fake, [("2023-06-15T10:30:00Z", 1.0)])
                 WaterData.nearest_continuous([june(10, 30)];
                                              monitoring_location_id="USGS-1",
-                                             window=window === "PT0.5H" ? "PT0.125H" : window)
+                                             window=window)
                 filter = _nearest_sent_filter(fake)
                 @test occursin("'2023-06-15T10:22:30Z'", filter)
                 @test occursin("'2023-06-15T10:37:30Z'", filter)
