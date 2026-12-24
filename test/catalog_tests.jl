@@ -159,9 +159,20 @@ cat_searches(fake) = [r for r in requests(fake) if startswith(r.url, CAT_SEARCH)
 
     @testset "a duration is refused before any request" begin
         with_fake() do fake
-            err = @test_throws ArgumentError search_items("daily"; time="P7D")
-            @test occursin(r"durations.*not supported", err.value.msg)
+            for time in ("P7D", Day(7), Day(1) + Hour(12), [Day(7), nothing])
+                err = @test_throws ArgumentError search_items("daily"; time)
+                @test occursin(r"durations.*not supported.*Provide a date or interval", err.value.msg)
+            end
             @test isempty(requests(fake))
+        end
+    end
+
+    @testset "a range of dates is searched to the end of its last day" begin
+        with_fake() do fake
+            queue!(fake, reply(cat_body()); match=CAT_SEARCH)
+            search_items("daily"; time=Date(2024, 1, 1):Day(1):Date(2024, 1, 2))
+            @test query_params(only(requests(fake)))["datetime"] ==
+                  "2024-01-01T00:00:00Z/2024-01-02T23:59:59.999999Z"
         end
     end
 
