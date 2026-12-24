@@ -127,22 +127,20 @@ const _ACCEPTED = Dict(c => _accepted_arguments(c) for c in keys(_QUERYABLES))
 # `range` in Base uses the same two.
 const _FILTER_ALIASES = (start=:begin, stop=:end)
 
-# The arguments given to a getter of `collection`, in their order, with `start` and `stop`
-# under the service's names. A collection without those filters keeps them as they are, to be
-# refused as any unknown argument is. An argument whose value is `nothing` is not given, so a
-# wrapper can forward its optional arguments.
+# The arguments given to a getter of `collection`, with `start` and `stop` renamed to the
+# service's names in their place. A collection without those filters keeps them, to be refused
+# as any unknown argument is. An argument whose value is `nothing` is not given, so a wrapper
+# can forward its optional arguments.
 function _service_names(collection::AbstractString, kwargs)
-    given = Pair{Symbol,Any}[k => v for (k, v) in pairs(kwargs) if v !== nothing]
+    given = (; (k => v for (k, v) in pairs(kwargs) if v !== nothing)...)
     for (alias, name) in pairs(_FILTER_ALIASES)
-        String(name) in _QUERYABLES[collection] || continue
-        i = findfirst(p -> first(p) === alias, given)
-        i === nothing && continue
-        any(p -> first(p) === name, given) && throw(ArgumentError(
+        haskey(given, alias) && String(name) in _QUERYABLES[collection] || continue
+        haskey(given, name) && throw(ArgumentError(
             "`$alias` and `$name` are two names of one filter of the $collection " *
             "collection. Pass one of them, such as $alias=\"2024-01-01/..\"."))
-        given[i] = name => last(given[i])
+        given = NamedTuple{replace(keys(given), alias => name)}(values(given))
     end
-    return (; given...)
+    return given
 end
 
 # Refuse an argument the collection does not take, before any request is sent.
