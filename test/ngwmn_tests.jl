@@ -213,13 +213,14 @@ ng_items(fake, collection=nothing) = [r for r in requests(fake) if occursin("/it
         end
     end
 
-    @testset "a range of dates covers its last day" begin
+    @testset "a range of dates is sent with the whole of its first and last days" begin
+        # NGWMN leaves out a value at the exact start of an interval.
         with_fake() do fake
             ng_serve!(fake, "waterLevelObs", ng_collection(NG_WATER_LEVELS))
             NGWMN.water_level(; monitoring_location_id=NG_SITE,
                               datetime=Date(2022, 1, 1):Day(1):Date(2022, 1, 2))
             @test query_params(only(ng_items(fake)))["datetime"] ==
-                "2022-01-01T00:00:00Z/2022-01-02T23:59:59.999999Z"
+                "2021-12-31T23:59:59.999999Z/2022-01-02T23:59:59.999999Z"
         end
     end
 

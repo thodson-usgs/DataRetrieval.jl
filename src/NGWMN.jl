@@ -7,9 +7,9 @@ construction (`well_construction`) and data providers (`providers`).
 
 NGWMN is its own OGC API on the Water Data host, and the functions go through the same
 request, paging, chunking and result code as `WaterData`. What differs is passed in: its
-base URL, how it reads a list and an open start of a time range, and which result columns
-are times and numbers. A query of many locations is split and fetched concurrently, and
-can be resumed, as for `WaterData`. The `NGWMN` settings of the configuration apply
+base URL, how it reads a list and a time range, and which result columns are times and
+numbers. A query of many locations is split and fetched concurrently, and can be resumed,
+as for `WaterData`. The `NGWMN` settings of the configuration apply
 (`Configuration(:ngwmn; ...)`); the API key is the one Water Data uses.
 
 NGWMN aggregates monitoring locations from many agencies, so a `monitoring_location_id`
@@ -32,8 +32,9 @@ _custom_get(url; kwargs...) = _transport_get(url; adapter=:ngwmn, kwargs...)
 # that names a site, so a list is never folded into a CQL2 predicate. Its firewall also
 # answers `datetime=../2016-01-01` with HTTP 403, so an open start is sent empty
 # (`/2016-01-01`), which it treats as open. It answers a duration (`datetime=P7D`) with HTTP
-# 400. It has no date-only collections.
-const OGC_DIALECT = OgcDialect(open_start="", durations=false)
+# 400. It leaves out a value at the exact start of an interval, which many are, because many
+# wells have one value a day, at midnight. It has no date-only collections.
+const OGC_DIALECT = OgcDialect(open_start="", durations=false, start_excluded=true)
 
 # Water-level observations are timestamped by `sample_time` (Water Data uses `time`) and
 # report depths and levels in feet. The service sends its numbers as strings.
@@ -189,8 +190,9 @@ value), `data_provided_by`, `water_depth_below_land_surface_ft`,
 `water_level_above_navd88_ft` and `datetime`. For a range of times use `datetime`: an
 instant, a start and an end (`["2022-01-01", "2024-01-01"]`), either of which can be
 `nothing` for an open end, or a range of days
-(`Date(2022, 1, 1):Day(1):Date(2022, 12, 31)`). The service does not take durations
-(`"P7D"`, `Day(7)`).
+(`Date(2022, 1, 1):Day(1):Date(2022, 12, 31)`). The service leaves out a value at the exact
+start of an interval, except that a range of days includes the whole of its first one. It
+does not take durations (`"P7D"`, `Day(7)`).
 
 $_GETTER_ARGUMENTS
 

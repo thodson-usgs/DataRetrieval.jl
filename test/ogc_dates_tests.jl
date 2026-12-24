@@ -197,7 +197,8 @@
                 (Millisecond(500), "PT0.5S"), (Millisecond(1500), "PT1.5S"),
                 (Second(1) + Microsecond(250), "PT1.00025S"),
                 # A difference is written with positive units.
-                (Day(7) - Hour(1), "P6DT23H"), (Year(1) - Month(1), "P11M"))
+                (Day(7) - Hour(1), "P6DT23H"), (Year(1) - Month(1), "P11M"),
+                (Dates.Quarter(2) - Month(1), "P5M"), (Year(1) - Dates.Quarter(1), "P9M"))
             @test sent(WaterData.continuous; time=period) == duration
         end
     end
@@ -213,7 +214,8 @@
     end
 
     @testset "a period that is not positive is refused, and says what to pass" begin
-        for period in (Day(0), Day(-7), Day(7) - Week(1), Hour(1) - Day(7), Month(1) - Day(31))
+        for period in (Day(0), Day(-7), Day(7) - Week(1), Hour(1) - Day(7), Month(1) - Day(31),
+                       Month(3) - Dates.Quarter(1))
             message = refused(period)
             @test startswith(message, "time must be a positive period")
             @test occursin("Day(7)", message) && occursin("(got $period)", message)

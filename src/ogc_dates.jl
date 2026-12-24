@@ -26,17 +26,18 @@ _is_duration(x) = x isa _AnyPeriod || (x isa AbstractString && occursin(_DURATIO
 # kept, so `Hour(36)` is `PT36H`, and `Month(1)` is `P1M`: the API measures the month, as it
 # does for the text. A quarter is written in months and a week in days, because ISO 8601 has
 # no quarter and does not mix a week with other units. A difference, such as
-# `Day(7) - Hour(1)`, and a fraction of a second are first reduced to the largest units.
+# `Day(7) - Hour(1)`, and a fraction of a second are first reduced to the largest units,
+# after the quarters are made months, because `canonicalize` does not combine the two.
 function _iso_duration(period::_AnyPeriod)
-    whole = convert(Dates.CompoundPeriod, period)
+    whole = Dates.CompoundPeriod(Period[p isa Dates.Quarter ? Month(p) : p
+                                        for p in convert(Dates.CompoundPeriod, period).periods])
     any(p -> p isa Union{Millisecond,Microsecond,Nanosecond} || Dates.value(p) < 0,
         whole.periods) && (whole = Dates.canonicalize(whole))
     parts = whole.periods
     (isempty(parts) || any(p -> Dates.value(p) < 0, parts)) && return nothing
     number(T) = sum(p -> p isa T ? Dates.value(p) : 0, parts; init=0)
     written(n, letter) = n == 0 ? "" : string(n, letter)
-    date = string(written(number(Year), "Y"),
-                  written(3 * number(Dates.Quarter) + number(Month), "M"),
+    date = string(written(number(Year), "Y"), written(number(Month), "M"),
                   written(7 * number(Week) + number(Day), "D"))
     nanoseconds = 10^6 * number(Millisecond) + 10^3 * number(Microsecond) + number(Nanosecond)
     seconds = string(number(Second), _decimals(nanoseconds, 9))
@@ -195,7 +196,7 @@ end
 
 """
     _format_api_dates(input; date=false, name="date input", durations=true,
-                      open_start="..") -> Union{String,Nothing}
+                      open_start="..", start_excluded=false) -> Union{String,Nothing}
 
 `input` as the value of an OGC time argument.
 
@@ -210,7 +211,8 @@ unchanged, and a positive period (`Day(7)`) is written as one.
 The result is `nothing` for no filter (`nothing`, or every element blank), a single
 value, or `"start/end"`. A value with an offset is converted to UTC and written with a
 `Z`; with `date=true` only its UTC date is written. An open end is `".."`, and an open
-start is `open_start`.
+start is `open_start`. With `start_excluded=true`, for a service that leaves a value at the
+exact start of an interval out of it, a range of `Date`s starts a microsecond earlier.
 
 An element that is not blank and cannot be read, more than two elements, a period that is
 not positive, or any other range of dates or times throws an `ArgumentError` that begins
@@ -218,9 +220,12 @@ with `name`, so the caller can correct the argument they passed. With `durations
 a service that does not take them, so does a duration or a period.
 """
 function _format_api_dates(input; date::Bool=false, name::AbstractString="date input",
-                           durations::Bool=true, open_start::AbstractString=_OPEN_BOUND)
+                           durations::Bool=true, open_start::AbstractString=_OPEN_BOUND,
+                           start_excluded::Bool=false)
     items = _date_sides(input; name, durations)
     items === nothing && return nothing
+    start_excluded && input isa AbstractRange{Date} &&
+        (items[1] = _Instant(DateTime(items[1]) - Second(1), 999_999))
     length(items) == 1 && _is_duration(items[1]) && return _format_duration(items[1], name)
     formatted = [_format_instant(x, date, name) for x in items]
     length(formatted) == 2 && formatted[1] == _OPEN_BOUND && (formatted[1] = open_start)
