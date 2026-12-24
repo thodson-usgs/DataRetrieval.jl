@@ -430,6 +430,23 @@ function bulk_against_api(bulk, api, id_column, start, locations=(; monitoring_l
     return problems
 end
 
+# The times of the continuous values that `time` selects at a gage with one every 15 minutes.
+function continuous_times(time)
+    df, _ = WaterData.continuous(; monitoring_location_id=BULK_SITE, parameter_code="00060",
+                                 time, skip_geometry=true)
+    return (times=sort!(collect(DateTime, skipmissing(df.time))), now=Dates.now(Dates.UTC))
+end
+
+# The service measures the day from its own clock, so the check allows an hour more.
+last_day_ok(r) = isempty(r.times) ? "no value in the last day" :
+    first(r.times) < r.now - Day(1) - Hour(1) ? "a value at $(first(r.times)), over a day ago" :
+    nothing
+
+# Both days of the range, up to the end of the second, and no value of the day after.
+const LIVE_DAYS = Date(2025, 6, 1):Day(1):Date(2025, 6, 2)
+live_days_ok(r) = unique(Date.(r.times)) != LIVE_DAYS ? "values on $(unique(Date.(r.times)))" :
+    last(r.times) < DateTime(2025, 6, 2, 23) ? "the last value is at $(last(r.times))" : nothing
+
 # The layout of the published files, which USGS has not documented: the types the reader
 # relies on, and rows sorted by time in groups of 50,000 (shorter at the ends), from which a
 # filter on time skips the rest of a file. Nothing fails if the layout changes, but reads slow.
@@ -607,6 +624,10 @@ const SMOKE_QUERIES = SmokeQuery[
                                    time=["2025-01-01T00:00:00-06:00", "2025-01-01T06:00:00-06:00"],
                                    limit=5, skip_geometry=true),
         frame(OGC_MONITORING_COLUMNS...); label="a time with an offset"),
+    SmokeQuery(WaterData.continuous, () -> continuous_times(Day(1)), summary_check(last_day_ok);
+        label="a period that ends now"),
+    SmokeQuery(WaterData.continuous, () -> continuous_times(LIVE_DAYS), summary_check(live_days_ok);
+        label="a range of dates holds its whole last day"),
     SmokeQuery(WaterData.bulk_daily,
         () -> bulk_against_api(WaterData.bulk_daily, WaterData.daily, "daily_id", "2015-01-01"),
         no_problems; label="the bulk daily rows match the API's"),

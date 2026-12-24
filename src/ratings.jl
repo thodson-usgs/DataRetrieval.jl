@@ -116,10 +116,11 @@ rating tables of active streamgages. The catalog holds three file types:
   ID (`USGS-01104475.exsa.rdb`), exactly as the service sent it. The directory is
   created if needed. Without it, nothing is written.
 - `time`: a STAC `datetime` filter on when the rating file was published: one date or
-  datetime, an interval string (`"start/end"`, `".."` for an open side) or a vector of
-  two values with `nothing` for an open side (`["2026-04-29", nothing]`). A value with an
-  offset is converted to UTC and a naive one is UTC. ISO 8601 durations (`"P7D"`) are not
-  supported by the service and raise an `ArgumentError`, as does a value that is not a date.
+  datetime, an interval string (`"start/end"`, `".."` for an open side), a vector of
+  two values with `nothing` for an open side (`["2026-04-29", nothing]`), or a range of days
+  (`Date(2026, 4, 1):Day(1):Date(2026, 4, 30)`). A value with an offset is converted to UTC
+  and a naive one is UTC. Durations (`"P7D"`, `Day(7)`) are not supported by the service and
+  raise an `ArgumentError`, as does a value that is not a date.
 - `bbox`: `[xmin, ymin, xmax, ymax]` in longitude and latitude (EPSG:4326).
 - `limit`: the page size of the catalog search, at most 10000. Further pages are followed.
 - `download_and_parse`: if `false`, return the catalog's feature objects without downloading

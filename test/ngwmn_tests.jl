@@ -213,6 +213,19 @@ ng_items(fake, collection=nothing) = [r for r in requests(fake) if occursin("/it
         end
     end
 
+    @testset "a period and a range of dates are sent as Water Data's getters send them" begin
+        for (datetime, sent) in (
+                Day(7) => "P7D",
+                (Date(2022, 1, 1):Day(1):Date(2022, 1, 2)) =>
+                    "2022-01-01T00:00:00Z/2022-01-02T23:59:59.999999Z")
+            with_fake() do fake
+                ng_serve!(fake, "waterLevelObs", ng_collection(NG_WATER_LEVELS))
+                NGWMN.water_level(; monitoring_location_id=NG_SITE, datetime)
+                @test query_params(only(ng_items(fake)))["datetime"] == sent
+            end
+        end
+    end
+
     @testset "an open start is sent empty" begin
         # The NGWMN firewall rejects `datetime=../2016-01-01` with HTTP 403.
         for datetime in ([nothing, "2016-01-01T00:00:00Z"], "../2016-01-01T00:00:00Z")

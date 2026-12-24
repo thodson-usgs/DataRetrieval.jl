@@ -186,8 +186,9 @@ Filters: `monitoring_location_id`, `monitoring_location_obs_number`, `sample_tim
 value), `data_provided_by`, `water_depth_below_land_surface_ft`,
 `water_level_above_site_datum_ft`, `monitoring_location_vertical_datum`,
 `water_level_above_navd88_ft` and `datetime`. For a range of times use `datetime`: an
-instant, or a start and an end (`["2022-01-01", "2024-01-01"]`), either of which can be
-`nothing` for an open end.
+instant, a start and an end (`["2022-01-01", "2024-01-01"]`), either of which can be
+`nothing` for an open end, or a range of days
+(`Date(2022, 1, 1):Day(1):Date(2022, 12, 31)`).
 
 $_GETTER_ARGUMENTS
 

@@ -101,6 +101,18 @@ Every filter has the name the service gives it, and a list of values returns the
 each value. `WaterData.queryables("daily")` lists the filters of a collection. An argument
 that the collection does not take throws an `ArgumentError` before any request is sent.
 
+A time filter also takes the date types of Julia. A period ends now, and a range of days
+includes the whole of its last one:
+
+```julia
+using Dates
+
+gage = "USGS-01646500"
+df, _ = WaterData.continuous(monitoring_location_id=gage, time=Day(7))   # "P7D"
+df, _ = WaterData.continuous(monitoring_location_id=gage,
+                             time=Date(2024, 1, 1):Day(1):Date(2024, 1, 31))
+```
+
 The collections without geometry, `time-series-methods` and `time-series-revisions`,
 refuse `bbox` and `skip_geometry`.
 

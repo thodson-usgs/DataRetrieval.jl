@@ -318,10 +318,11 @@ const _BULK_ARGUMENTS = """
 - `unit_of_measure`: units as the API writes them, e.g. `"ft^3/s"`.
 - `approval_status`: `"Approved"` or `"Provisional"`. Applied after the changes are merged,
   because a record can be approved after its file was written.
-- `time`: a date or time, an interval (`"start/end"`, with `".."` for an open side) or two
-  values with `nothing` for an open side, such as `["2000-01-01", nothing]`. Without it the
-  whole period of record is returned. A value without an offset is UTC. ISO 8601 durations
-  (`"P7D"`) are not supported.
+- `time`: a date or time, an interval (`"start/end"`, with `".."` for an open side), two
+  values with `nothing` for an open side, such as `["2000-01-01", nothing]`, or a range of
+  days, such as `Date(2024, 1, 1):Day(1):Date(2024, 1, 31)`. Without it the whole period of
+  record is returned. A value without an offset is UTC. Durations (`"P7D"`, `Day(7)`) are not
+  supported.
 - `skip_geometry`: `true` leaves out the point geometry of each record, which comes from the
   STAC catalog and agrees with the API's to 9 decimal places.
 - `ssl_check`: verify the server's TLS certificate."""

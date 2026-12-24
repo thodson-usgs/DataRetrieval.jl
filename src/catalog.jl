@@ -21,7 +21,7 @@
 
 import ..Metadata, ..Unchunkable
 import .._stac_url, .._check_monitoring_location_id, .._as_str_list, .._apply_state,
-       .._format_api_dates, .._date_items, .._DURATION_RE, .._cql_in_clause,
+       .._format_api_dates, .._date_items, .._is_duration, .._cql_in_clause,
        .._cql_text_literal, .._require_argument, .._render_options,
        .._combine_chunk_metadata, .._group_int
 
@@ -87,14 +87,14 @@ end
 
 const _INSTANT_HINT = "an instant ('2020-01-01')"
 
-# Refuse a duration in `time`, which neither the catalog nor the files accept. `service`
-# names the caller's service in the error.
+# Refuse a duration or a period in `time`, which neither the catalog nor the files accept.
+# `service` names the caller's service in the error.
 function _refuse_duration(time; service::AbstractString)
     time !== nothing &&
-        any(i -> i isa AbstractString && occursin(_DURATION_RE, i), _date_items(time, "time")) &&
+        any(_is_duration, _date_items(time, "time")) &&
         throw(ArgumentError(
-            "ISO 8601 durations (e.g. 'P7D') are not supported in `time` for the $service " *
-            "service. Provide a date or interval instead."))
+            "ISO 8601 durations and periods (e.g. 'P7D' or Day(7)) are not supported in " *
+            "`time` for the $service service. Provide a date or interval instead."))
     return nothing
 end
 
@@ -411,9 +411,10 @@ otherwise, and counts against that key's hourly rate limit.
   vector of them. It is sent as `state_code`, and cannot be combined with `state_code` or
   `state_name`.
 - `time`: keep only items whose records overlap this interval: an instant, an interval
-  string (`"start/end"`, with `".."` for an open side) or a vector of two values with
-  `nothing` for an open side. A value without an offset is UTC. ISO 8601 durations
-  (`"P1M"`) are not supported.
+  string (`"start/end"`, with `".."` for an open side), a vector of two values with
+  `nothing` for an open side, or a range of days, such as
+  `Date(2024, 1, 1):Day(1):Date(2024, 1, 31)`. A value without an offset is UTC. Durations
+  (`"P1M"`, `Month(1)`) are not supported.
 - `bbox`: `[xmin, ymin, xmax, ymax]` in longitude and latitude (EPSG:4326).
 - `filter`: a CQL2-text expression over the collection's queryable properties. It is
   joined to the other arguments by `AND`, and parenthesized first so an `OR` stays inside

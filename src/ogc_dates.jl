@@ -1,11 +1,12 @@
 # Date and datetime marshalling for OGC time parameters.
 #
 # Renders the time-shaped arguments of an OGC query (a single instant, a start and an
-# end, an ISO 8601 duration, an open `..` bound) into the form the API expects. No I/O
-# and no service names. Ported from python-dataretrieval's `ogc/dates.py`.
+# end, a range of dates, a period or an ISO 8601 duration, an open `..` bound) into the form
+# the API expects. No I/O and no service names. Ported from python-dataretrieval's
+# `ogc/dates.py`, which has no periods or ranges.
 
-# Parameters that take a date or datetime (a single value, a start and an end, or an
-# interval or duration string) rather than a list of values.
+# Parameters that take a date or datetime (a single value, a start and an end, a range, or
+# a duration) rather than a list of values.
 const _DATE_RANGE_PARAMS =
     Set(["datetime", "last_modified", "begin", "begin_utc", "end", "end_utc", "time"])
 
@@ -15,6 +16,49 @@ const _OPEN_BOUND = ".."
 # Anchored to `P<digit>` so a word that merely starts with `p` ("Apr") is not taken for
 # an ISO 8601 duration; the optional `T` admits time-only forms such as `PT36H`.
 const _DURATION_RE = r"^[Pp]T?\d"
+
+# A period of Dates, or a sum of them such as `Day(1) + Hour(12)`.
+const _AnyPeriod = Union{Period,Dates.CompoundPeriod}
+
+_is_duration(x) = x isa _AnyPeriod || (x isa AbstractString && occursin(_DURATION_RE, x))
+
+const _Subsecond = Union{Millisecond,Microsecond,Nanosecond}
+
+# `period` as an ISO 8601 duration, or `nothing` when it is not positive. The units are
+# kept, so `Hour(36)` is `PT36H`, and `Month(1)` is `P1M`: the API measures the month, as it
+# does for the text. A quarter is written in months and a week in days, because ISO 8601 has
+# no quarter and does not mix a week with other units. A difference, such as
+# `Day(7) - Hour(1)`, and a fraction of a second are first reduced to the largest units.
+function _iso_duration(period::_AnyPeriod)
+    whole = convert(Dates.CompoundPeriod, period)
+    any(p -> p isa _Subsecond || Dates.value(p) < 0, whole.periods) &&
+        (whole = Dates.canonicalize(whole))
+    parts = whole.periods
+    (isempty(parts) || any(p -> Dates.value(p) < 0, parts)) && return nothing
+    # The parts of the types in `units`, added up as a number of `T`.
+    total(T, units=T) =
+        sum(p -> Dates.value(convert(T, p)), filter(p -> p isa units, parts); init=0)
+    written(n, letter) = n == 0 ? "" : string(n, letter)
+    date = string(written(total(Year), "Y"),
+                  written(total(Month, Union{Dates.Quarter,Month}), "M"),
+                  written(total(Day, Union{Week,Day}), "D"))
+    seconds = string(total(Second), _decimals(total(Nanosecond, _Subsecond), 9))
+    clock = string(written(total(Hour), "H"), written(total(Minute), "M"),
+                   seconds == "0" ? "" : seconds * "S")
+    return string("P", date, isempty(clock) ? "" : "T", clock)
+end
+
+# `n` units of the last of `digits` decimal places, as the decimals of a number.
+_decimals(n::Integer, digits::Integer) = n == 0 ? "" : "." * rstrip(lpad(n, digits, '0'), '0')
+
+# A duration as the API reads it. Text is sent as it is.
+_format_duration(x::AbstractString, ::AbstractString) = String(x)
+function _format_duration(x::_AnyPeriod, name::AbstractString)
+    duration = _iso_duration(x)
+    duration === nothing && throw(ArgumentError(
+        "$name must be a positive period, such as Day(7) for the last seven days (got $x)."))
+    return duration
+end
 
 # The forms of a date or datetime string: a date; `T` or a space, then hours and
 # minutes; optionally seconds and a fraction of up to six digits; optionally an offset
@@ -86,14 +130,28 @@ function _format_instant(x, date::Bool, name::AbstractString)
     _is_open_bound(x) && return _OPEN_BOUND
     t = _to_instant(x, name)
     date && return Dates.format(t.seconds, dateformat"yyyy-mm-dd")
-    fraction = t.micro == 0 ? "" : "." * rstrip(lpad(t.micro, 6, '0'), '0')
-    return string(Dates.format(t.seconds, dateformat"yyyy-mm-dd\THH:MM:SS"), fraction, "Z")
+    return string(Dates.format(t.seconds, dateformat"yyyy-mm-dd\THH:MM:SS"),
+                  _decimals(t.micro, 6), "Z")
 end
 
-# The elements of a date argument. A lone value is one element, a pair is two, and a
-# vector or tuple is its elements.
+# The elements of a date argument. A lone value is one element, a pair or a range is two, and
+# a vector or tuple is its elements.
 _date_items(x::Pair, ::AbstractString) = Any[first(x), last(x)]
 _date_items(x::Union{AbstractVector,Tuple}, ::AbstractString) = collect(Any, x)
+# A range of dates is its first day to the end of its last. As a vector, a range of two days
+# would be a start and an end, and leave out all but midnight of the second.
+function _date_items(x::AbstractRange{Date}, name::AbstractString)
+    step(x) == Day(1) || _refuse_range(name, "a range with a step of $(step(x))")
+    isempty(x) && _refuse_range(name, "an empty range")
+    return Any[_Instant(DateTime(first(x)), 0),
+               _Instant(DateTime(last(x)) + Day(1) - Second(1), 999_999)]
+end
+_date_items(x::AbstractRange{<:TimeType}, name::AbstractString) =
+    _refuse_range(name, "a range of $(eltype(x))s")
+_refuse_range(name::AbstractString, problem::AbstractString) = throw(ArgumentError(
+    "$name is $problem. For whole days, pass a range of Dates with a step of one day, such " *
+    "as Date(2024, 1, 1):Day(1):Date(2024, 1, 31). For any other span, pass a start and an " *
+    "end, such as [DateTime(2024, 1, 1, 6), DateTime(2024, 1, 2)]."))
 # Bytes are one (unreadable) value, not a list of integers.
 _date_items(x::AbstractVector{UInt8}, ::AbstractString) = Any[x]
 _date_items(x::AbstractDict, name::AbstractString) = throw(ArgumentError(
@@ -105,7 +163,7 @@ _date_items(x, ::AbstractString) = Any[x]
 # Neither side may be a duration: Water Data and NGWMN answer "2024-01-01/P7D" with 400.
 function _split_interval(interval::AbstractString, name::AbstractString)
     sides = String.(strip.(split(interval, '/'; keepempty=true)))
-    (length(sides) != 2 || any(s -> occursin(_DURATION_RE, s), sides)) &&
+    (length(sides) != 2 || any(_is_duration, sides)) &&
         throw(ArgumentError(
             "$name is not a valid interval: $(repr(interval)). Pass a start and an end " *
             "separated by '/', such as '2024-01-01/2024-12-31', with '..' for an open " *
@@ -138,24 +196,26 @@ end
 interval string `"start/end"`. An element is a `Date`, a `DateTime` (naive, so read as
 UTC), or a string in ISO 8601 form, with or without `Z` or a numeric offset, or
 `"YYYY-MM-DD HH:MM:SS"`. A `nothing`, `missing`, `""` or `".."` element is an open
-bound. A single ISO 8601 duration (`"P7D"`, `"PT36H"`) passes through unchanged.
+bound. A range of `Date`s with a step of one day is the interval from the start of its first
+day to the end of its last. A single ISO 8601 duration (`"P7D"`, `"PT36H"`) passes through
+unchanged, and a positive period (`Day(7)`) is written as one.
 
 The result is `nothing` for no filter (`nothing`, or every element blank), a single
 value, or `"start/end"`. A value with an offset is converted to UTC and written with a
 `Z`; with `date=true` only its UTC date is written. An open end is `".."`, and an open
 start is `open_start`.
 
-An element that is not blank and cannot be read, or more than two elements, throws an
-`ArgumentError` that begins with `name`, so the caller can correct the argument they
-passed. `single_value_hint` is how the message describes an acceptable single value.
+An element that is not blank and cannot be read, more than two elements, a period that is
+not positive, or any other range of dates or times throws an `ArgumentError` that begins
+with `name`, so the caller can correct the argument they passed. `single_value_hint` is how
+the message describes an acceptable single value.
 """
 function _format_api_dates(input; date::Bool=false, name::AbstractString="date input",
                            single_value_hint::AbstractString="an instant or a duration ('2020-01-01', 'P7D')",
                            open_start::AbstractString=_OPEN_BOUND)
     items = _date_sides(input; name, single_value_hint)
     items === nothing && return nothing
-    length(items) == 1 && items[1] isa AbstractString &&
-        occursin(_DURATION_RE, items[1]) && return String(items[1])
+    length(items) == 1 && _is_duration(items[1]) && return _format_duration(items[1], name)
     formatted = [_format_instant(x, date, name) for x in items]
     length(formatted) == 2 && formatted[1] == _OPEN_BOUND && (formatted[1] = open_start)
     return join(formatted, '/')

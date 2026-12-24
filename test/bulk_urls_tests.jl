@@ -164,9 +164,11 @@ end
 
     @testset "rejects a duration before any request" begin
         with_fake() do fake
-            err = @test_throws ArgumentError bulk_urls("daily"; time="P7D")
-            @test occursin(r"durations.*not supported", err.value.msg)
-            @test occursin("daily Parquet file", err.value.msg)
+            for time in ("P7D", Day(7))
+                err = @test_throws ArgumentError bulk_urls("daily"; time)
+                @test occursin(r"durations.*not supported", err.value.msg)
+                @test occursin("daily Parquet file", err.value.msg)
+            end
             @test isempty(requests(fake))
         end
     end

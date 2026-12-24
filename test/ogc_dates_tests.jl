@@ -179,4 +179,83 @@
             @test query_params(only(requests(fake)))["time"] == "2025-01-01/.."
         end
     end
+
+    # The value of a getter's time `argument`, as it is sent for `value`.
+    function sent(getter, value; argument=:time)
+        with_fake() do fake
+            queue!(fake, reply(read_fixture("waterdata_daily.json")))
+            getter(; monitoring_location_id="USGS-05427718", (argument => value,)...)
+            return query_params(only(requests(fake)))[String(argument)]
+        end
+    end
+
+    @testset "a period is sent as the duration with its units" begin
+        for (period, duration) in (
+                (Day(7), "P7D"), (Hour(36), "PT36H"), (Minute(90), "PT90M"),
+                (Month(1), "P1M"), (Year(1), "P1Y"), (Year(1) + Month(6), "P1Y6M"),
+                (Day(1) + Hour(12) + Minute(30) + Second(15), "P1DT12H30M15S"),
+                # Units that ISO 8601 lacks, or does not mix with others.
+                (Week(2), "P14D"), (Week(1) + Day(1), "P8D"), (Dates.Quarter(1), "P3M"),
+                (Millisecond(500), "PT0.5S"), (Millisecond(1500), "PT1.5S"),
+                (Second(1) + Microsecond(250), "PT1.00025S"),
+                # A difference is written with positive units.
+                (Day(7) - Hour(1), "P6DT23H"), (Year(1) - Month(1), "P11M"))
+            @test sent(WaterData.continuous, period) == duration
+        end
+    end
+
+    # The message of the `ArgumentError` that a getter throws for `value`, before any request.
+    function refused(getter, value; argument=:time)
+        with_fake() do fake
+            e = try getter(; (argument => value,)...) catch e e end
+            @test e isa ArgumentError
+            @test isempty(requests(fake))
+            return e isa ArgumentError ? e.msg : ""
+        end
+    end
+
+    @testset "a period that is not positive is refused, and says what to pass" begin
+        for period in (Day(0), Day(-7), Day(7) - Week(1), Hour(1) - Day(7), Month(1) - Day(31))
+            message = refused(WaterData.continuous, period)
+            @test startswith(message, "time must be a positive period")
+            @test occursin("Day(7)", message) && occursin("(got $period)", message)
+        end
+    end
+
+    @testset "a range of dates covers each of its days, the whole last one included" begin
+        day(n) = Date(2024, 1, n)
+        for (range, daily, continuous) in (
+                (day(1):Day(1):day(31), "2024-01-01/2024-01-31",
+                 "2024-01-01T00:00:00Z/2024-01-31T23:59:59.999999Z"),
+                # One day, and two, which as a vector are a start and an end.
+                (day(1):Day(1):day(1), "2024-01-01/2024-01-01",
+                 "2024-01-01T00:00:00Z/2024-01-01T23:59:59.999999Z"),
+                (day(1):Day(1):day(2), "2024-01-01/2024-01-02",
+                 "2024-01-01T00:00:00Z/2024-01-02T23:59:59.999999Z"),
+                (range(day(1); step=Day(1), length=3), "2024-01-01/2024-01-03",
+                 "2024-01-01T00:00:00Z/2024-01-03T23:59:59.999999Z"))
+            @test sent(WaterData.daily, range) == daily
+            @test sent(WaterData.continuous, range) == continuous
+            # `last_modified` has a time of day in every collection.
+            @test sent(WaterData.daily, range; argument=:last_modified) == continuous
+        end
+        @test sent(WaterData.continuous, [day(1), day(2)]) ==
+              "2024-01-01T00:00:00Z/2024-01-02T00:00:00Z"
+    end
+
+    @testset "any other range is refused, and says what to pass" begin
+        first_day, last_day = Date(2024, 1, 1), Date(2024, 1, 31)
+        for (range, problem) in (
+                (first_day:Week(1):last_day, "time is a range with a step of 1 week"),
+                (first_day:Month(1):first_day, "time is a range with a step of 1 month"),
+                (last_day:Day(-1):first_day, "time is a range with a step of -1 day"),
+                (last_day:Day(1):first_day, "time is an empty range"),
+                (DateTime(first_day):Hour(1):DateTime(last_day), "time is a range of DateTime"),
+                (DateTime(first_day):Day(1):DateTime(last_day), "time is a range of DateTime"))
+            message = refused(WaterData.continuous, range)
+            @test startswith(message, problem)
+            @test occursin("Date(2024, 1, 1):Day(1):Date(2024, 1, 31)", message)
+            @test occursin("a start and an end", message)
+        end
+    end
 end
