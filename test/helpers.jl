@@ -1,7 +1,7 @@
 # Test helpers: the fake HTTP seam, environment isolation, and live-test support.
 #
 # NO NETWORK IN THE DEFAULT RUN. Every request the package makes goes through
-# `DataRetrieval._http_request`, which defaults to `HTTP.request`. The offline
+# `DataRetrieval._http_request`, which defaults to `DataRetrieval._send`. The offline
 # group replaces it with a fake for the whole run, so a request that no test
 # queued a response for throws `UnexpectedRequest` instead of reaching the
 # network. Waits go through `DataRetrieval._sleep`, which the fake records and
