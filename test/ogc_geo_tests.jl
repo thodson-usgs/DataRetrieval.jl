@@ -99,4 +99,39 @@ _geo_result(body; kwargs...) = DataRetrieval._finalize_ogc(
         @test names(df) == ["v", "geometry"]
         @test nrow(_geo_result(located; max_rows=1)) == 1
     end
+    @testset "a split query keeps its geometry type and CRS" begin
+        # (Python test_empty_chunks_do_not_downgrade_geodataframe) Chunks are joined
+        # before geometries are built, so an empty chunk cannot strip them.
+        sites = ["USGS-$(lpad(i, 8, '0'))" for i in 1:4]
+        point(site) = Dict("type" => "Feature", "id" => site,
+                           "geometry" => Dict("type" => "Point", "coordinates" => [1.0, 2.0]),
+                           "properties" => Dict("monitoring_location_id" => site))
+        calls = Threads.Atomic{Int}(0)
+        answer(req) = begin
+            n = Threads.atomic_add!(calls, 1) + 1
+            rows = n == 2 ? Any[] : Any[point(sites[n])]
+            reply(JSON.json(Dict("type" => "FeatureCollection", "features" => rows, "links" => [])))
+        end
+        with_fake() do fake
+            queue!(fake, answer; repeat=true)
+            df, _ = with_config(Configuration(:waterdata; target_chunks=4, concurrency=1)) do
+                DataRetrieval.WaterData.monitoring_locations(monitoring_location_id=sites)
+            end
+            @test calls[] == 4
+            @test nrow(df) == 3 && "geometry" in names(df)
+            @test GI.crs(df) == GEO.GFT.EPSG(4326)
+            @test GI.geomtrait(df.geometry[1]) isa GI.PointTrait
+        end
+    end
+
+    @testset "combining only empty chunks keeps the geometry type" begin
+        # (Python test_combine_chunk_frames_all_empty_preserves_geo_type)
+        combined = DataRetrieval._combine_chunk_frames([DataFrame() for _ in 1:3])
+        @test nrow(combined) == 0
+        df, _ = DataRetrieval._finalize_ogc(combined, _geo_meta; mode=_geo_mode,
+            output_id="monitoring_location_id", collection="monitoring-locations",
+            properties=["monitoring_location_id"])
+        @test GI.crs(df) == GEO.GFT.EPSG(4326)
+        @test GI.geometrycolumns(df) == (:geometry,)
+    end
 end
