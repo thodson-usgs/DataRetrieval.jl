@@ -31,7 +31,7 @@ environment that sets only `API_USGS_PAT` leaves a `concurrency` in the file in 
 | `concurrency` | `API_USGS_CONCURRENT` | 32 (`"unbounded"` for no limit) |
 | `retries` | `API_USGS_RETRIES` | 4 |
 | `stall_timeout` | `API_USGS_STALL_TIMEOUT` | 60 seconds (`0` for no limit) |
-| `progress` | `API_USGS_PROGRESS` | automatic |
+| `progress` | `API_USGS_PROGRESS` | automatic: shown on a terminal and in a [notebook](chunking.md#Progress) |
 | `target_chunks` | none | 1 |
 | `base_url` | refused | the service's own |
 | `api_version` | refused | `"v1"` for Water Data |
