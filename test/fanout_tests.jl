@@ -870,15 +870,6 @@ end
     end
 end
 
-# A stand-in for a terminal, where the status line is drawn by default.
-struct FakeTTY <: IO
-    buf::IOBuffer
-end
-FO._is_tty(::FakeTTY) = true
-Base.write(io::FakeTTY, x::UInt8) = write(io.buf, x)
-Base.unsafe_write(io::FakeTTY, p::Ptr{UInt8}, n::UInt) = unsafe_write(io.buf, p, n)
-Base.flush(::FakeTTY) = nothing
-
 @testset "Progress and the terminal" begin
     @testset "a terminal draws by default" begin
         tty = FakeTTY(IOBuffer())

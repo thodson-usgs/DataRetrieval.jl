@@ -192,11 +192,6 @@ function _format(r::ProgressReporter)
            "Retrieving: $(r.service) · " * body
 end
 
-# The fraction of the query that is done, or `nothing` when it is not known: a single chunk
-# has no known number of pages.
-_fraction(r::ProgressReporter) =
-    r.total_chunks > 1 ? r.current_chunk / r.total_chunks : nothing
-
 # Send the state to the logger, with `progress` as ProgressLogging.jl defines it: a fraction,
 # `nothing` for an unknown one, or "done". An error in the logger loses that record only: the
 # later ones are still sent, because the last one closes the bar.
@@ -215,9 +210,11 @@ end
 function _render!(r::ProgressReporter)
     r.closed && return nothing
     if r.logger !== nothing
-        fraction = _fraction(r)
-        # A fraction of 1 ends the bar, and a query that has run its chunks may add more.
-        return something(fraction, 0) < 1 ? _log!(r, fraction) : nothing
+        # The number of pages of a single chunk is not known. A fraction of 1 ends the bar, and
+        # a query that has run its chunks may add more, so that one is not sent.
+        r.total_chunks == 1 && return _log!(r, nothing)
+        r.current_chunk < r.total_chunks && _log!(r, r.current_chunk / r.total_chunks)
+        return nothing
     end
     r.enabled || return nothing
     _guarded(r) do
@@ -241,12 +238,12 @@ For a logger, send the record that closes the bar. Closing twice does nothing.
 function close!(r::ProgressReporter)
     lock(r.lock) do
         r.closed && return nothing
-        if r.rendered && r.retry_note !== nothing
+        if r.retry_note !== nothing
             r.retry_note = nothing
-            _render!(r)
+            r.enabled && r.rendered && _render!(r)
         end
         r.closed = true
-        r.rendered && r.logger !== nothing && _log!(r, "done")
+        r.logger !== nothing && r.rendered && _log!(r, "done")
         (r.enabled && r.rendered) || return nothing
         _guarded(r) do
             write(r.stream, "\n")

@@ -7,17 +7,13 @@
 using Logging: Logging, AbstractLogger, ConsoleLogger, with_logger
 using ProgressLogging: ProgressLogging, ProgressLevel
 
-# A logger that takes progress records and keeps them.
-struct PgLogger <: AbstractLogger
-    records::Vector{Any}
+# A logger that takes progress records and keeps them, and what a monitor reads from it.
+PgLogger() = TestLogger(; min_level=ProgressLevel)
+pg_progress(logger) = map(logger.logs) do r
+    ProgressLogging.asprogress(r.level, r.message, r._module, r.group, r.id, r.file, r.line; r.kwargs...)
 end
-PgLogger() = PgLogger([])
-Logging.min_enabled_level(::PgLogger) = ProgressLevel
-Logging.shouldlog(::PgLogger, _...) = true
-Logging.handle_message(l::PgLogger, args...; kwargs...) = (push!(l.records, (args, kwargs)); nothing)
-pg_progress(l::PgLogger) = [ProgressLogging.asprogress(args...; kwargs...) for (args, kwargs) in l.records]
 
-# One that throws on every record. `closing` holds whether each was the one that closes the bar.
+# A logger that throws on every record. `closing` holds whether each was the one that closes the bar.
 struct PgBrokenLogger <: AbstractLogger
     closing::Vector{Bool}
 end
@@ -36,12 +32,7 @@ pg_page(; next=nothing) = reply(JSON.json(Dict("type" => "FeatureCollection",
                         "properties" => Dict("time" => "2024-01-01", "value" => "1.5"))],
     "links" => next === nothing ? [] : [Dict("rel" => "next", "href" => next)])))
 
-# A stand-in for a terminal. A notebook's `stderr` is an `IOContext` with this property.
-struct PgTerminal <: IO
-    buffer::IOBuffer
-end
-DataRetrieval._is_tty(::PgTerminal) = true
-Base.unsafe_write(io::PgTerminal, p::Ptr{UInt8}, n::UInt) = unsafe_write(io.buffer, p, n)
+# The `stderr` of a Jupyter kernel is an `IOContext` with this property.
 pg_notebook(buffer) = IOContext(buffer, :jupyter_stream => "stderr")
 
 # Run `f(fake)` as a script does, with `stderr` a file, and return what it wrote there.
@@ -70,6 +61,8 @@ end
         @test allequal(p.id for p in sent)
         @test findall(p -> p.done, sent) == [lastindex(sent)]
         @test last(sent).name == "Retrieving: daily · chunk 3/3 · 3 pages · 3 rows"
+        # Pluto reads the older form of a record, the `progress` keyword.
+        @test unique(r.kwargs[:progress] for r in logger.logs) == [0, 1/3, 2/3, "done"]
         @test isempty(written)
     end
 
@@ -134,7 +127,7 @@ end
             end
             with_logger(() -> wait(query), other)
         end
-        @test isempty(other.records)
+        @test isempty(other.logs)
         sent = pg_progress(logger)
         @test last(sent).name == "Retrieving: daily · chunk 3/3 · 3 pages · 3 rows"
         @test issorted(p.fraction for p in sent[1:end-1])
@@ -179,8 +172,8 @@ end
 
     @testset "a terminal draws the status line and sends no record" begin
         logger = PgLogger()
-        @test occursin(drawn, pg_shown(PgTerminal, logger))
-        @test isempty(logger.records)
+        @test occursin(drawn, pg_shown(FakeTTY, logger))
+        @test isempty(logger.logs)
     end
 
     @testset "a script or a log shows nothing" begin
@@ -190,10 +183,10 @@ end
     end
 
     @testset "the progress setting turns the records off, or draws the status line instead" begin
-        for (stream, on) in Iterators.product((identity, PgTerminal, pg_notebook), (false, true))
+        for (stream, on) in Iterators.product((identity, FakeTTY, pg_notebook), (false, true))
             logger = PgLogger()
             @test occursin(drawn, pg_shown(stream, logger; progress=on)) == on
-            @test isempty(logger.records)
+            @test isempty(logger.logs)
         end
     end
 

@@ -62,7 +62,7 @@ using Test
 
 export FakeHTTP, UnexpectedRequest, RecordedRequest, with_fake, queue!, reply,
        connect_error, requests, last_request, sleeps, advance!, header, bodystring,
-       query_params, read_fixture, isolated_environment
+       query_params, read_fixture, isolated_environment, FakeTTY
 
 const FIXTURE_DIR = joinpath(@__DIR__, "fixtures")
 
@@ -259,6 +259,15 @@ connect_error(address::AbstractString="example.test:443", message::AbstractStrin
 
 """The bytes of `test/fixtures/<name>`."""
 read_fixture(name::AbstractString) = read(joinpath(FIXTURE_DIR, name))
+
+"""A stand-in for a terminal, where the progress line is drawn by default. `buf` has the text."""
+struct FakeTTY <: IO
+    buf::IOBuffer
+end
+DataRetrieval._is_tty(::FakeTTY) = true
+Base.write(io::FakeTTY, x::UInt8) = write(io.buf, x)
+Base.unsafe_write(io::FakeTTY, p::Ptr{UInt8}, n::UInt) = unsafe_write(io.buf, p, n)
+Base.flush(::FakeTTY) = nothing
 
 """
     isolated_environment(f)
