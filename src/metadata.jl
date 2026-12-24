@@ -85,12 +85,6 @@ end
 
 # The one unit of the rows of `values` that have a value, or `nothing`.
 function _common_unit(values, units)
-    common = nothing
-    for (value, unit) in zip(values, units)
-        ismissing(value) && continue
-        ismissing(unit) && return nothing
-        common === nothing && (common = unit)
-        unit == common || return nothing
-    end
-    return common
+    measured = view(units, findall(!ismissing, values))
+    return isempty(measured) || !allequal(measured) ? nothing : coalesce(first(measured), nothing)
 end

@@ -666,8 +666,9 @@ end
                 catch e e end
             end
             @test err isa ServiceInterrupted && err.completed == 0
-            partial_df, _ = only(err.partial)
+            partial_df, partial_meta = only(err.partial)
             @test nrow(partial_df) == 0 && "target_time" in names(partial_df)
+            @test metadata(partial_df, "url") == partial_meta.url
         end
     end
 

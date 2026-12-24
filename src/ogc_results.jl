@@ -406,7 +406,7 @@ The one place the result of an OGC call is shaped, from the joined pages `frame`
 7. `geometry` is dropped, or kept as the GeoJSON coordinate lists, or (with GeoDataFrames
    loaded) GeoInterface geometries with `id` and `geometry` first and the CRS EPSG:4326 on
    the frame;
-7. the frame gets its URL and the units of `columns.unit_cols` ([`_annotated`](@ref)).
+8. the frame gets its URL and the units of `columns.unit_cols` ([`_annotated`](@ref)).
 
 `mode` is the [`OgcResultMode`](@ref) the pages were parsed with. `max_rows` applies to
 the combined frame, so it bounds the total however the result was paged.

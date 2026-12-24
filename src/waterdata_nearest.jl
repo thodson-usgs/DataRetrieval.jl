@@ -312,7 +312,7 @@ function partial_results(call::NearestCall)
     # are only `target_time`.
     if !any(r -> nrow(first(r)) > 0, done)
         meta = Metadata(something(call.inner.canonical_url, ""), 0.0, Pair{String,String}[])
-        return Any[(_empty_nearest(DataFrame()), meta)]
+        return Any[_nearest_result(call.selector, DataFrame(), meta)]
     end
     df, meta = call.inner.finalize(done)
     return Any[_nearest_result(call.selector, df, meta)]
