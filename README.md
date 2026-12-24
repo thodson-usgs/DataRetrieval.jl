@@ -217,7 +217,9 @@ anyone on the network path read or alter the data.
 
 ## Documentation
 
-The documentation source is in [docs/src](docs/src/index.md).
+The documentation is at
+<https://thodson-usgs.github.io/DataRetrieval.jl/dev/>. Its source is in
+[docs/src](docs/src/index.md).
 
 
 ## Citing `DataRetrieval.jl`

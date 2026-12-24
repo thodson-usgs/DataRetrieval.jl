@@ -67,9 +67,16 @@ makedocs(
     ],
     format = Documenter.HTML(
         prettyurls = get(ENV, "CI", nothing) == "true",
+        canonical = "https://thodson-usgs.github.io/DataRetrieval.jl/stable/",
         edit_link = nothing,
         repolink = "https://github.com/thodson-usgs/DataRetrieval.jl"
     ),
     checkdocs = :exports,
     warnonly = [:example_block]
+)
+
+deploydocs(
+    repo = "github.com/thodson-usgs/DataRetrieval.jl.git",
+    devbranch = "main",
+    push_preview = false,
 )

@@ -3,39 +3,30 @@ on:
   push:
     branches:
       - main
+    tags: ['*']
   pull_request:
     branches:
       - main
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
 permissions:
-  contents: write
+  contents: write   # deploydocs pushes the built site to gh-pages
+  statuses: write
 
 jobs:
   docs:
     runs-on: ubuntu-latest
     steps:
-    - name: Checkout
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-    - name: Setup Julia
-      uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687 # v3.0.3
-      with:
-        version: '1.10'
-        arch: x64
-    - name: Make Docs
-      run: |
-        julia --project=. -e 'using Pkg; Pkg.instantiate(); Pkg.build();'
-        julia --project=. -e 'using Pkg; Pkg.add("Documenter"); using Documenter; include("docs/make.jl")'
-    - name: Debug
-      run: |
-        echo $REF
-        echo $EVENT_NAME
-        echo ${{ github.event_name == 'push' }}
-        echo ${{ github.ref == 'refs/heads/main' }}
-        echo ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    - name: Deploy to GitHub Pages
-      uses: JamesIves/github-pages-deploy-action@fa24774553152dd7873cd16ebd8d959b010c5445 # v4.9.0
-      if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-      with:
-          EVENT_NAME: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          BRANCH: gh-pages
-          FOLDER: docs/build/
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687 # v3.0.3
+        with:
+          version: '1'
+      - uses: julia-actions/cache@9353db09a0f2bbbdec6f41791918c75d37391b36 # v3.5.0
+      - name: Install dependencies
+        run: julia --project=docs -e 'using Pkg; Pkg.develop(PackageSpec(path=pwd())); Pkg.instantiate()'
+      - name: Build and deploy
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: julia --project=docs docs/make.jl

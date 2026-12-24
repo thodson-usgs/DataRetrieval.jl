@@ -166,13 +166,13 @@ title!("Site 01491000 Basin & Flowlines")
 
 ### Retrieving Linked Features
 
-You can also use NLDI to find all linked features for a given source, or search along navigation lines. We will grab the first few `nwissite` features and view their rich metadata.
+You can also use NLDI to find all linked features for a given source, or search along navigation lines. Here we read the features of the small `vigil` source (about 70 sites) and view their metadata. Large sources such as `nwissite` hold hundreds of thousands of features.
 
 ```@example nldi_features
 using DataRetrieval, GeoDataFrames
 
-# Retrieve all water quality portal locations
-df_features, response = NLDI.features_by_data_source("nwissite");
+# Retrieve every feature of the Vigil Network source
+df_features, response = NLDI.features_by_data_source("vigil");
 
 # display the properties available
 first(df_features, 3)
