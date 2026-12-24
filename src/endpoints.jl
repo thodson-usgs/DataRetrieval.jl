@@ -39,3 +39,11 @@ const _NGWMN_API_PATH = "/ngwmn/ogcapi"
 
 _ngwmn_api_url() =
     _base_url(; adapter=:ngwmn, default=string(WATERDATA_ROOT, _NGWMN_API_PATH))
+
+# The NWDC (National Water Availability Assessment Data Companion) water-use service is a
+# plain CSV service on its own host, not part of the Water Data root. It is the configured
+# `base_url` for the `:nwdc` adapter (a block can redirect it; the file and the environment
+# cannot).
+const NWDC_URL = "https://api.water.usgs.gov/nwaa-data/data"
+
+_nwdc_url() = _base_url(; adapter=:nwdc, default=NWDC_URL)

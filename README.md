@@ -7,7 +7,8 @@ There is also a [Python dataretrieval](https://github.com/DOI-USGS/dataretrieval
 package with the same functionality.
 
 Current Julia support includes the USGS Water Data APIs (`WaterData`), the
-Water Quality Portal (`WQP`), and the Network Linked Data Index (`NLDI`).
+Water Quality Portal (`WQP`), the Network Linked Data Index (`NLDI`), and modeled
+water use from the NWDC (`NWDC.wateruse`).
 
 
 This project is the maintained successor to

@@ -41,6 +41,14 @@ argument names are Python's.
 | `target_chunks(n)` | `with_config(Configuration(:ngwmn; target_chunks=n))` |
 | `NgwmnConfiguration` | `Configuration(:ngwmn; ...)` |
 
+## Other services
+
+| Python | Julia |
+|:--- |:--- |
+| `nwdc.get_wateruse` | `NWDC.wateruse` |
+
+Python's deprecated `dataretrieval.wateruse` alias is not ported.
+
 ## Arguments
 
 Every filter has the name the service gives it, and a list of values returns the rows of
