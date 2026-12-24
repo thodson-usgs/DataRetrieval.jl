@@ -16,6 +16,7 @@
 #   │   └── Unchunkable
 #   ├── LinkError                     a redirect or next-page link was refused
 #   ├── PaginationError               a later page failed; the pages so far are not returned
+#   ├── ResultTooLarge                the rows read are over the caller's memory limit
 #   └── ConfigurationError            a setting cannot be used; no request was sent
 #
 # Callers branch on three functions rather than on the concrete type:
@@ -214,6 +215,21 @@ struct PaginationError <: DataRetrievalError
     message::String
     pages::Int
     cause::Exception
+end
+
+"""
+    ResultTooLarge(message, size, estimate, limit)
+
+The rows that a call read from files take more memory than the `max_result_size` setting
+allows. No further download was started and nothing is returned. `size` is the memory of the
+rows read so far, `estimate` that of the whole result and `limit` the setting, all in bytes.
+Request less in one call, or set a larger `max_result_size` (see [`Configuration`](@ref)).
+"""
+struct ResultTooLarge <: DataRetrievalError
+    message::String
+    size::Int
+    estimate::Int
+    limit::Int
 end
 
 """

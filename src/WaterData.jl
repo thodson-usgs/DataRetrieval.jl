@@ -159,10 +159,10 @@ _ogc_fetch(service::String, output_id::String, args::AbstractVector; kwargs...) 
 # The `FanOut` that `_ogc_fetch` runs, unstarted.
 function _planned_call(service::String, output_id::String, args::AbstractVector;
                        ssl_check=true, no_paging=false, extra_query=(), finish=(;),
-                       scope=_unscoped)
+                       scope=_unscoped, base=scope(_ogc_api_url))
   # The root is read once, so a `resume!` outside the original configuration block still
   # sends every chunk to the API version the first ones went to.
-  request = _request_builder(service, output_id; base=scope(_ogc_api_url), extra_query)
+  request = _request_builder(service, output_id; base, extra_query)
   plan = _plan_ogc(args, request; adapter=:waterdata, scope=scope)
   return _waterdata_call(plan, request, args; service=service, output_id=output_id,
                          ssl_check=ssl_check, no_paging=no_paging, finish=finish, scope=scope)

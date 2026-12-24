@@ -1,12 +1,13 @@
 # API Reference
 
-Documentation for `DataRetrieval.jl`'s public functions.
+Documentation for `DataRetrieval.jl`'s public functions. The functions of the USGS Water Data
+APIs are on [a page of their own](apiref-waterdata.md).
 
 
 ## Index
 
 ```@index
-Pages = ["apiref.md"]
+Pages = ["apiref.md", "apiref-waterdata.md"]
 ```
 
 ```@meta
@@ -45,6 +46,7 @@ CertificateError
 RequestTooLarge
 URLTooLong
 Unchunkable
+ResultTooLarge
 FanOutInterrupted
 QuotaExhausted
 ServiceInterrupted
@@ -100,55 +102,6 @@ detection_limits
 habitat_metrics
 project_weights
 activity_metrics
-```
-
-## WaterData Functions
-Functions that are related to the
-[USGS Water Data APIs](https://api.waterdata.usgs.gov/samples-data/docs#/).
-
-```@meta
-CurrentModule = DataRetrieval.WaterData
-```
-
-```@docs
-samples
-samples_summary
-data
-codes
-ogc_requests
-ogc_params
-results
-locations
-activities
-projects
-organizations
-daily
-continuous
-monitoring_locations
-series_metadata
-latest_continuous
-latest_daily
-field_measurements
-channel_measurements
-peaks
-nearest_continuous
-NearestResponseError
-NearestCall
-field_metadata
-combined_metadata
-time_series_methods
-time_series_revisions
-cql
-queryables
-reference_table
-stats_por
-stats_date_range
-ratings
-search_items
-bulk_urls
-bulk_daily
-bulk_continuous
-BulkCall
 ```
 
 ## NLDI Functions

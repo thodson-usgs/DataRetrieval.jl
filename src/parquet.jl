@@ -65,11 +65,21 @@ function _require_parquet_reader()
     return nothing
 end
 
+# The memory, in bytes, that `rows` rows of a file take as columns of `types`, holding `lists`
+# lists of `items` values in all. A text is shared by the rows that repeat it, so it counts as
+# a pointer. The size of a list was measured on Julia 1.10 and 1.13 (2026-12-24).
+_rows_size(types, rows::Integer, lists::Integer, items::Integer) =
+    rows * sum(T -> T >: DateTime || T >: Date || T >: Float64 ? 9 : 8, types; init=0) +
+    48 * lists + 16 * items
+
 """
-    _read_parquet_file(path::AbstractString, filter::ParquetFilter) -> _ParquetContents
+    _read_parquet_file(path::AbstractString, filter::ParquetFilter, admit=Returns(nothing))
+        -> _ParquetContents
 
 Read the Parquet file at `path`. Its only method is in `ParquetDuckDBExt`, so it exists
-exactly when the reader is loaded: call `_require_parquet_reader` first.
+exactly when the reader is loaded: call `_require_parquet_reader` first. `admit(bytes)` is
+called with the memory the rows will take, before they are read, and may throw to refuse
+them.
 
 The rows are in the column types of the API functions: `time` a `Date` (daily) or a UTC
 `DateTime`, `last_modified` a UTC `DateTime`, `value` a `Float64` (`missing` where the text

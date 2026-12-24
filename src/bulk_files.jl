@@ -8,7 +8,8 @@
 # only the rest. This file is included into `WaterData`, after bulk_query.jl; it needs no
 # Parquet reader until a file is read.
 
-import ..HTTPStatusError, .._parse_http_datetime, .._report_page, .._published_files_url
+import ..HTTPStatusError, ..ResultTooLarge, .._max_result_size, .._format_size,
+       .._parse_http_datetime, .._report_page, .._published_files_url
 
 """
 One Parquet file to download: the location it describes, its URL, and the catalog's name for
@@ -29,15 +30,61 @@ struct _FileRead
     metadata::Metadata
 end
 
+# The memory that the rows of a call's files take so far, against the `max_result_size` in
+# effect when the call was made.
+mutable struct _SizeLimit
+    const limit::Union{Nothing,Int}
+    # What to do about too many rows, for the message.
+    const fewer::String
+    const lock::ReentrantLock
+    # The files the call reads in all, those counted so far, and the bytes of their rows.
+    files::Int
+    counted::Int
+    bytes::Int
+    error::Union{Nothing,ResultTooLarge}
+end
+_SizeLimit(fewer::AbstractString; limit=_max_result_size(adapter=:waterdata)) =
+    _SizeLimit(limit, fewer, ReentrantLock(), 0, 0, 0, nothing)
+
+# Count the rows of one more file, `bytes` in memory, or throw a `ResultTooLarge` when they
+# take the call over its limit. They are counted before they are read, so files that arrive
+# together cannot exceed it together. Once over, no other file is read.
+function _count!(size::_SizeLimit, bytes::Integer)
+    lock(size.lock) do
+        _check_size(size)
+        size.counted += 1
+        size.bytes += bytes
+        size.limit === nothing || size.bytes <= size.limit || (size.error = _too_large(size))
+        _check_size(size)
+    end
+    return nothing
+end
+_check_size(size::_SizeLimit) = size.error === nothing ? nothing : throw(size.error)
+
+# The smaller files usually arrive first, so the estimate is low, and the limit suggested is
+# well over it.
+function _too_large(size::_SizeLimit)
+    estimate = ceil(Int, size.bytes * (size.files / size.counted))
+    held, over, every, enough = _format_size.((size.bytes, size.limit, estimate, 3 * estimate))
+    return ResultTooLarge(
+        "The rows of $(size.counted) of $(size.files) files take $held of memory, over the " *
+        "max_result_size of $over. All $(size.files) files may take $every or more. To recover: " *
+        "$(size.fewer), a shorter time, or a parameter_code; or, if the computer has several " *
+        "times that memory, repeat the call inside `with_config(Configuration(:waterdata; " *
+        "max_result_size=\"$enough\")) do ... end`.", size.bytes, estimate, size.limit)
+end
+
 """
-    _read_bulk_file(file::BulkFile, filter::ParquetFilter; ssl_check=true) -> _FileRead
+    _read_bulk_file(file::BulkFile, filter::ParquetFilter; admit=Returns(nothing),
+                    ssl_check=true) -> _FileRead
 
 Download `file` to a temporary file, read the rows that pass `filter`, and delete the
 temporary file, also when the download or the read fails. A 404 is a file that is not there:
-`contents` is `nothing`. Any other error status raises. The progress line counts the rows
-read.
+`contents` is `nothing`. Any other error status raises. `admit` is that of
+`_read_parquet_file`. The progress line counts the rows read.
 """
-function _read_bulk_file(file::BulkFile, filter::ParquetFilter; ssl_check::Bool=true)
+function _read_bulk_file(file::BulkFile, filter::ParquetFilter; admit=Returns(nothing),
+                         ssl_check::Bool=true)
     reply = try
         _request("GET", file.url; ssl_check)
     catch e
@@ -52,22 +99,36 @@ function _read_bulk_file(file::BulkFile, filter::ParquetFilter; ssl_check::Bool=
     contents = mktemp() do path, io
         write(io, reply.body)
         close(io)
-        _read_parquet_file(path, filter)
+        _read_parquet_file(path, filter, admit)
     end
     _report_page(nrow(contents.rows), metadata.headers; pages=0)
     return _FileRead(file, contents, written, metadata)
 end
 
 """
-    _bulk_file_fanout(files, filter; collection, ssl_check=true) -> FanOut
+    _bulk_file_fanout(q, size) -> FanOut
 
-The downloads of `files`, at least one, as the chunks of one fan-out, one chunk per file, in
-order. Each chunk's result is a `_FileRead`. `resume!` after an interruption fetches only the
-files not yet read.
+The downloads of the query `q`, one chunk per file, without any file yet: add them with
+`_add_files!`. Each chunk's result is a `_FileRead`. `resume!` after an interruption fetches
+only the files not yet read. Once the rows are over the limit of `size`, a `_SizeLimit`, no
+download is started.
 """
-_bulk_file_fanout(files, filter::ParquetFilter; collection::AbstractString, ssl_check::Bool=true) =
-    FanOut(files, _with_remedy(file -> _read_bulk_file(file, filter; ssl_check), collection);
-           adapter=:waterdata, service="bulk $collection", canonical_url=first(files).url)
+function _bulk_file_fanout(q::BulkQuery, size::_SizeLimit)
+    filter = _file_filter(q)
+    function fetch(file)
+        _check_size(size)
+        read = _read_bulk_file(file, filter; admit=bytes -> _count!(size, bytes), q.ssl_check)
+        read.contents === nothing && _count!(size, 0)
+        return read
+    end
+    return FanOut(BulkFile[], _with_remedy(fetch, _api_remedy(q)); adapter=:waterdata)
+end
+
+function _add_files!(files::FanOut, size::_SizeLimit, more)
+    append!(files, more)
+    size.files += length(more)
+    return nothing
+end
 
 # ── The files a query needs ──────────────────────────────────────────────────
 
@@ -94,20 +155,23 @@ _listed_files(q::BulkQuery, items) =
 _file_filter(q::BulkQuery) =
     ParquetFilter(; equals=q.fixed, start=q.start, stop=q.stop, dated=q.layout.dated)
 
-# `fetch`, naming the call that does without the files when the service refuses a request (a
-# rejected key, a firewall), which no retry gets past.
-function _with_remedy(fetch, collection::AbstractString)
+# `fetch`, adding `remedy` to the message when the service refuses a request (a rejected key,
+# a firewall), which no retry gets past.
+function _with_remedy(fetch, remedy::AbstractString)
     return function (item)
         try
             return fetch(item)
         catch e
             e isa HTTPStatusError || rethrow()
-            throw(HTTPStatusError(string(e.message, " To page the API instead, call WaterData.",
-                                         collection, " with the same arguments.");
-                                  status=e.status))
+            throw(HTTPStatusError("$(e.message) $remedy"; status=e.status))
         end
     end
 end
+
+# The call that does without the files. The API getters have no `state` argument.
+_api_remedy(q::BulkQuery) =
+    "To page the API instead, call WaterData.$(q.collection) with the same arguments" *
+    (_by_location(q) ? ", but state_code instead of state." : ".")
 
 # ── What the files lack ──────────────────────────────────────────────────────
 

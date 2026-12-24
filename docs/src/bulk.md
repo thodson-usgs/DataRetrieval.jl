@@ -37,12 +37,40 @@ id, which the files do not hold. `(time_series_id, time)` identifies a record. T
 reads the files, asks the API for every record that changed after they were written, and keeps
 the API's version of a record in both. A location without a file is read from the API.
 
+Locations can also be selected by the arguments of [`WaterData.bulk_urls`](@ref), such as
+`state`, `county_code` and `site_type`. They match exactly, and a location must match all of
+them:
+
+```julia
+df, meta = WaterData.bulk_daily(state="RI", site_type="Stream", parameter_code="00060")
+```
+
+Arguments that match no location with files throw an `ArgumentError`, since a wrong value
+would otherwise read as an empty result.
+
 - A record deleted from the API is still returned until its file is next written, which can
   take weeks.
 - `approval_status` and `method_category` are applied after the changes are merged, because a
   revision can change them. The other filters are applied while a file is read, so they also
   save memory.
 - `time` takes a date or an interval, not a duration such as `"P7D"`.
+
+## The size limit
+
+A bulk getter adds up the memory that the rows of its files take, and throws a
+[`ResultTooLarge`](@ref) once they are over `max_result_size`, 1 GB unless you change it.
+That is about 10 million rows. It starts no other download and returns nothing. The error
+says how much was read, estimates the whole result, and names a limit to try:
+
+```julia
+with_config(Configuration(:waterdata; max_result_size="6 GB")) do
+    WaterData.bulk_daily(state="OH", site_type="Stream")
+end
+```
+
+`"unbounded"` sets no limit. The setting also goes in the `[waterdata]` table of the
+configuration file. The API's changes are not counted, and joining the rows takes some memory
+of its own, so leave room above the limit.
 
 ## Quota
 

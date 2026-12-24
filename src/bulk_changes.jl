@@ -164,15 +164,15 @@ function _changes_call(q::BulkQuery, requests, request)
 end
 
 # The call for the first `time` of each series the query asks for (see `_first_records`), or
-# `nothing` when one request can cover the query's `time`.
-function _first_records_call(q::BulkQuery)
+# `nothing` when one request can cover the query's `time`. `base` is the API's root.
+function _first_records_call(q::BulkQuery, base)
     _needs_windows(q) || return nothing
     columns = ["monitoring_location_id", "begin"]
     args = Pair{String,Any}["monitoring_location_id" => q.locations,
                             "statistic_id" => q.layout.metadata_statistic,
                             "properties" => columns, "skip_geometry" => true]
     append!(args, (f for f in q.fixed if first(f) == "parameter_code"))
-    return _planned_call("time-series-metadata", "time_series_id", args; ssl_check=q.ssl_check,
+    return _planned_call("time-series-metadata", "time_series_id", args; base, ssl_check=q.ssl_check,
                          finish=(; properties=columns, skip_geometry=true))
 end
 

@@ -35,11 +35,12 @@ environment that sets only `API_USGS_PAT` leaves a `concurrency` in the file in 
 | `target_chunks` | none | 1 |
 | `base_url` | refused | the service's own |
 | `api_version` | refused | `"v1"` for Water Data |
+| `max_result_size` | refused | `"1 GB"` for Water Data (`"unbounded"` for no limit) |
 
 `target_chunks` has no variable because each chunk spends rate-limit quota, so raising
-it should be a visible choice. `base_url` and `api_version` name one service, so a
-variable that applies to every service cannot set them, and the package raises an error
-if one is exported. A blank variable counts as unset, except `API_USGS_PROGRESS`, where
+it should be a visible choice. `base_url`, `api_version` and `max_result_size` name one
+service, so a variable that applies to every service cannot set them, and the package raises
+an error if one is exported. A blank variable counts as unset, except `API_USGS_PROGRESS`, where
 blank has always meant "off".
 
 `concurrency` and `target_chunks` apply to a query that is split, which

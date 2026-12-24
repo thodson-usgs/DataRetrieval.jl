@@ -182,8 +182,9 @@ end
                 recovered = Ref(false)
                 queue!(fake, req -> recovered[] ? reply(b) : reply("down"; status=503);
                        match=url("USGS-02"), repeat=true)
-                call = WD._bulk_file_fanout([file("USGS-01"), file("USGS-02")], filt;
-                                            collection="daily")
+                size = WD._SizeLimit("")
+                call = WD._bulk_file_fanout(WD.BulkQuery("daily", ["USGS-01", "USGS-02"]), size)
+                WD._add_files!(call, size, [file("USGS-01"), file("USGS-02")])
                 e = try resume!(call) catch e e end
                 @test e isa ServiceInterrupted
                 @test e.completed == 1

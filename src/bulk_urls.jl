@@ -76,6 +76,20 @@ function _bulk_files_frame(items)
     return sort!(frame, [:monitoring_location_id, :asset])
 end
 
+# Locations selected by argument or by `filter` (as `condition`) can match nothing through a
+# wrong value, which would read as "no data". Locations named by id alone are not checked: an
+# id with no files is a plain empty result. `bounded` says that the search had a `time` or
+# `bbox` too.
+function _require_locations(items, condition, collection; bounded::Bool=false)
+    (condition === nothing || !isempty(items)) && return nothing
+    throw(ArgumentError(
+        "No monitoring location with $collection files matches $condition" *
+        "$(bounded ? " within the given time and bbox" : ""). The arguments that select " *
+        "locations match exactly. To recover: check their values" *
+        "$(bounded ? " (and `time` and `bbox`)" : ""), e.g., with " *
+        "`WaterData.monitoring_locations`, or pass monitoring_location_id."))
+end
+
 """
     bulk_urls(collection; monitoring_location_id=nothing, agency_code=nothing,
               state=nothing, state_code=nothing, state_name=nothing, county_code=nothing,
@@ -168,15 +182,7 @@ function bulk_urls(collection; monitoring_location_id=nothing, agency_code=nothi
         "$(repr(collection)). Pass one collection; to search several, use `search_items`."))
     _require_one_of(collection, _PARQUET_COLLECTIONS; name="collection")
     function finalize(items, metadata, condition)
-        # Locations selected by argument or by `filter` can match nothing through a wrong
-        # value, which would read as "no data". Locations named by id alone are not checked:
-        # an id with no files is a plain empty result.
-        condition !== nothing && isempty(items) && throw(ArgumentError(
-            "No monitoring location with $collection files matches $condition" *
-            "$(time === nothing && bbox === nothing ? "" : " within the given time and bbox"). " *
-            "The arguments that select locations match exactly. To recover: check their " *
-            "values (and `time` and `bbox`), e.g., with `WaterData.monitoring_locations`, " *
-            "or pass monitoring_location_id."))
+        _require_locations(items, condition, collection; bounded=!(time === bbox === nothing))
         return _bulk_files_frame(items), metadata
     end
     call = _catalog_call(collection; monitoring_location_id, agency_code, state, state_code,

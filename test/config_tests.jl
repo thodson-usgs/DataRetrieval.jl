@@ -52,6 +52,7 @@ function resolved_settings()
         if adapter !== nothing
             snapshot[(adapter, :base_url)] = CFG._base_url(; adapter)
             snapshot[(adapter, :api_version)] = CFG._api_version(; adapter)
+            snapshot[(adapter, :max_result_size)] = CFG._max_result_size(; adapter)
         end
     end
     return snapshot
@@ -994,6 +995,55 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         with_file("", "API_USGS_API_VERSION" => "v0") do _
             msg = config_error(() -> CFG._api_version(adapter=:waterdata))
             @test msg !== nothing && occursin("table of the file", msg)
+        end
+    end
+
+    @testset "max_result_size is a size" begin
+        for (written, size) in (1_000 => 1_000, "4 GB" => 4 * 10^9, "1.5gb" => 1_500_000_000,
+                                " 12 b " => 12, "unbounded" => nothing, "Unbounded" => nothing)
+            with_config(Configuration(:waterdata; max_result_size=written)) do
+                @test CFG._max_result_size(adapter=:waterdata) === size
+            end
+        end
+    end
+
+    @testset "max_result_size must be a positive size" begin
+        for bad in ("0", 0, "-1", "4 GiB", "GB", "", "1e3", "99999999999 TB", 1.5, true)
+            msg = config_error(() -> Configuration(:waterdata; max_result_size=bad))
+            @test msg !== nothing && occursin("max_result_size", msg)
+        end
+        # Only the service with getters that read whole files takes it.
+        @test config_error(() -> Configuration(:wqp; max_result_size="4 GB")) !== nothing
+        @test config_error(() -> Configuration(max_result_size="4 GB")) !== nothing
+    end
+
+    @testset "a formatted size parses to nearly the same size" begin
+        for size in (1, 999, 1_000, 999_800_000, 2_004_000_000, 7e13)
+            parsed = CFG._parse_max_result_size(CFG._format_size(size), "max_result_size")
+            @test isapprox(parsed, size; rtol=0.005)
+        end
+        @test CFG._format_size(999.9e6) == "1 GB" && CFG._format_size(1.234e9) == "1.23 GB"
+    end
+
+    @testset "max_result_size resolves from the adapter's table, then the default" begin
+        without_file() do
+            @test CFG._max_result_size(adapter=:waterdata) == 10^9
+        end
+        with_file("[waterdata]\nmax_result_size = \"3 GB\"\n") do _
+            @test CFG._max_result_size(adapter=:waterdata) == 3 * 10^9
+        end
+        with_file("", "API_USGS_MAX_RESULT_SIZE" => "3 GB") do _
+            msg = config_error(() -> CFG._max_result_size(adapter=:waterdata))
+            @test msg !== nothing && occursin("table of the file", msg)
+        end
+    end
+
+    @testset "show_configuration reports the max_result_size as it is written" begin
+        for written in ("3 GB", "250 KB", "12 B", "unbounded")
+            with_file("[waterdata]\nmax_result_size = \"$written\"\n") do _
+                overrides = split(report(), "adapter overrides"; limit=2)[2]
+                @test occursin(Regex("max_result_size\\s+$written"), overrides)
+            end
         end
     end
 

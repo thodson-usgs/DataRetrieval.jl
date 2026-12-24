@@ -16,7 +16,8 @@ using DataFrames: DataFrame
 using Dates
 
 import DataRetrieval: _Instant
-import DataRetrieval.WaterData: _read_parquet_file, ParquetFilter, _ParquetContents, _ParquetStats
+import DataRetrieval.WaterData: _read_parquet_file, ParquetFilter, _ParquetContents, _ParquetStats,
+                                _rows_size
 
 # A column name goes into the SQL text, so only a plain identifier is accepted.
 function _identifier(name::AbstractString)
@@ -81,11 +82,16 @@ function _column(name::AbstractString, dated::Bool)
     return _text_column()
 end
 
-# The rows of the file at `path` that pass `filter`. They are read in DuckDB's pieces of
-# about 2,000 rows, so the file is never held twice, and other tasks (the downloads still
-# arriving) run between pieces.
-function _rows(connection, path::AbstractString, filter::ParquetFilter)
+# The rows of the file at `path` that pass `filter`, once `admit` has accepted their size.
+# Counting them first takes a few hundredths of a second for millions of rows. They are read
+# in DuckDB's pieces of about 2,000 rows, so the file is never held twice, and other tasks (the
+# downloads still arriving) run between pieces.
+function _rows(connection, path::AbstractString, filter::ParquetFilter, admit)
     where, params = _where(filter)
+    counts = only(eachrow(DataFrame(DBInterface.execute(connection,
+        "SELECT count(*) AS n, count(\"qualifier\") FILTER (len(\"qualifier\") > 0) AS lists, " *
+        "coalesce(sum(len(\"qualifier\")), 0) AS items FROM read_parquet(?)" * where,
+        Any[path; params]))))
     sql = "SELECT * REPLACE (TRY_CAST(\"value\" AS DOUBLE) AS \"value\", " *
           "$(_time(filter.dated)) AS \"time\", " *
           "CAST(\"last_modified\" AS TIMESTAMP) AS \"last_modified\") " *
@@ -94,6 +100,8 @@ function _rows(connection, path::AbstractString, filter::ParquetFilter)
     result = DBInterface.execute(statement, Any[path; params])
     names = String.(result.names)
     columns = [_column(name, filter.dated) for name in names]
+    admit(_rows_size([eltype(c.values) for c in columns], counts.n, counts.lists, Int(counts.items)))
+    foreach(c -> sizehint!(c.values, counts.n), columns)
     for piece in Tables.partitions(result)
         foreach(_extend!, columns, Tables.columns(piece))
         yield()
@@ -125,11 +133,11 @@ _database() = lock(_DATABASE_LOCK) do
     return _DATABASE[]
 end
 
-function _read_parquet_file(path::AbstractString, filter::ParquetFilter)
+function _read_parquet_file(path::AbstractString, filter::ParquetFilter, admit=Returns(nothing))
     connection = DBInterface.connect(_database())
     try
         DBInterface.execute(connection, "SET TimeZone='UTC'")
-        return _ParquetContents(_rows(connection, path, filter),
+        return _ParquetContents(_rows(connection, path, filter, admit),
                                 _stats(connection, path, filter.dated))
     finally
         DBInterface.close!(connection)

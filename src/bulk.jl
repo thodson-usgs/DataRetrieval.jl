@@ -184,13 +184,17 @@ that did not finish. [`partial_results`](@ref DataRetrieval.partial_results) ret
 `(DataFrame, Metadata)` of each file read so far, in which revisions are not yet applied.
 """
 mutable struct BulkCall
-    const query::BulkQuery
+    # Its locations are not known until the catalog search ends when it selects them by an
+    # argument such as `state`.
+    query::BulkQuery
     const catalog::FanOut
     const files::FanOut
-    const first_records::Union{Nothing,FanOut}
-    # Builds one request of the change query. The API's root is read once, so a `resume!`
-    # outside the caller's configuration block still reaches it.
+    const size::_SizeLimit
+    # The API's root is read once, so a `resume!` outside the caller's configuration block
+    # still reaches it. `request` builds one request of the change query.
+    const base::String
     const request::Any
+    first_records::Union{Nothing,FanOut}
     # The change query, once the first records are known, and whether its second round is in it.
     changes::Union{Nothing,FanOut}
     complete::Bool
@@ -198,13 +202,29 @@ end
 
 function BulkCall(q::BulkQuery)
     _require_parquet_reader()
-    catalog = _catalog_call(q.collection; monitoring_location_id=q.locations,
-                            ssl_check=q.ssl_check, finalize=(items, meta, _) -> (items, meta),
-                            wrap_fetch=fetch -> _with_remedy(fetch, q.collection))
-    files = _bulk_file_fanout(_guessed_files(q), _file_filter(q); q.collection, q.ssl_check)
-    request = _request_builder(q.collection, _OUTPUT_ID_BY_COLLECTION[q.collection];
-                               base=_ogc_api_url())
-    return BulkCall(q, catalog, files, _first_records_call(q), request, nothing, false)
+    function finalize(items, metadata, condition)
+        _require_locations(items, condition, q.collection)
+        return items, metadata
+    end
+    catalog = _catalog_call(q.collection; q.selected_by...,
+                            monitoring_location_id=isempty(q.locations) ? nothing : q.locations,
+                            q.ssl_check, finalize, wrap_fetch=fetch -> _with_remedy(fetch, _api_remedy(q)))
+    size = _SizeLimit(_by_location(q) ? "select fewer locations, e.g., one county_code at a time" :
+                      "pass fewer monitoring_location_id values")
+    base = _ogc_api_url()
+    call = BulkCall(q, catalog, _bulk_file_fanout(q, size), size, base,
+                    _request_builder(q.collection, _OUTPUT_ID_BY_COLLECTION[q.collection]; base),
+                    nothing, nothing, false)
+    _by_location(q) || _plan!(call, _guessed_files(q))
+    return call
+end
+
+# Set out the requests that name locations, once the query has them all: the downloads of
+# `files`, and the search for the first records.
+function _plan!(call::BulkCall, files)
+    _add_files!(call.files, call.size, files)
+    call.first_records = _first_records_call(call.query, call.base)
+    return nothing
 end
 
 _parts(call::BulkCall) =
@@ -224,9 +244,16 @@ end
 
 # Every step can run again: a part sends only what it has not finished.
 function _run_bulk!(call::BulkCall)
-    q = call.query
     run!(parts...) = run_together!(parts...; whole=call)
     result(part) = _finalized(part; whole=call)
+    if _by_location(call.query)
+        # The other requests name the locations that the catalog finds.
+        run!(call.catalog)
+        items, _ = result(call.catalog)
+        call.query = _at(call.query, _item_location.(items))
+        _plan!(call, _listed_files(call.query, items))
+    end
+    q = call.query
     starts, others = Dict{String,DateTime}(), Metadata[]
     if call.first_records !== nothing
         run!(call.catalog, call.first_records)
@@ -243,7 +270,7 @@ function _run_bulk!(call::BulkCall)
 
     items, searched = result(call.catalog)
     listed = _listed_files(q, items)
-    append!(call.files, setdiff(listed, call.files.items))
+    _add_files!(call.files, call.size, setdiff(listed, call.files.items))
     run!(call.files)
     counted = Set(listed)
     reads = _FileRead[r for r in result(call.files) if r.file in counted]
@@ -273,6 +300,14 @@ end
 # ── The getters ──────────────────────────────────────────────────────────────
 
 const _BULK_ARGUMENTS = """
+- `monitoring_location_id`: one or more `"AGENCY-ID"` strings, e.g. `"USGS-02238500"`. The
+  files are published for each location, so pass this or a location argument.
+- `agency_code`, `state_code`, `state_name`, `county_code`, `county_name`,
+  `site_type_code`, `site_type`, `hydrologic_unit_code`: select from the locations that have
+  files. A location must match all that are given, and be in `monitoring_location_id` if that
+  is given too. The catalog search then runs first.
+- `state`: a name, postal code or FIPS code, sent as `state_code`. It cannot be combined with
+  `state_code` or `state_name`.
 - `parameter_code`: 5-digit codes of what was measured, e.g. `"00060"` (discharge).
 - `statistic_id`: codes of the statistic each value is, e.g. `"00003"` (daily mean) or
   `"00011"` (instantaneous, which nearly all continuous values are).
@@ -300,14 +335,22 @@ quota of `api_key`; see the [configuration guide](configuration.md)."""
 
 const _BULK_FAILURES = """
 Before any request, a [`ConfigurationError`](@ref DataRetrieval.ConfigurationError) without
-the Parquet reader, and an `ArgumentError` for no `monitoring_location_id`, a malformed one,
-or a duration or non-date in `time`. The typed error of a refused request, which for the
+the Parquet reader, and an `ArgumentError` for no argument that selects locations, an empty or
+malformed `monitoring_location_id`, an unrecognized `state`, or a duration or non-date in
+`time`. After the catalog search, an `ArgumentError` when the location arguments match no
+location with files. A [`ResultTooLarge`](@ref DataRetrieval.ResultTooLarge) when the rows
+read from the files take more memory than the `max_result_size` setting allows (1 GB unless
+it is changed; see [`Configuration`](@ref DataRetrieval.Configuration)): nothing is returned,
+and no other download is started. The typed error of a refused request, which for the
 catalog and the files names the function that pages the API instead. A 429, a 5xx or a dropped
 connection raises a resumable [`FanOutInterrupted`](@ref DataRetrieval.FanOutInterrupted):
 `resume!(e.call)` returns the whole result and repeats no finished download."""
 
 """
-    bulk_daily(; monitoring_location_id, parameter_code=nothing, statistic_id=nothing,
+    bulk_daily(; monitoring_location_id=nothing, agency_code=nothing, state=nothing,
+               state_code=nothing, state_name=nothing, county_code=nothing,
+               county_name=nothing, site_type_code=nothing, site_type=nothing,
+               hydrologic_unit_code=nothing, parameter_code=nothing, statistic_id=nothing,
                time_series_id=nothing, unit_of_measure=nothing, approval_status=nothing,
                time=nothing, skip_geometry=false, ssl_check=true) -> (DataFrame, Metadata)
 
@@ -319,8 +362,6 @@ It needs the Parquet reader, which is loaded by `using DuckDB` (add the package 
 [the reader page](parquet-reader.md)). A location without a file is read from the API.
 
 # Arguments
-- `monitoring_location_id`: one or more `"AGENCY-ID"` strings, e.g. `"USGS-02238500"`.
-  Required, because the files are published for each location.
 $_BULK_ARGUMENTS
 
 Each filter takes a value or a vector of values and matches exactly.
@@ -341,29 +382,34 @@ $_BULK_FAILURES
 using DataRetrieval, DuckDB
 
 # the whole discharge record of every stream gage in Rhode Island
-sites, _ = WaterData.monitoring_locations(state="RI", site_type="Stream")
-df, meta = WaterData.bulk_daily(monitoring_location_id=sites.monitoring_location_id,
-                                parameter_code="00060")
+df, meta = WaterData.bulk_daily(state="RI", site_type="Stream", parameter_code="00060")
 
-# the same, since 1990
-df, meta = WaterData.bulk_daily(monitoring_location_id=sites.monitoring_location_id,
+# the record since 1990 at two gages
+df, meta = WaterData.bulk_daily(monitoring_location_id=["USGS-01646500", "USGS-01638500"],
                                 parameter_code="00060", time=["1990-01-01", nothing])
 ```
 """
-function bulk_daily(; monitoring_location_id=nothing, parameter_code=nothing,
+function bulk_daily(; monitoring_location_id=nothing, agency_code=nothing, state=nothing,
+                    state_code=nothing, state_name=nothing, county_code=nothing,
+                    county_name=nothing, site_type_code=nothing, site_type=nothing,
+                    hydrologic_unit_code=nothing, parameter_code=nothing,
                     statistic_id=nothing, time_series_id=nothing, unit_of_measure=nothing,
                     approval_status=nothing, time=nothing, skip_geometry::Bool=false,
                     ssl_check::Bool=true)
     return resume!(BulkCall(BulkQuery("daily", monitoring_location_id;
-        parameter_code, statistic_id, time_series_id, unit_of_measure, approval_status, time,
-        skip_geometry, ssl_check)))
+        agency_code, state, state_code, state_name, county_code, county_name, site_type_code,
+        site_type, hydrologic_unit_code, parameter_code, statistic_id, time_series_id,
+        unit_of_measure, approval_status, time, skip_geometry, ssl_check)))
 end
 
 """
-    bulk_continuous(; monitoring_location_id, parameter_code=nothing, statistic_id=nothing,
-                    time_series_id=nothing, unit_of_measure=nothing, approval_status=nothing,
-                    method_category=nothing, time=nothing, skip_geometry=false,
-                    ssl_check=true) -> (DataFrame, Metadata)
+    bulk_continuous(; monitoring_location_id=nothing, agency_code=nothing, state=nothing,
+                    state_code=nothing, state_name=nothing, county_code=nothing,
+                    county_name=nothing, site_type_code=nothing, site_type=nothing,
+                    hydrologic_unit_code=nothing, parameter_code=nothing,
+                    statistic_id=nothing, time_series_id=nothing, unit_of_measure=nothing,
+                    approval_status=nothing, method_category=nothing, time=nothing,
+                    skip_geometry=false, ssl_check=true) -> (DataFrame, Metadata)
 
 Get continuous values in bulk, from the Parquet files USGS publishes, brought up to date from
 the API. For full periods of record and other large downloads, where it is much faster than
@@ -380,8 +426,6 @@ at most 10 locations at a time, so a long record at many locations can use much 
 hourly quota.
 
 # Arguments
-- `monitoring_location_id`: one or more `"AGENCY-ID"` strings, e.g. `"USGS-02238500"`.
-  Required, because the files are published for each location.
 $_BULK_ARGUMENTS
 - `method_category`: codes of the method in effect at each value (`"STNRD"`, `"LMTUS"`,
   `"EXPER"` or `"UNKWN"`). Applied after the changes are merged, as `approval_status` is.
@@ -412,11 +456,15 @@ df, meta = WaterData.bulk_continuous(
     parameter_code="00060", time=["2025-07-01", nothing])
 ```
 """
-function bulk_continuous(; monitoring_location_id=nothing, parameter_code=nothing,
+function bulk_continuous(; monitoring_location_id=nothing, agency_code=nothing, state=nothing,
+                         state_code=nothing, state_name=nothing, county_code=nothing,
+                         county_name=nothing, site_type_code=nothing, site_type=nothing,
+                         hydrologic_unit_code=nothing, parameter_code=nothing,
                          statistic_id=nothing, time_series_id=nothing, unit_of_measure=nothing,
                          approval_status=nothing, method_category=nothing, time=nothing,
                          skip_geometry::Bool=false, ssl_check::Bool=true)
     return resume!(BulkCall(BulkQuery("continuous", monitoring_location_id;
-        parameter_code, statistic_id, time_series_id, unit_of_measure, approval_status,
-        method_category, time, skip_geometry, ssl_check)))
+        agency_code, state, state_code, state_name, county_code, county_name, site_type_code,
+        site_type, hydrologic_unit_code, parameter_code, statistic_id, time_series_id,
+        unit_of_measure, approval_status, method_category, time, skip_geometry, ssl_check)))
 end
