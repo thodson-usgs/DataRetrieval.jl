@@ -1,8 +1,7 @@
 # Parquet reader for the Water Data bulk files
 
-Spike for ticket 17. It chooses the package that reads the USGS `daily` and
-`continuous` Parquet files for the bulk getters (ticket 19). This page is a
-write-up only; the prototype code is not part of the repository.
+[`WaterData.bulk_daily`](@ref) and [`WaterData.bulk_continuous`](@ref) read Parquet files with
+DuckDB.jl. This page records why, and what the published files need from a reader.
 
 Measured on 2026-12-23, Julia 1.12.5, macOS arm64. DuckDB was also loaded on
 Julia 1.10.14, where it returned the right row count.
@@ -29,7 +28,7 @@ dictionary encoding. The schema is:
 - `last_modified` is `timestamp[us, UTC]`.
 - `qualifier` is a list of strings (`list<element: string>`).
 
-## Second reader
+## Reference values
 
 pyarrow 24 was the reference, because it is what the Python getters use. It
 gave these figures for each file, and the Julia readers were compared with them:
@@ -74,7 +73,7 @@ Notes on the table:
 - `Parquet` failed even on a file with no list column, so it is not a
   candidate.
 
-## Findings that affect ticket 18 and 19
+## Findings
 
 1. **DuckDB needs a UTC session.** A `DateTime` parameter compared with a
    `timestamptz` column is read in the session time zone. On this machine the
@@ -90,8 +89,7 @@ Notes on the table:
    retries and the https-only rule apply), write to a temporary file, and have
    DuckDB read that path. I did not find a way to hand DuckDB.jl an in-memory buffer.
 3. **Values are strings in the files.** `value` must be cast to `Float64` after
-   reading, with a non-numeric value becoming `NaN`, as Python does. In SQL,
-   `TRY_CAST(value AS DOUBLE)` does this. A sum of the cast values matched
+   reading. In SQL, `TRY_CAST(value AS DOUBLE)` does this. A sum of the cast values matched
    pyarrow exactly on all three files.
 4. **`qualifier` arrives as a list.** DuckDB returns `missing` for an empty
    list and a vector for a non-empty one. Python returns `None` and a list.
@@ -102,9 +100,6 @@ Notes on the table:
    `WHERE` clause with `?` parameters. That reproduces Python's
    `pq.read_table(filters=...)`. Use bound parameters, never string
    interpolation.
-6. **Read the whole location in one query.** `read_parquet([a, b])` takes the
-   current and historical files together, which suits the `QUALIFY
-   row_number()` de-duplication shown in the Python docstring.
 
 ## Options considered
 
@@ -133,8 +128,8 @@ Use **DuckDB.jl** as the Parquet reader, loaded as a package extension.
   `DataFrames` and `Dates`, which are already hard dependencies.
 - Hard dependencies: none added.
 
-Ticket 18 only lists file URLs and needs no reader. The reader is first used in
-ticket 19. Rules for the extension, from the findings above:
+[`WaterData.bulk_urls`](@ref) only lists file URLs and needs no reader. Rules for the
+extension, from the findings above:
 
 1. Run `SET TimeZone='UTC'` on each connection.
 2. Read from a downloaded temporary file path, not a URL.

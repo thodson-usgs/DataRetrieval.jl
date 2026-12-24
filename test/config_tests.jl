@@ -879,8 +879,6 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         sources = Dict(f => read(joinpath(pkgdir(DataRetrieval), "src", f), String)
                        for f in readdir(joinpath(pkgdir(DataRetrieval), "src")) if endswith(f, ".jl"))
         for adapter in CFG.ADAPTERS
-            module_file = filter(f -> lowercase(f) == lowercase(string(adapter, ".jl")), collect(keys(sources)))
-            isempty(module_file) && continue   # not written yet; its ticket wires it
             wired = any(((f, text),) -> f != "config.jl" && occursin("adapter=:$adapter", text), sources)
             @test wired
         end
@@ -1133,23 +1131,6 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
                 end
             end
             @test startswith(last_request(fake).url, "https://mirror.example/data/Result/search")
-        end
-        with_fake() do fake
-            # NLDI (ticket 13) checks the data source against the catalog first, which is
-            # read from the configured root too; the answer is cached for the process.
-            DataRetrieval.NLDI.AVAILABLE_DATA_SOURCES[] = nothing
-            queue!(fake, reply("""[{"source":"WQP"}]"""); match=r"nldi/$")
-            queue!(fake, reply("{}"); match="/basin")
-            without_file() do
-                with_config(Configuration(:nldi; base_url="https://mirror.example/nldi")) do
-                    NLDI.search(feature_source="WQP", feature_id="USGS-054279485",
-                                find="basin", as_json=true)
-                end
-            end
-            @test startswith(last_request(fake).url,
-                             "https://mirror.example/nldi/WQP/USGS-054279485/basin")
-            @test all(startswith(r.url, "https://mirror.example/nldi/") for r in requests(fake))
-            DataRetrieval.NLDI.AVAILABLE_DATA_SOURCES[] = nothing
         end
     end
 

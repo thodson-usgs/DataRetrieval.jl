@@ -239,6 +239,14 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
         @test out.time == ["2025-01-01T00:00:00-05:00"] && out.value == ["1.5"]
     end
 
+    @testset "a construction date keeps every precision" begin
+        # A day, a month or a year, as the service sends it.
+        df = DataFrame(id=["1", "2", "3"], construction_date=["19950812", "199508", "2005"])
+        out, _ = @test_logs min_level=Base.CoreLogging.Warn DataRetrieval._finalize_ogc(
+            df, _meta; mode=_plain, output_id="x_id", columns=_water_columns)
+        @test out.construction_date == ["19950812", "199508", "2005"]
+    end
+
     @testset "the Python fixtures give typed results" begin
         fixtures = JSON.parsefile(joinpath(@__DIR__, "fixtures", "waterdata_ogc_fixtures.json"))
         out(name) = DataRetrieval._finalize_ogc(
@@ -257,7 +265,6 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
         @test eltype(daily.time) == Union{Missing,Date}
         @test daily.time[1] == Date(2025, 12, 26)
 
-        # a date and a year as the service sends them stay as sent
         sites = out("monitoring-locations")
         @test sites.construction_date[1] == "1955"
         @test eltype(sites.altitude) == Union{Missing,Float64}

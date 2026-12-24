@@ -49,5 +49,6 @@ jobs:
         env:
           DATARETRIEVAL_TEST_GROUP: live
           # Optional. Without it Water Data rate-limits harder, and a limited
-          # query is skipped after its retries.
+          # query is skipped after its retries. The services take turns, so each
+          # is checked before the quota runs out.
           API_USGS_PAT: ${{ secrets.API_USGS_PAT }}

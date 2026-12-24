@@ -17,7 +17,7 @@ settings = live_settings()
 outcomes = Outcome[]
 
 @testset "Live smoke" begin
-    for q in selected
+    for q in by_turns(selected)
         outcome = run_query(q, settings)
         push!(outcomes, outcome)
         if outcome.status == :passed

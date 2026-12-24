@@ -219,8 +219,7 @@ _stats_data(; values, parameter_code="00060", series="ts-1", statistic=("00003",
     end
 
     @testset "a location with no data is one row of its properties" begin
-        # Python raises AttributeError for a body in which no feature has any values
-        # (python-bugs.md, ticket 10).
+        # Python raises AttributeError for a body in which no feature has any values.
         with_fake() do fake
             queue!(fake, _stats_reply(_stats_body(_stats_feature("USGS-01"; data=[]))))
             df, _ = WaterData.stats_por(monitoring_location_id="USGS-01")

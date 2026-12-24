@@ -10,8 +10,8 @@ const _EMPTY_FEATURES = """{"type":"FeatureCollection","features":[]}"""
 const _EMPTY_SCHEMA = "{\"properties\":{\"id\":{},\"state_name\":{}}}"
 const _OGC = "https://api.waterdata.usgs.gov/ogcapi/v1"
 
-# An empty page, then the schema request that an empty result makes for its columns
-# (ticket 06). The request under test is the first one.
+# An empty page, then the schema request that an empty result makes for its columns.
+# The request under test is the first one.
 function queue_empty!(fake)
     queue!(fake, reply(_EMPTY_FEATURES))
     queue!(fake, reply(_EMPTY_SCHEMA); match="/schema")

@@ -4,7 +4,7 @@
 # configured `api_version`. The Statistics and Samples services publish their own
 # versions, so `api_version` does not move them.
 
-const WATERDATA_ROOT = "https://api.waterdata.usgs.gov"
+const WATERDATA_ROOT = "https://$_USGS_API_TOKEN_HOST"
 
 # The version of the Water Data OGC API this release requests by default and shapes its
 # results for. v0 stays online until June 2027; `Configuration(:waterdata;

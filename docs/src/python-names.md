@@ -30,6 +30,16 @@ argument names are Python's.
 | `bulk.get_urls` | `bulk_urls` |
 | `bulk.get_daily` | `bulk_daily` |
 | `bulk.get_continuous` | `bulk_continuous` |
+| `get_samples` | `samples` |
+| `get_samples_summary` | `samples_summary` |
+| `get_codes` | `codes` |
+| `get_stats_por` | `stats_por` |
+| `get_stats_date_range` | `stats_date_range` |
+| `target_chunks(n)` | `with_config(Configuration(:waterdata; target_chunks=n))` |
+| `WaterdataConfiguration` | `Configuration(:waterdata; ...)` |
+
+`data`, `ogc_requests` and `ogc_params` are only in Julia, as are `results`, `locations`,
+`activities`, `projects` and `organizations`, which call `samples` with one `service`.
 
 ## NGWMN functions
 
@@ -47,9 +57,43 @@ argument names are Python's.
 
 | Python | Julia |
 |:--- |:--- |
+| `wqp.get_results` | `WQP.results` |
+| `wqp.what_sites` | `WQP.sites` |
+| `wqp.what_organizations` | `WQP.organizations` |
+| `wqp.what_projects` | `WQP.projects` |
+| `wqp.what_activities` | `WQP.activities` |
+| `wqp.what_detection_limits` | `WQP.detection_limits` |
+| `wqp.what_habitat_metrics` | `WQP.habitat_metrics` |
+| `wqp.what_project_weights` | `WQP.project_weights` |
+| `wqp.what_activity_metrics` | `WQP.activity_metrics` |
+| `wqp.wqp_url`, `wqp.wqx3_url` | `WQP.url` |
+| `nldi.get_flowlines` | `NLDI.flowlines` |
+| `nldi.get_basin` | `NLDI.basin` |
+| `nldi.get_features` | `NLDI.features` |
+| `nldi.get_features_by_data_source` | `NLDI.features_by_data_source` |
+| `nldi.search` | `NLDI.search` |
+| `streamstats.get_watershed` | `StreamStats.watershed`; `StreamStats.basin` gives its boundary |
+| `streamstats.get_sample_watershed` | `StreamStats.sample_watershed` |
 | `nwdc.get_wateruse` | `NWDC.wateruse` |
 
-Python's deprecated `dataretrieval.wateruse` alias is not ported.
+The `NWIS` module is a stub, as in Python: each former function throws an error that names its
+replacement. `streamstats.download_workspace` and the deprecated `dataretrieval.wateruse`
+alias are not ported.
+
+## Configuration and errors
+
+| Python | Julia |
+|:--- |:--- |
+| `configure(...)` | `with_config(...)` |
+| `Configuration` | `Configuration` |
+| `WqpConfiguration`, `NldiConfiguration`, `StreamstatsConfiguration`, `NwdcConfiguration` | `Configuration(:wqp; ...)`, and `:nldi`, `:streamstats`, `:nwdc` |
+| `show_configuration` | `show_configuration` |
+| `FanOutInterrupted`, `ChunkInterrupted` | `FanOutInterrupted` |
+| `DataCurrencyWarning`, `SkippedItemWarning`, `SkippedRatingWarning` | `@warn` messages |
+
+The other errors (`DataRetrievalError`, `HTTPError`, `TransientError`, `RateLimited`,
+`ServiceUnavailable`, `NetworkError`, `RequestTooLarge`, `URLTooLong`, `Unchunkable`,
+`ConfigurationError`, `QuotaExhausted`, `ServiceInterrupted`) have the same names.
 
 ## Arguments
 
@@ -73,6 +117,35 @@ df, _ = WaterData.time_series_revisions(monitoring_location_id="USGS-01646500",
 These changes are not backward compatible. The package is not yet registered, so they are
 listed here for the release notes.
 
+Every service:
+
+- **The second value a getter returns is a [`Metadata`](@ref DataRetrieval.Metadata)**, not an
+  `HTTP.Response`. It has the `url`, the `elapsed` seconds and the `headers`, and no `status`
+  or `body`: a reply that is not a success throws.
+- **A failed request throws an error of this package**, such as `RateLimited` or
+  `ServiceUnavailable`, all of them a `DataRetrievalError`. Code that catches
+  `HTTP.Exceptions.StatusError`, or the `ErrorException` that `NLDI` threw, must catch
+  `HTTPError` instead. `HTTPStatusError` alone does not include a 429 (`RateLimited`) or a 5xx
+  (`ServiceUnavailable`), and a failure with no reply is a `NetworkError`.
+- **Codes in a CSV result are text.** `WQP` and `samples` columns such as `USGSpcode` and
+  `HUCEightDigitCode` used to be read as numbers, which dropped their leading zeros.
+
+Water Data:
+
+- **Times are in UTC, and a date is a `Date`.** The offset of a time used to be dropped, so
+  `2026-01-01T05:00:00-05:00` was read as 05:00; it is now 10:00. A time with a fraction of a
+  second used to be `missing`. `daily` returns `time` as a `Date`; it was a `DateTime` at
+  midnight.
+- **`construction_date` is text**, as the service sends it (`"19950812"`, `"199508"` or
+  `"2005"`). It used to be converted to a `DateTime`, which read `19950812` as a year.
+- **`geometry` holds the coordinates**, such as `[-77.1, 38.9]`, or GeoInterface geometries
+  when GeoDataFrames is loaded. It used to hold the GeoJSON object, with `type` and
+  `coordinates`.
+- **Rows are sorted** by `time`, then by `monitoring_location_id`, in a collection that has a
+  `time`. They used to keep the order of the service.
+- **`stats_por` and `stats_date_range` return one column for each field of a statistic**, such
+  as `computation`, `value` and `percentile`, and `value` is a number. `value` used to hold a
+  dictionary of those fields. An unknown argument throws an `ArgumentError`.
 - **The package requests v1 of the Water Data OGC API** (`api.waterdata.usgs.gov/ogcapi/v1`),
   which USGS now serves by default. v0 stays online until June 2027;
   `with_config(Configuration(:waterdata; api_version="v0"))` or `api_version = "v0"` in the
@@ -111,13 +184,29 @@ listed here for the release notes.
   returns it. It was `Any`. A column of lists that are not all text is still `Any`.
 - **`data` follows the same path as the getters**: it takes `state`, refuses unknown
   arguments, and `cql=` is handled as `cql` handles it.
-- **`ratings` searches the catalog the way `search_items` does.** A list of more than about
-  70 locations is split across searches that each fit the catalog's 2,094-character URL
-  limit, so a long list no longer fails with an HTTP 403. A list that cannot be split to fit
-  raises `Unchunkable`. An empty `monitoring_location_id` vector raises instead of searching,
-  and a `limit` that is not a positive integer raises.
+- **`ratings` and `search_items` are new.** They read the STAC catalog, which limits a URL to
+  2,094 characters, so a long list of locations is split across several searches.
 - **`stac_api_key`** is a new setting (`STAC_USGS_PAT`). Catalog and file requests (`/stac/`
   and `/stac-files/`) are sent it in place of `api_key`, and use `api_key` when it is not set.
   `show_configuration` reports it without its value.
 - **`max_rows` and `convert_type`** are arguments of every collection getter. `max_rows`
   must be a positive integer.
+- **`samples` has Python's argument names**, for example `bbox` for `bounding_box`. An earlier
+  name throws an `ArgumentError` that gives the new one. A list is sent as one parameter for
+  each value; it used to be one value joined with commas. The result gains a UTC
+  `<prefix>DateTime` column for each date, time and time zone, and is sorted by
+  `Activity_StartDateTime`.
+- **Large queries can read published files.** `bulk_daily`, `bulk_continuous` and the settings
+  `max_result_size` and `auto_routing` are new. `auto_routing` is off unless you set it; with it
+  on, `daily` and `continuous` have no id column. See [Bulk data](bulk.md).
+
+Water Quality Portal and NLDI:
+
+- **`WQP.results` is sorted by activity start** and gains the same `<prefix>DateTime` columns.
+  With `legacy=false` it asks for the `fullPhysChem` profile unless you name one.
+- **`WQP` refuses an unknown `dataProfile`**, `zip="yes"` and an argument named like a
+  credential, with an `ArgumentError`.
+- **`NLDI` throws when it cannot fetch the list of data sources.** It used to check the
+  arguments against a fixed list instead.
+- **`NLDI` data source names are case-sensitive**, as the service lists them: `"WQP"`, not
+  `"wqp"`. Any case used to be accepted.

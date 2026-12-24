@@ -70,5 +70,17 @@
         @test_throws ArgumentError WaterData.samples(service="results", profile="foo")
         @test_throws ArgumentError WaterData.codes("invalid_service")
         @test_throws ArgumentError WaterData.reference_table("agency-cod")
+        @test_throws ArgumentError WaterData.ogc_requests(endpoint="dayly")
+        @test_throws ArgumentError WaterData.ogc_requests(request_type="items")
+    end
+
+    @testset "ogc_params describes the parameters in a collection's schema" begin
+        with_fake() do fake
+            queue!(fake, reply("""{"properties": {"value": {"description": "The value."}, "time": {}, "id": true}}""");
+                   match="/collections/daily/schema")
+            params, meta = WaterData.ogc_params("daily")
+            @test isequal(params, Dict("value" => "The value.", "time" => missing, "id" => missing))
+            @test endswith(meta.url, "/collections/daily/schema")
+        end
     end
 end

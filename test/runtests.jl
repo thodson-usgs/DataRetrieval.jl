@@ -66,6 +66,8 @@ if GROUP in ("offline", "all")
                     include("fanout_tests.jl")
                 end
                 include("manifest_tests.jl")
+                include("architecture_tests.jl")
+                include("quality_tests.jl")
                 include("live_support_tests.jl")
                 # Last: loading GeoDataFrames switches on its extensions for later tests.
                 include("nldi_geo_tests.jl")

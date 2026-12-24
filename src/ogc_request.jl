@@ -430,26 +430,3 @@ function _with_extra_query(req::OgcRequest, extra)
     append!(query, (String(k) => _query_value(v) for (k, v) in extra))
     return OgcRequest(req.method, req.url, query, req.headers, req.body)
 end
-
-# ── Sending ──────────────────────────────────────────────────────────────────
-
-"""
-    _send_ogc(req; ssl_check=true, warn=true, adapter=nothing)
-
-Send `req` through the transport and return its reply (see `_request`). `adapter`
-names the calling service so its configuration applies.
-"""
-_send_ogc(req::OgcRequest; ssl_check::Bool=true, warn::Bool=true, adapter=nothing) =
-    _request(req.method, req.url; body=req.body, headers=req.headers, query=req.query,
-             ssl_check=ssl_check, warn=warn, adapter=adapter)
-
-"""
-    _send_ogc_next(req, cursor; ssl_check=true, adapter=nothing)
-
-Fetch the next page of `req` from `cursor`, the next-page URL the service sent, which
-carries its own query. A POST is sent again with its body.
-"""
-_send_ogc_next(req::OgcRequest, cursor::AbstractString; ssl_check::Bool=true,
-               adapter=nothing) =
-    _request(req.method, cursor; body=req.body, headers=req.headers, ssl_check=ssl_check,
-             warn=false, adapter=adapter)
