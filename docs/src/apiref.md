@@ -3,6 +3,10 @@
 Documentation for `DataRetrieval.jl`'s public functions. The functions of the USGS Water Data
 APIs are on [a page of their own](apiref-waterdata.md).
 
+The names on these two pages are the public interface. In the REPL, `?WaterData.daily` shows
+the same text. From Julia 1.11 the help of any other name of the package starts with a warning
+that it may be internal: such a name can change in any release.
+
 
 ## Index
 

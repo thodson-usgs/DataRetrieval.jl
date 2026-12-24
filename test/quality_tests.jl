@@ -1,6 +1,7 @@
 # Checks of the package as a whole: Aqua's (method ambiguities, type piracy, stale and
 # unbounded dependencies, exported names without a docstring), and that every public function
-# of a service is in the API reference. Documenter checks that only for exported names.
+# of a service is in the API reference and declared `public`. Documenter checks the reference
+# only for exported names.
 
 import Aqua
 
