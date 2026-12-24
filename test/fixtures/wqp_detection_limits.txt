@@ -1,0 +1,6 @@
+OrganizationIdentifier,OrganizationFormalName,ActivityIdentifier,MonitoringLocationIdentifier,ResultIdentifier,CharacteristicName,DetectionQuantitationLimitTypeName,DetectionQuantitationLimitMeasure/MeasureValue,DetectionQuantitationLimitMeasure/MeasureUnitCode,ProviderName
+USGS-NJ,USGS New Jersey Water Science Center,nwisnj.01.97703250,USGS-01455300,NWIS-3251128,Chloride,Historical Lower Reporting Limit,0.8,mg/l,NWIS
+USGS-NJ,USGS New Jersey Water Science Center,nwisnj.01.98201113,USGS-400421074102601,NWIS-3555963,Chloride,Historical Lower Reporting Limit,1.0,mg/l,NWIS
+USGS-NJ,USGS New Jersey Water Science Center,nwisnj.01.98201095,USGS-400354074131001,NWIS-3554922,Chloride,Historical Lower Reporting Limit,1.0,mg/l,NWIS
+USGS-NJ,USGS New Jersey Water Science Center,nwisnj.01.98201169,USGS-400712074151201,NWIS-3558039,Chloride,Historical Lower Reporting Limit,1.0,mg/l,NWIS
+USGS-NJ,USGS New Jersey Water Science Center,nwisnj.01.98201027,USGS-395830074212001,NWIS-3551502,Chloride,Historical Lower Reporting Limit,1.0,mg/l,NWIS
