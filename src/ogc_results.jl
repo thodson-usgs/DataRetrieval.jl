@@ -147,10 +147,9 @@ end
 The rows of one decoded response: a column for each property (nested objects flattened
 with `_`), an `id` column that is always there (missing when no feature has one), and
 `geometry`, the GeoJSON geometry object of each feature, when any feature has one. Every
-column is a `Vector{Any}` holding the values as they came, a JSON `null` being `missing`. Rows
-that repeat a text or a geometry share it.
-A response with no features is an empty frame with no columns. How geometry is returned
-is decided later, by [`_finalize_ogc`](@ref).
+column is a `Vector{Any}` holding the values as they came, a JSON `null` being `missing`,
+and rows that repeat a text or a geometry share it. A response with no features is an empty
+frame with no columns. How geometry is returned is decided later, by [`_finalize_ogc`](@ref).
 """
 function _feature_page(body)
     features = _extract_features(body)
@@ -199,8 +198,8 @@ _share_geometry!(held::Dict{Any,Any}, g::AbstractDict) =
 _share_geometry!(::Dict{Any,Any}, g) = g
 
 # Share the texts of each column of `df`, and its geometry, in place. `id` is left as it is,
-# because every feature has its own. A column of 500,000 texts takes about 0.01 s, or 0.06 s and
-# 33 MB of working memory when no two are the same (2026-12-24).
+# because every feature has its own. For 500,000 rows a column of texts takes about 0.01 s and the
+# geometry 0.1 s, or 0.04 s and 0.4 s when no two are the same (2026-12-24).
 function _share_repeats!(df::AbstractDataFrame)
     for (name, column) in pairs(eachcol(df))
         if name === :geometry
@@ -400,11 +399,11 @@ The one place the result of an OGC call is shaped, from the joined pages `frame`
 
 1. an empty result gets its columns ([`_deal_with_empty`](@ref));
 2. names become snake_case, and each column gets the one type of all its values;
-3. with `convert_type`, time and number columns are typed ([`_type_cols!`](@ref)), and rows
-   that repeat a text or a geometry share it;
-4. `id` is renamed to `output_id` and the columns ordered ([`_arrange_cols`](@ref));
-5. rows are sorted by `columns.sort_cols`, and cut to `max_rows` if that is given;
-6. `geometry` is dropped, or kept as the GeoJSON coordinate lists, or (with GeoDataFrames
+3. with `convert_type`, time and number columns are typed ([`_type_cols!`](@ref));
+4. rows that repeat a text or a geometry are made to share it (`_share_repeats!`);
+5. `id` is renamed to `output_id` and the columns ordered ([`_arrange_cols`](@ref));
+6. rows are sorted by `columns.sort_cols`, and cut to `max_rows` if that is given;
+7. `geometry` is dropped, or kept as the GeoJSON coordinate lists, or (with GeoDataFrames
    loaded) GeoInterface geometries with `id` and `geometry` first and the CRS EPSG:4326 on
    the frame;
 7. the frame gets its URL and the units of `columns.unit_cols` ([`_annotated`](@ref)).

@@ -95,8 +95,8 @@ each distinct text of a column is in memory once, and the rows share it. Rows at
 share its geometry too. 500,000 continuous values at 5 locations take about 90 MB, which would be
 330 MB with a copy for each row. The bulk getters share the texts and the geometry of each file.
 
-A text cannot be changed in place, but the coordinate list in `geometry` can, and that changes it
-for every row at the location. Change a copy instead: `copy(df.geometry[1])`.
+Changing the coordinates of one row in place therefore changes them for every row at the location.
+Change `deepcopy(df.geometry[1])` instead.
 
 ## Progress
 
