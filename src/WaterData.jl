@@ -22,7 +22,7 @@ import .._query_value, .._header, .._metadata,
 
 # Chunking and fan-out (chunking.jl, fanout.jl, combining.jl).
 import .._request_bytes, .._url_with_query, .._target_chunks, .._combine_chunks, .._interruption,
-       .._transient_cause, ..plan_chunks, ..FanOut, ..resume!, ..URLTooLong
+       .._transient_cause, ..plan_chunks, ..ChunkPlan, ..FanOut, ..resume!, ..URLTooLong
 
 # Configuration (config.jl) and the endpoint roots (endpoints.jl).
 import .._lookup, .._require_one_of
@@ -192,7 +192,7 @@ function _ogc_run(items, request, whole; service, output_id, ssl_check, no_pagin
                cursor -> _send_ogc_next(req, cursor; ssl_check=ssl_check, adapter=:waterdata),
                no_paging, max_rows)
   end
-  canonical = length(items) > 1 ? _canonical_url(request, whole) : nothing
+  canonical = length(items) > 1 ? scope(() -> _canonical_url(request, whole)) : nothing
   function finalize(results)
     try
       return scope() do
@@ -208,8 +208,12 @@ function _ogc_run(items, request, whole; service, output_id, ssl_check, no_pagin
                           partial=Any[results...]))
     end
   end
+  # Two pieces of a split filter can match the same feature, and joining drops the repeat,
+  # so rows counted before joining may overstate it: such a query is not stopped early.
+  overlap = items isa ChunkPlan && any(ax -> ax.key == "filter", items.axes)
   call = FanOut(items, fetch_chunk; finalize=finalize, adapter=:waterdata, service=service,
-                canonical_url=canonical, max_rows=max_rows, rows=r -> nrow(first(r)))
+                canonical_url=canonical, max_rows=overlap ? nothing : max_rows,
+                rows=r -> nrow(first(r)))
   return resume!(call)
 end
 

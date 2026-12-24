@@ -616,7 +616,7 @@ ticket,file,test,live,source,changed_by,status,julia_test,reason
 11,waterdata_ratings_test.py,test_build_filter_single_site_single_type,,main,removed-by-#479,ported,ratings_tests.jl::a search for one site and one type is filtered on the server,
 11,waterdata_ratings_test.py,test_get_ratings_accepts_a_timestamp_time,,main,,ported,ratings_tests.jl::time,
 11,waterdata_ratings_test.py,test_get_ratings_attaches_rdb_comment_and_url,,main,,ported,ratings_tests.jl::frames record the RDB comment and the source URL,
-07,waterdata_ratings_test.py,test_get_ratings_download_429_is_resumable_not_skipped,,main,,ported,ratings_tests.jl::a transient download failure is resumable, never skipped,
+07,waterdata_ratings_test.py,test_get_ratings_download_429_is_resumable_not_skipped,,main,,ported,ratings_tests.jl::a transient download failure is resumable and never skipped,
 11,waterdata_ratings_test.py,test_get_ratings_download_and_parse_false_returns_features,,main,,ported,ratings_tests.jl::download_and_parse=false returns the features,
 11,waterdata_ratings_test.py,test_get_ratings_feature_without_asset_warns_and_skips,,main,,ported,ratings_tests.jl::a feature without an asset warns and is skipped,
 11,waterdata_ratings_test.py,test_get_ratings_keeps_a_dotdot_open_bound_in_time,,main,,ported,ratings_tests.jl::time,

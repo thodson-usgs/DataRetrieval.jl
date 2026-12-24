@@ -144,6 +144,18 @@ _fanout_clauses(n=300) = join(("(time >= '2023-01-$(lpad(i % 28 + 1, 2, '0'))T00
         end
     end
 
+    @testset "max_rows on a split filter is not cut short by rows two chunks share" begin
+        with_fake() do fake
+            queue!(fake, reply(_fanout_page([("shared", "USGS-07374525")])); repeat=true)
+            df, _ = WaterData.continuous(monitoring_location_id="USGS-07374525",
+                                         parameter_code="72255", filter=_fanout_clauses(),
+                                         filter_lang="cql-text", max_rows=2)
+            @test nrow(df) == 1
+            @test length(requests(fake)) == length(unique(query_params(r)["filter"] for r in requests(fake)))
+            @test length(requests(fake)) > 2
+        end
+    end
+
     @testset "a long filter drops rows that two chunks both return" begin
         # (Python test_long_filter_deduplicates_cross_chunk_overlap)
         with_fake() do fake

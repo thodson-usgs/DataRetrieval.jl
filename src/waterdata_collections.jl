@@ -211,10 +211,8 @@ function _collection_get(collection::AbstractString; ssl_check=true, no_paging=f
     finish = _finish_arguments(args, convert_type, max_rows)
     scope = isempty(legacy) ? _unscoped :
             f -> with_config(f, Configuration(:waterdata; api_version="v0"))
-    return scope() do
-        _ogc_fetch(String(collection), output_id, args; ssl_check=ssl_check,
-                   no_paging=no_paging, finish=finish, scope=scope)
-    end
+    return _ogc_fetch(String(collection), output_id, args; ssl_check=ssl_check,
+                      no_paging=no_paging, finish=finish, scope=scope)
 end
 
 # The shared argument documentation, spliced into each getter's docstring.

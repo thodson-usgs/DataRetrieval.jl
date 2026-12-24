@@ -290,7 +290,7 @@ end
         end
     end
 
-    @testset "a transient download failure is resumable, never skipped" begin
+    @testset "a transient download failure is resumable and never skipped" begin
         # (Python test_get_ratings_download_429_is_resumable_not_skipped)
         for (status, kind) in ((429, QuotaExhausted), (503, ServiceInterrupted))
             with_fake() do fake
