@@ -23,6 +23,9 @@ import .._ogc_args, .._ogc_request, .._result_mode, .._finalize_ogc, ..OgcDialec
        .._refuse_credential_keywords, .._lookup
 import .._plan_ogc, .._ogc_call, ..resume!, .._ngwmn_api_url
 import .._custom_get as _transport_get
+import ..@_public
+
+@_public sites, water_level, lithology, well_construction, providers
 
 # Every request this module makes is for the `:ngwmn` adapter, so its table in the
 # configuration file and its `with_config` blocks apply.

@@ -22,6 +22,9 @@ _custom_get(url; kwargs...) = _transport_get(url; adapter=:nldi, kwargs...)
 import ..HTTPStatusError
 import .._require_one_of, .._require_argument, .._require_together,
        .._require_exactly_one, .._reject_together, .._render_options
+import ..@_public
+
+@_public flowlines, basin, features, features_by_data_source, search
 
 const API_BASE_URL = "https://api.water.usgs.gov/nldi/linked-data"
 

@@ -25,6 +25,9 @@ import .._custom_get as _transport_get, .._request as _transport_request
 import .._metadata, .._GATEWAY_STATUSES, .._require_one_of
 import .._base_url as _configured_base_url
 import ..DataRetrievalError, ..Metadata
+import ..@_public
+
+@_public watershed, sample_watershed, basin, Watershed, StreamStatsResponseError
 
 const STREAMSTATS_URL = "https://streamstats.usgs.gov"
 
