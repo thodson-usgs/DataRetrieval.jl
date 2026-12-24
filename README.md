@@ -10,9 +10,9 @@ Current Julia support includes the USGS Water Data APIs (`WaterData`), the
 Water Quality Portal (`WQP`), and the Network Linked Data Index (`NLDI`).
 
 
-This repository is the maintained fork of
+This project is the maintained successor to
 [DOI-USGS/DataRetrieval.jl](https://github.com/DOI-USGS/DataRetrieval.jl),
-which is archived. It is a personal project, not a USGS product; see the
+which was archived in 2026. It is a personal project, not a USGS product; see the
 [disclaimer](DISCLAIMER.md).
 Its functions are ported from the R and Python packages.
 
@@ -222,7 +222,7 @@ The documentation source is in [docs/src](docs/src/index.md).
 
 ## Citing `DataRetrieval.jl`
 
-To cite the original USGS software release, from which this fork is derived,
+To cite the original USGS software release, from which this project is derived,
 use:
 
 Hariharan, J.A., 2023, DataRetrieval.jl-Julia package for obtaining USGS water data directly from web services: U.S. Geological Survey software
@@ -231,7 +231,7 @@ release, Julia package, Reston, Va., <https://doi.org/10.5066/P95XLHUH>.
 
 ## License
 
-This fork is released under [the Unlicense](LICENSE.md), a public domain
+This project is released under [the Unlicense](LICENSE.md), a public domain
 dedication. The original DOI-USGS code is in the public domain in the United
 States and was dedicated to the public domain worldwide under
 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).

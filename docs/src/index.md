@@ -8,8 +8,9 @@ versions of data retrieval are available:
 [Python](https://github.com/DOI-USGS/dataretrieval-python). Development of the
 package currently takes place on GitHub, in the
 [DataRetrieval.jl repository](https://github.com/thodson-usgs/DataRetrieval.jl),
-the maintained fork of the archived
-[DOI-USGS repository](https://github.com/DOI-USGS/DataRetrieval.jl).
+the maintained successor to the
+[DOI-USGS repository](https://github.com/DOI-USGS/DataRetrieval.jl), which was
+archived in 2026.
 
 The Julia package includes support for the USGS Water Data APIs, the Water
 Quality Portal (WQP), and the Network Linked Data Index (NLDI).
