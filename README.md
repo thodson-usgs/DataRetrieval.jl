@@ -159,13 +159,19 @@ julia> stats_por, _ = WaterData.stats_por(
        )
 ```
 
+The package requests v1 of the Water Data OGC API, which USGS now serves by default. The
+functions and their Python names, and the changes that are not backward compatible, are in
+[Python names and breaking changes](docs/src/python-names.md).
+
 Any filter takes a list and returns the rows of every value in it:
 
 ```julia
 julia> df, _ = WaterData.monitoring_locations(state_name=["Delaware", "District of Columbia"])
 ```
 
-`state="WI"` (a name, postal code or FIPS code) also works wherever `state_name` does.
+`state="WI"` (a name, postal code or FIPS code) also works wherever `state_name` does. An
+argument that a collection does not take throws before any request is sent;
+`WaterData.queryables("daily")` lists the filters of a collection.
 A date argument takes a `Date`, a `DateTime`, an ISO 8601 string, a start and an end
 (`["2024-01-01", nothing]`) or a duration (`"P7D"`); an unreadable one raises before
 any request is sent.
