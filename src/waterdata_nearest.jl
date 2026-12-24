@@ -354,7 +354,9 @@ query, and resumes the same way), then picks the nearest for each location and t
 - `monitoring_location_id`, `parameter_code` and every other keyword argument are those
   of [`continuous`](@ref), except `time`, `filter` and `filter_lang`, which this function
   sets and which throw an `ArgumentError`. A `properties` list gains `time` and
-  `monitoring_location_id` when it lacks them, because the match needs them.
+  `monitoring_location_id` when it lacks them, because the match needs them. `max_rows`
+  and `no_paging` limit the observations fetched, not the rows returned, so a result
+  chosen from them can lack a target's nearest observation; leave them unset.
 
 The result is a `DataFrame` of the columns of `continuous` and a `target_time` column,
 with a row for each location and target that has an observation in its window, locations
