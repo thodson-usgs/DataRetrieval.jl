@@ -51,8 +51,12 @@ if GROUP in ("offline", "all")
                 include("csv_tests.jl")
                 include("time_tests.jl")
                 include("ogc_results_tests.jl")
-                include("chunking_tests.jl")
-                include("fanout_tests.jl")
+                # config_tests.jl leaves the pinned API_USGS_* variables unset, and these
+                # tests count requests and concurrency, so they pin them again.
+                isolated_environment() do
+                    include("chunking_tests.jl")
+                    include("fanout_tests.jl")
+                end
                 include("manifest_tests.jl")
                 include("live_support_tests.jl")
                 # Last: loading GeoDataFrames switches on its extensions for later tests.
