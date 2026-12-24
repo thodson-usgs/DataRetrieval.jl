@@ -1,18 +1,18 @@
-# Queries that run while the package is precompiled, so that their code is compiled once, at
+# Two queries that run while the package is precompiled, so that their code is compiled once, at
 # installation, and not by the first query of every session. There is one for each kind of
-# reply. The JSON one serves every OGC collection: after it, others such as
-# `monitoring_locations` gain less than 0.1 s from one of their own. The CSV one serves WQP too.
+# reply. The JSON one serves every OGC collection: after it, `monitoring_locations` gains less
+# than 0.1 s from a query of its own. The CSV one serves WQP too.
 #
 # What the package's globals hold at the end of this file is saved with the compiled code, and
 # every session starts from it. So the queries must leave no trace of the user or of having run:
 #
 #   - They get canned replies, so nothing is sent and no client is made.
-#   - They run without the user's settings, with the environment's hidden and no configuration
-#     file. A key would be on its way into the saved file, and a mistake in a setting would
-#     stop the installation.
-#   - The progress line is written to a buffer and has no `target_url`. On the default stream,
-#     which may be a terminal, it could show a one-time hint, which no session would show again.
-#   - No WQP query is run, because each of its two formats gives a warning once per session.
+#   - They run with the settings of the environment hidden and no configuration file. A key that
+#     a query reads can end up in the saved file, and a mistake in a setting would stop the
+#     installation.
+#   - The progress line goes to a buffer. The default stream can be the terminal of the
+#     installation, where a query may also show a hint that is given only once.
+#   - No WQP query is run, because it gives a warning that is given only once.
 
 using PrecompileTools: @setup_workload, @compile_workload
 
