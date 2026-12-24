@@ -62,7 +62,8 @@ using Test
 
 export FakeHTTP, UnexpectedRequest, RecordedRequest, with_fake, queue!, reply,
        connect_error, requests, last_request, sleeps, advance!, header, bodystring,
-       query_params, read_fixture, isolated_environment, texts_held
+       query_params, read_fixture, isolated_environment, FakeTTY,
+       texts_held
 
 const FIXTURE_DIR = joinpath(@__DIR__, "fixtures")
 
@@ -262,6 +263,15 @@ read_fixture(name::AbstractString) = read(joinpath(FIXTURE_DIR, name))
 
 """How many texts `column` holds in memory. Two equal ones at two addresses count twice."""
 texts_held(column) = length(unique(pointer.(skipmissing(column))))
+
+"""A stand-in for a terminal, where the progress line is drawn by default. `buf` has the text."""
+struct FakeTTY <: IO
+    buf::IOBuffer
+end
+DataRetrieval._is_tty(::FakeTTY) = true
+Base.write(io::FakeTTY, x::UInt8) = write(io.buf, x)
+Base.unsafe_write(io::FakeTTY, p::Ptr{UInt8}, n::UInt) = unsafe_write(io.buf, p, n)
+Base.flush(::FakeTTY) = nothing
 
 """
     isolated_environment(f)

@@ -90,7 +90,7 @@ function BulkQuery(collection::AbstractString, monitoring_location_id; time=noth
                "select locations with another argument, e.g., state=\"OH\".")
     fixed, revisable = given(_FIXED_FILTERS), given(layout.revisable)
     _refuse_comma_joined(["monitoring_location_id" => something(ids, String[]); fixed; revisable])
-    start, stop = _bulk_bounds(time, collection, layout.dated)
+    start, stop = _bulk_bounds(time, layout.dated)
     return BulkQuery(collection, layout, something(ids, String[]), selected_by, fixed, revisable,
                      start === stop === nothing ? nothing : time, start, stop, skip_geometry,
                      ssl_check, now)
@@ -113,9 +113,8 @@ _by_location(q::BulkQuery) = !isempty(q.selected_by)
 
 # The bounds of `time`. A `DateTime` holds milliseconds, so a bound with microseconds is
 # moved inward. The daily API reads the UTC date of a bound, so a time of day is dropped.
-function _bulk_bounds(time, collection::AbstractString, dated::Bool)
-    _refuse_duration(time; service="bulk $collection")
-    sides = _date_sides(time; name="time", single_value_hint=_INSTANT_HINT)
+function _bulk_bounds(time, dated::Bool)
+    sides = _date_sides(time; name="time", durations=false)
     sides === nothing && return nothing, nothing
     function bound(side, div)
         _is_open_bound(side) && return nothing

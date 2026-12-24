@@ -103,6 +103,25 @@ rt_auto(f) = with_config(f, Configuration(:waterdata; auto_routing=true))
         end
     end
 
+    @testset "auto takes a period and a range of dates as the API does" begin
+        days = Date(2026, 1, 1):Day(1):Date(2026, 1, 2)
+        for (getter, collection, range) in (
+                (daily, "daily", "2026-01-01/2026-01-02"),
+                (continuous, "continuous", "2026-01-01T00:00:00Z/2026-01-02T23:59:59.999999Z"))
+            for (time, sent) in (Day(7) => "P7D", days => range)
+                with_fake() do fake
+                    bk_api!(fake, bk_page(bk_feature(time="2026-01-01")); collection)
+                    rt_auto(() -> getter(; monitoring_location_id="USGS-01", time))
+                    @test bk_time(only(bk_items(fake, collection))) == sent
+                end
+            end
+        end
+        # The files cannot answer a period, and are worth it for a long range.
+        @test last(routed(; monitoring_location_id=RT_HUNDRED, time=Day(7))) === :api
+        @test last(routed(; monitoring_location_id=RT_HUNDRED,
+                          time=Date(1990, 1, 1):Day(1):Date(2025, 12, 31))) === :files
+    end
+
     @testset "auto keeps the id that properties names" begin
         for name in ("id", "daily_id")
             df, path = routed(; monitoring_location_id=RT_HUNDRED, properties=[name, "value"])

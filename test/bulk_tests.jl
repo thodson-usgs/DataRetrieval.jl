@@ -162,6 +162,24 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
             end
         end
 
+        @testset "a range of dates holds the whole of its last day" begin
+            days = Date(2020, 1, 1):Day(1):Date(2020, 1, 2)
+            with_fake() do fake
+                bk_daily!(fake, [bp_row(time=Date(2020, 1, d), value="$d") for d in 1:3])
+                bk_api!(fake)
+                df, _ = daily(monitoring_location_id="USGS-01", time=days, skip_geometry=true)
+                @test df.time == collect(days)
+            end
+            with_fake() do fake
+                bk_pair!(fake; historical=(; time=DateTime(2020, 1, 2, 23, 45)), current=(; time=DateTime(2020, 1, 3)))
+                bk_api!(fake; collection="continuous")
+                df, _ = continuous(monitoring_location_id="USGS-01", time=days, skip_geometry=true)
+                @test df.time == [DateTime(2020, 1, 2, 23, 45)]
+                @test all(r -> bk_time(r) == "2020-01-01T00:00:00Z/2020-01-02T23:59:59.999999Z",
+                          bk_items(fake, "continuous"))
+            end
+        end
+
         @testset "a revision on the first day of a time with an hour is kept" begin
             # The API reads the date of a daily bound. Comparing midnight with the hour would
             # drop the revision and keep the file's stale copy.
@@ -744,7 +762,9 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
                 message(; kwargs...) = (e = try daily(; kwargs...) catch e e end; @test e isa ArgumentError; e.msg)
                 @test occursin("monitoring_location_id is required", message())
                 @test occursin("empty list", message(monitoring_location_id=String[]))
-                @test occursin("durations", message(monitoring_location_id="USGS-01", time="P7D"))
+                for time in ("P7D", Day(7))
+                    @test occursin("durations", message(; monitoring_location_id="USGS-01", time))
+                end
                 @test_throws ArgumentError daily(monitoring_location_id="01646500")
                 @test isempty(requests(fake))
             end

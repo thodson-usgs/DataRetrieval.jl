@@ -13,7 +13,8 @@
 
 import DataFrames: AbstractDataFrame
 import ..resume!, ..partial_results, ..completed_chunks, ..FanOutInterrupted,
-       ..DataRetrievalError, ..Metadata, .._is_blank, .._parse_iso8601, .._utc
+       ..DataRetrievalError, ..Metadata, .._is_blank, .._iso_duration, .._parse_iso8601,
+       .._utc
 
 """
     NearestResponseError(message)
@@ -120,19 +121,6 @@ function _duration_ms(text::AbstractString)
     return m[1] === nothing ? ms : -ms
 end
 
-# `ms` milliseconds as an ISO 8601 duration to paste back into a call (`PT7M30S`).
-function _iso_duration(ms::Integer)
-    total = abs(ms)
-    days, rest = divrem(total, 86_400_000)
-    hours, rest = divrem(rest, 3_600_000)
-    minutes, rest = divrem(rest, 60_000)
-    seconds = rest / 1000
-    clock = string(hours > 0 ? "$(hours)H" : "", minutes > 0 ? "$(minutes)M" : "",
-                   seconds > 0 || (days == 0 && hours == 0 && minutes == 0) ?
-                       "$(isinteger(seconds) ? Int(seconds) : seconds)S" : "")
-    return string("P", days > 0 ? "$(days)D" : "", isempty(clock) ? "" : "T", clock)
-end
-
 # Only a fixed-length period is a window: `Dates.toms` would turn a month into 30.44 days.
 _window_ms(x::Dates.FixedPeriod) = Dates.toms(x)
 _window_ms(x::Dates.CompoundPeriod) =
@@ -157,7 +145,7 @@ function _nearest_window(window)
         example)))
     ms < 0 && throw(ArgumentError(string(
         "window must not be negative; it already extends both before and after each ",
-        "target. Drop the sign, e.g. window=", repr(_iso_duration(ms)), ".")))
+        "target. Drop the sign, e.g. window=", repr(_iso_duration(Millisecond(-ms))), ".")))
     return Millisecond(ms)
 end
 
