@@ -265,12 +265,14 @@ end
     @testset "each time series at a location is matched on its own observations" begin
         # Discharge and gage height at USGS-06904500 on 2024-06-01. Matched by location, one
         # of them was dropped, and `:mean` gave 589.4575, the average of all four values.
-        site, times = "USGS-06904500", ("2024-06-01T12:00:00Z", "2024-06-01T12:15:00Z")
-        rows = [(t, value, site, unit, unit) for (t, values) in zip(times, ((1180, 3.92), (1170, 3.91)))
-                                             for (value, unit) in zip(values, ("ft^3/s", "ft"))]
+        site = "USGS-06904500"
+        rows = [("2024-06-01T12:00:00Z", 1180, site, "ft^3/s", "discharge"),
+                ("2024-06-01T12:00:00Z", 3.92, site, "ft", "stage"),
+                ("2024-06-01T12:15:00Z", 1170, site, "ft^3/s", "discharge"),
+                ("2024-06-01T12:15:00Z", 3.91, site, "ft", "stage")]
         for (on_tie, values) in ((:first, [1180, 3.92]), (:last, [1170, 3.91]), (:mean, [1175, 3.915]))
             df = _nearest([DateTime(2024, 6, 1, 12, 7, 30)], rows; site=site, on_tie=on_tie)
-            @test df.unit_of_measure == ["ft^3/s", "ft"]
+            @test df.time_series_id == ["discharge", "stage"]
             @test df.value ≈ values
         end
         # Two gage heights at USGS-06891080, in one unit. The second has nothing near the

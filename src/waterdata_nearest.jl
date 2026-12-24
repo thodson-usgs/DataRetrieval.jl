@@ -5,9 +5,8 @@
 # window `(time >= t-window AND time <= t+window)` is built for each target and the
 # windows are joined by `OR` into one CQL filter, so a list of targets is one query that
 # `continuous` splits and fans out like any other (a long list is many requests). The
-# observation closest to each target is then picked, for each time series. Python's main
-# 40407228 picks it for each location, which drops all but one of the series there and
-# averages values of different parameters.
+# observation closest to each target is then picked, for each time series (in Python, at
+# that commit, for each location).
 #
 # Python wraps an interrupted call in a `_NearestCall` so that a resume returns the
 # nearest-shaped result. `NearestCall` does the same for `resume!`. Python names the
