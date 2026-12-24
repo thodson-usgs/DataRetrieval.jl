@@ -95,10 +95,10 @@ const _GEOMETRY_ARGUMENTS = ("bbox", "skip_geometry")
 # v0, with a warning, until v0 is retired. Each maps to what to use instead; `state`
 # resolves to `state_name` first, so that entry covers both.
 const _V0_ONLY_FILTERS = (
-    "begin_utc" => "begin=...",
-    "end_utc" => "end=...",
-    "state_name" => "combined_metadata({name}=...)",
-    "hydrologic_unit_code" => "combined_metadata(hydrologic_unit_code=...)",
+    "begin_utc" => "`start=...` (the column is `begin`)",
+    "end_utc" => "`stop=...` (the column is `end`)",
+    "state_name" => "`combined_metadata({name}=...)`",
+    "hydrologic_unit_code" => "`combined_metadata(hydrologic_unit_code=...)`",
 )
 # The date USGS set for retiring v0 (https://waterdata.usgs.gov/blog/api-v1-release/).
 const _V0_REMOVAL = "2027-06-01"
@@ -123,12 +123,32 @@ end
 
 const _ACCEPTED = Dict(c => _accepted_arguments(c) for c in keys(_QUERYABLES))
 
-# Refuse an argument the collection does not take, before any request is sent. An argument
-# whose value is `nothing` is not given, so a wrapper can forward its optional arguments.
+# The second names of the filters `begin` and `end`, which are reserved words in Julia.
+# `range` in Base uses the same two.
+const _FILTER_ALIASES = (start=:begin, stop=:end)
+
+# The arguments given to a getter of `collection`, in their order, with `start` and `stop`
+# under the service's names. A collection without those filters keeps them as they are, to be
+# refused as any unknown argument is. An argument whose value is `nothing` is not given, so a
+# wrapper can forward its optional arguments.
+function _service_names(collection::AbstractString, kwargs)
+    given = Pair{Symbol,Any}[k => v for (k, v) in pairs(kwargs) if v !== nothing]
+    for (alias, name) in pairs(_FILTER_ALIASES)
+        String(name) in _QUERYABLES[collection] || continue
+        i = findfirst(p -> first(p) === alias, given)
+        i === nothing && continue
+        any(p -> first(p) === name, given) && throw(ArgumentError(
+            "`$alias` and `$name` are two names of one filter of the $collection " *
+            "collection. Pass one of them, such as $alias=\"2024-01-01/..\"."))
+        given[i] = name => last(given[i])
+    end
+    return (; given...)
+end
+
+# Refuse an argument the collection does not take, before any request is sent.
 function _check_collection_arguments(collection::AbstractString, kwargs)
     accepted = _ACCEPTED[collection]
-    unknown = sort!(String[String(k) for (k, v) in pairs(kwargs)
-                           if v !== nothing && String(k) ∉ accepted])
+    unknown = sort!(String[String(k) for k in keys(kwargs) if String(k) ∉ accepted])
     isempty(unknown) && return nothing
     if !_is_spatial(collection)
         geometric = filter(in(_GEOMETRY_ARGUMENTS), unknown)
@@ -179,7 +199,7 @@ function _warn_v0_routing(names, state_given::Bool)
         spelled = name == "state_name" && state_given ? "state" : name
         replacement = replace(replacements[name], "{name}" => spelled)
         @warn("The '$spelled' argument of series_metadata is deprecated and will be " *
-              "removed on or after $_V0_REMOVAL; use `$replacement` instead. v1 of the " *
+              "removed on or after $_V0_REMOVAL; use $replacement instead. v1 of the " *
               "Water Data API has no such field, so this call is sent to v0.",
               _group = :deprecation)
     end
@@ -200,6 +220,7 @@ A `time-series-metadata` call that names a field v1 dropped goes to v0 (see
 function _collection_get(collection::AbstractString, include_id::Bool=true; ssl_check=true,
                          no_paging=false, max_rows=nothing, convert_type=true, kwargs...)
     _refuse_credential_keywords(keys(kwargs))
+    kwargs = _service_names(collection, kwargs)
     _check_collection_arguments(collection, kwargs)
     max_rows = _validated_max_rows(max_rows)
     output_id = _OUTPUT_ID_BY_COLLECTION[String(collection)]
@@ -219,12 +240,15 @@ const _GETTER_ARGUMENTS = """
 Every filter is a keyword argument named as in the service, and a list of values returns
 the rows of each value (it is sent as a CQL2 `in` predicate). `WaterData.queryables(collection)`
 lists the filters of a collection; an argument the collection does not take throws an
-`ArgumentError`. A time filter (`time`, `last_modified`, `begin`, `end`) takes a `Date`, a
+`ArgumentError`. A time filter (`time`, `last_modified`, `start`, `stop`) takes a `Date`, a
 `DateTime`, an ISO 8601 string, a start and an end (`["2024-01-01", nothing]`), a range of
 days (`Date(2024, 1, 1):Day(1):Date(2024, 1, 31)`) or a period that ends now (`Day(7)`, or
 the ISO 8601 duration `"P7D"`). Times are UTC. A `Date` is midnight, except that a range of
-days includes the whole of its last one. `begin` and `end` are Julia keywords, so write them
-`var"begin"="2024-01-01"`.
+days includes the whole of its last one.
+
+`start` and `stop` are the filters that the service names `begin` and `end`. Those are
+reserved words in Julia, and would have to be written `var"begin"` and `var"end"`. Result
+columns, `properties` and `queryables` keep the service's names.
 
 Arguments that shape the query rather than filter it:
 
@@ -322,8 +346,8 @@ and `end` (UTC). `state` is taken as in [`monitoring_locations`](@ref).
 
 v1 of the API dropped `begin_utc`, `end_utc`, `state_name` and `hydrologic_unit_code`
 from this collection. A call that names one, as a filter or in `properties`, is sent to
-v0 with a warning, until v0 is retired on or after 2027-06-01. Use `begin` and `end`, and
-[`combined_metadata`](@ref) for state and hydrologic unit.
+v0 with a warning, until v0 is retired on or after 2027-06-01. Filter with `start` and
+`stop` instead, and use [`combined_metadata`](@ref) for state and hydrologic unit.
 
 $_GETTER_ARGUMENTS
 """
@@ -356,8 +380,9 @@ field_metadata(; kwargs...) = _collection_get("field-measurements-metadata"; kwa
 Get the text explanation of each revision made to approved time-series data, from
 `time-series-revisions`. The collection has no geometry, so `bbox` and `skip_geometry`
 throw an `ArgumentError` and the result has no `geometry` column. The record's id is
-`time_series_revision_id`. To find the revisions to an interval, give `begin` an open
-start and `end` an open end: `var"begin"="../2020-01-01", var"end"="2018-01-01/.."`.
+`time_series_revision_id`. To find the revisions to a stretch of time, ask for those that
+start before its end and stop after its start. For 2018 and 2019 that is
+`start="../2020-01-01", stop="2018-01-01/.."`.
 
 $_GETTER_ARGUMENTS
 """
