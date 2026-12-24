@@ -117,6 +117,24 @@ df, _ = WaterData.time_series_revisions(monitoring_location_id="USGS-01646500",
 These changes are not backward compatible. The package is not yet registered, so they are
 listed here for the release notes.
 
+Every service:
+
+- **The second value a getter returns is a [`Metadata`](@ref DataRetrieval.Metadata)**, not an
+  `HTTP.Response`. It has the `url`, the `elapsed` seconds and the `headers`, and no `status`
+  or `body`: a reply that is not a success throws.
+- **A failed request throws an error of this package**, such as `RateLimited` or
+  `ServiceUnavailable`, all of them a `DataRetrievalError`. Code that catches
+  `HTTP.Exceptions.StatusError`, or the `ErrorException` that `NLDI` threw, must catch
+  `HTTPStatusError` instead.
+- **Codes in a CSV result are text.** `WQP` and `samples` columns such as `USGSpcode` and
+  `HUCEightDigitCode` used to be read as numbers, which dropped their leading zeros.
+
+Water Data:
+
+- **Times are in UTC, and a date is a `Date`.** The offset of a time used to be dropped, so
+  `2026-01-01T05:00:00-05:00` was read as 05:00; it is now 10:00. A time with a fraction of a
+  second used to be `missing`. `daily` returns `time` as a `Date`; it was a `DateTime` at
+  midnight.
 - **The package requests v1 of the Water Data OGC API** (`api.waterdata.usgs.gov/ogcapi/v1`),
   which USGS now serves by default. v0 stays online until June 2027;
   `with_config(Configuration(:waterdata; api_version="v0"))` or `api_version = "v0"` in the
@@ -155,13 +173,27 @@ listed here for the release notes.
   returns it. It was `Any`. A column of lists that are not all text is still `Any`.
 - **`data` follows the same path as the getters**: it takes `state`, refuses unknown
   arguments, and `cql=` is handled as `cql` handles it.
-- **`ratings` searches the catalog the way `search_items` does.** A list of more than about
-  70 locations is split across searches that each fit the catalog's 2,094-character URL
-  limit, so a long list no longer fails with an HTTP 403. A list that cannot be split to fit
-  raises `Unchunkable`. An empty `monitoring_location_id` vector raises instead of searching,
-  and a `limit` that is not a positive integer raises.
+- **`ratings` and `search_items` are new.** They read the STAC catalog, which limits a URL to
+  2,094 characters, so a long list of locations is split across several searches.
 - **`stac_api_key`** is a new setting (`STAC_USGS_PAT`). Catalog and file requests (`/stac/`
   and `/stac-files/`) are sent it in place of `api_key`, and use `api_key` when it is not set.
   `show_configuration` reports it without its value.
 - **`max_rows` and `convert_type`** are arguments of every collection getter. `max_rows`
   must be a positive integer.
+- **`samples` has Python's argument names**, for example `bbox` for `bounding_box`. An earlier
+  name throws an `ArgumentError` that gives the new one. A list is sent as one parameter for
+  each value; it used to be one value joined with commas. The result gains a UTC
+  `<prefix>DateTime` column for each date, time and time zone, and is sorted by
+  `Activity_StartDateTime`.
+- **Large queries can read published files.** `bulk_daily`, `bulk_continuous` and the settings
+  `max_result_size` and `auto_routing` are new. `auto_routing` is off unless you set it; with it
+  on, `daily` and `continuous` have no id column. See [Bulk data](bulk.md).
+
+Water Quality Portal and NLDI:
+
+- **`WQP.results` is sorted by activity start** and gains the same `<prefix>DateTime` columns.
+  With `legacy=false` it asks for the `fullPhysChem` profile unless you name one.
+- **`WQP` refuses an unknown `dataProfile`**, `zip="yes"` and an argument named like a
+  credential, with an `ArgumentError`.
+- **`NLDI` throws when it cannot fetch the list of data sources.** It used to check the
+  arguments against a fixed list instead.
