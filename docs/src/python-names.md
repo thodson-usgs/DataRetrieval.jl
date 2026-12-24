@@ -18,6 +18,8 @@ argument names are Python's.
 | `get_field_measurements_metadata` | `field_metadata` |
 | `get_field_measurements` | `field_measurements` |
 | `get_channel` | `channel_measurements` |
+| `get_peaks` | `peaks` |
+| `get_nearest_continuous` | `nearest_continuous` |
 | `get_time_series_methods` | `time_series_methods` |
 | `get_time_series_revisions` | `time_series_revisions` |
 | `get_cql` | `cql` |
@@ -73,6 +75,16 @@ listed here for the release notes.
   `WaterData.METADATA_COLLECTIONS` and `WaterData.OGC_COLLECTIONS` are derived from the id
   maps in `src/waterdata_collections.jl`, and `OGC_COLLECTIONS` now also holds
   `time-series-methods` and `time-series-revisions`.
+- **`field_measurements` returns `time` as a `Date`**, with the time of day beside it as the
+  text column `time_of_day` (`"16:00:27+00:00"`, missing when unknown). v1 of the service
+  sends the two separately, and Python's split is kept. `peaks` has the same two columns.
+- **`peaks` and `nearest_continuous` are new** (Python's `get_peaks` and
+  `get_nearest_continuous`). `nearest_continuous` differs from Python in what Julia's types
+  make natural: `on_tie` is a symbol (`:first`, `:last`, `:mean`; a string is accepted),
+  `window` is an ISO 8601 duration, a clock (`"00:07:30"`) or a `Dates` period rather than
+  anything pandas parses, targets are `DateTime`s, `Date`s or ISO 8601 strings, and the
+  positions in an error message count from 1. A failure raises `ArgumentError`, where Python
+  raises `ValueError` or `TypeError`.
 - **`data` follows the same path as the getters**: it takes `state`, refuses unknown
   arguments, and `cql=` is handled as `cql` handles it.
 - **`ratings` searches the catalog the way `search_items` does.** A list of more than about

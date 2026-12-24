@@ -281,5 +281,7 @@ include("statistics.jl")
 include("catalog.jl")
 include("bulk_urls.jl")
 include("ratings.jl")
+include("waterdata_measurements.jl")
+include("waterdata_nearest.jl")
 
 end

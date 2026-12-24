@@ -108,6 +108,28 @@ function drainage_area_check(ws)
     return !ismissing(v) && v > 0 ? nothing : "DRNAREA is not positive: $v"
 end
 
+# The continuous value nearest each target time, and how far each is from its target. A
+# 15-minute gage has a reading within 7.5 minutes of any time its record covers.
+function nearest_call(targets; kwargs...)
+    df, _ = WaterData.nearest_continuous(targets; monitoring_location_id="USGS-06904500",
+                                         parameter_code="00065", skip_geometry=true, kwargs...)
+    return df
+end
+
+function nearest_summary(targets; window=Millisecond(450_000), kwargs...)
+    df = nearest_call(targets; window=window, kwargs...)
+    return (rows=nrow(df), targets=length(unique(df.target_time)),
+            columns="target_time" in names(df),
+            worst=isempty(df) ? Millisecond(0) : maximum(abs.(df.time .- df.target_time)),
+            window=Millisecond(window))
+end
+
+nearest_ok(r) = !r.columns ? "the result has no target_time column" :
+    r.rows == 0 ? "no target found an observation" :
+    r.rows != r.targets ? "$(r.rows) rows for $(r.targets) targets, expected one each" :
+    r.worst > r.window ? "an observation is $(r.worst) from its target, over the window" :
+    nothing
+
 const OGC_MONITORING_COLUMNS = ("monitoring_location_id", "parameter_code", "value")
 
 # `limit` is the rows in a page, not a cap, so a query that wants a sample also passes
@@ -347,11 +369,23 @@ const SMOKE_QUERIES = SmokeQuery[
         () -> WaterData.field_measurements(monitoring_location_id=GAGE,
                                            time="2025-01-01/2025-10-01",
                                            skip_geometry=true, limit=10, no_paging=true),
-        frame(OGC_MONITORING_COLUMNS..., "field_measurement_id")),
+        typed_frame(OGC_MONITORING_COLUMNS..., "field_measurement_id", "time_of_day";
+                    types=("value" => Float64, "time" => Date))),
     SmokeQuery(WaterData.channel_measurements,
         () -> WaterData.channel_measurements(monitoring_location_id="USGS-02238500",
                                              skip_geometry=true, limit=10, no_paging=true),
         frame("monitoring_location_id", "channel_measurements_id")),
+    SmokeQuery(WaterData.nearest_continuous,
+        () -> nearest_summary([DateTime(2025, 1, 1, 6, 7, 12), DateTime(2025, 1, 1, 12, 0, 31)]),
+        summary_check(nearest_ok); label="two off-grid times"),
+    SmokeQuery(WaterData.nearest_continuous,
+        () -> nearest_summary([DateTime(2025, 1, 1) + Hour(h) + Second(31) for h in 0:299]),
+        summary_check(nearest_ok); label="a list of targets long enough to be split"),
+    SmokeQuery(WaterData.peaks,
+        () -> WaterData.peaks(monitoring_location_id="USGS-02238500", parameter_code="00060",
+                              skip_geometry=true, limit=10, no_paging=true),
+        typed_frame("monitoring_location_id", "parameter_code", "value", "water_year", "peak_id";
+                    types=("value" => Float64,))),
     SmokeQuery(WaterData.field_metadata,
         () -> WaterData.field_metadata(monitoring_location_id="USGS-02238500",
                                        skip_geometry=true, limit=10, no_paging=true),

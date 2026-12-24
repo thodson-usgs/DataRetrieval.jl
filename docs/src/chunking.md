@@ -71,6 +71,10 @@ end
   raised as itself and has no `call`. When several pieces fail, the error raised is the
   lowest-numbered piece's among the failures that are not transient, else among the
   transient ones, so it does not depend on which failed first.
+- [`WaterData.nearest_continuous`](@ref) works the same way, with one difference. Its list
+  of targets is one long filter, split at its `OR`s into pieces. The error's `partial` and
+  `partial_results(e.call)` hold the *nearest rows* of the finished pieces, and `resume!`
+  returns the final nearest rows, not the continuous rows they were chosen from.
 - [`WaterData.ratings`](@ref) works the same way: its search and its downloads are
   pieces, and a 429 on a download is resumable and never skipped.
 - [`WaterData.search_items`](@ref) and [`WaterData.bulk_urls`](@ref) search the STAC catalog
