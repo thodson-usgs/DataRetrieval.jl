@@ -21,7 +21,7 @@ using HTTP
 
 export SmokeQuery, Outcome, QueryTimeout, frame, keys_present, run_query,
        service_of, query_id, by_turns, tally, starved_services, format_summary,
-       public_request_functions, uncovered_functions, LiveSettings, live_settings
+       public_functions, public_request_functions, uncovered_functions, LiveSettings, live_settings
 
 """One small live query for one public function, and the check on its result."""
 struct SmokeQuery
@@ -49,7 +49,7 @@ hourly quota can run out partway, and this leaves some of every service checked.
 function by_turns(queries)
     seen = Dict{Symbol,Int}()
     turns = map(q -> seen[service_of(q)] = get(seen, service_of(q), 0) + 1, queries)
-    return queries[sortperm(turns; alg=MergeSort)]
+    return queries[sortperm(turns)]
 end
 
 """
@@ -218,13 +218,12 @@ end
 const NO_REQUEST = Set(["WQP.url", "StreamStats.basin"])
 
 """
-    public_request_functions()
+    public_functions()
 
 The public functions of every exported service module (`WaterData`, `WQP`, `NLDI`
-and any later one) that make a request, as `"Module.function"` names. The `NWIS`
-stub only throws, so it is left out.
+and any later one), as `"Module.function"` names. The `NWIS` stub only throws, so it is left out.
 """
-function public_request_functions()
+function public_functions()
     found = String[]
     for modname in names(DataRetrieval)
         m = getfield(DataRetrieval, modname)
@@ -238,8 +237,11 @@ function public_request_functions()
             push!(found, string(modname, ".", n))
         end
     end
-    return sort!(setdiff(found, NO_REQUEST))
+    return sort!(found)
 end
+
+"""The public functions that make a request."""
+public_request_functions() = setdiff(public_functions(), NO_REQUEST)
 
 """Public request functions that have no query in `queries`."""
 uncovered_functions(queries) =

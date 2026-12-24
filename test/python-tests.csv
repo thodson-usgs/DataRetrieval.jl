@@ -936,22 +936,22 @@ ticket,file,test,live,source,changed_by,status,julia_test,reason
 21,waterdata_routing_test.py,test_without_pyarrow_a_closed_time_at_the_apis_limit_pages_the_api,,#476,,ported,parquet_stub_tests.jl::without the reader a closed time at the API's limit pages the API,
 21,waterdata_routing_test.py,test_without_pyarrow_a_time_only_the_files_answer_raises_before_any_request,,#476,,ported,parquet_stub_tests.jl::without the reader a time only the files answer raises before any request,
 21,waterdata_routing_test.py,test_without_pyarrow_the_files_path_pages_the_api_and_warns,,#476,,ported,parquet_stub_tests.jl::without the reader the files path pages the API and warns,
-22,architecture_test.py,test_active_service_exports_are_explicit,,main,,ported,quality_tests.jl::every exported name has a docstring,
+22,architecture_test.py,test_active_service_exports_are_explicit,,main,,ported,quality_tests.jl::Aqua,
 22,architecture_test.py,test_adr_references_resolve_to_a_record,,main,,n/a,,The Julia package keeps no decision records.
 22,architecture_test.py,test_api_facade_exports_exactly_the_family_union,,main,,n/a,,There is no facade module: the getters are defined in WaterData itself.
-22,architecture_test.py,test_config_is_a_standard_library_only_leaf,,main,,ported,architecture_tests.jl::the errors and the configuration need only the standard library and TOML,
-22,architecture_test.py,test_credential_policy_has_one_definition,,main,,ported,architecture_tests.jl::no service is named below the adapters,
+22,architecture_test.py,test_config_is_a_standard_library_only_leaf,,main,,ported,architecture_tests.jl::the package keeps to its layers,
+22,architecture_test.py,test_credential_policy_has_one_definition,,main,,ported,architecture_tests.jl::the package keeps to its layers,
 22,architecture_test.py,test_default_header_calls_are_target_scoped,,main,,n/a,,_default_headers(url) has no method without the destination.
 22,architecture_test.py,test_each_family_getter_has_exactly_one_home,,main,,n/a,,"The getters share one module, where a name has one definition."
 22,architecture_test.py,test_engine_request_import_surface_does_not_grow,,main,,n/a,,The OGC files share one module and import nothing from each other.
-22,architecture_test.py,test_exceptions_has_no_runtime_third_party_dependency,,main,,ported,architecture_tests.jl::the errors and the configuration need only the standard library and TOML,
+22,architecture_test.py,test_exceptions_has_no_runtime_third_party_dependency,,main,,ported,architecture_tests.jl::the package keeps to its layers,
 22,architecture_test.py,test_fan_out_plans_are_sized_and_repeatably_iterable,,main,,n/a,,A FanOut collects its chunks into a vector when it is made.
-22,architecture_test.py,test_ngwmn_uses_ogc_facade,,main,,ported,ngwmn_tests.jl::the OGC code names no NGWMN,
-22,architecture_test.py,test_nwdc_does_not_reimplement_fan_out_orchestration,,main,,ported,architecture_tests.jl::one executor runs every fan-out,
-22,architecture_test.py,test_ogc_request_construction_does_not_execute_http,,main,,ported,architecture_tests.jl::only the transport sends requests,
-22,architecture_test.py,test_ratings_drives_http_through_the_shared_executor,,main,,ported,architecture_tests.jl::one executor runs every fan-out,
-22,architecture_test.py,test_runtime_import_graph_is_acyclic,,main,,ported,architecture_tests.jl::a layer uses only the layers below it,
-22,architecture_test.py,test_transport_is_execution_policy_only,,main,,ported,architecture_tests.jl::every source file is in one layer,
+22,architecture_test.py,test_ngwmn_uses_ogc_facade,,main,,ported,ngwmn_tests.jl::the adapter uses the shared OGC code,
+22,architecture_test.py,test_nwdc_does_not_reimplement_fan_out_orchestration,,main,,ported,architecture_tests.jl::the package keeps to its layers,
+22,architecture_test.py,test_ogc_request_construction_does_not_execute_http,,main,,ported,architecture_tests.jl::the package keeps to its layers,
+22,architecture_test.py,test_ratings_drives_http_through_the_shared_executor,,main,,ported,architecture_tests.jl::the package keeps to its layers,
+22,architecture_test.py,test_runtime_import_graph_is_acyclic,,main,,ported,architecture_tests.jl::the package keeps to its layers,
+22,architecture_test.py,test_transport_is_execution_policy_only,,main,,ported,architecture_tests.jl::every file of the package's own namespace is in one layer,
 22,architecture_test.py,test_waterdata_api_is_a_logic_free_compatibility_facade,,main,,n/a,,There is no facade module: the getters are defined in WaterData itself.
 22,architecture_test.py,test_waterdata_utils_is_not_an_ogc_reexport_hub,,main,#479,n/a,,No module re-exports the OGC layer; architecture_tests.jl checks the layers.
 22,contracts/removed_modules_test.py,test_nwis_attribute_access_names_the_replacement_and_the_pin,,main,,ported,nwis_tests.jl::NWIS removed,

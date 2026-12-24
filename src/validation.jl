@@ -127,3 +127,17 @@ function _reject_together(values; context::AbstractString="", remedy::AbstractSt
     throw(ArgumentError(string(_render_names(supplied), " cannot be combined",
                                _qualify(context; prefix=" -- "), ". ", fix)))
 end
+
+# A name a caller guesses a credential goes in, such as `api_key=`, is refused where a
+# function forwards unknown keywords to a service as query parameters, because a URL is
+# retained by proxies, logs and metadata. A usability check, not a security control: it
+# turns a plausible guess into an error naming the way that keeps the key out of the URL.
+function _refuse_credential_keywords(names)
+    forbidden = sort!([string(n) for n in names if _is_credential_name(string(n))])
+    isempty(forbidden) && return nothing
+    spellings = join(("$n=" for n in forbidden), ", ")
+    throw(ArgumentError(
+        "Credentials cannot be passed as query parameters ($spellings); wrap the call " *
+        "in `with_config(api_key=...) do ... end`, call `set_token!`, or set the " *
+        "$(_ENV_VARS[:api_key]) environment variable."))
+end

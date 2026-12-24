@@ -35,10 +35,6 @@ import .._custom_get as _transport_get, .._request as _transport_request
 _custom_get(url; kwargs...) = _transport_get(url; adapter=:waterdata, kwargs...)
 _request(method, url; kwargs...) = _transport_request(method, url; adapter=:waterdata, kwargs...)
 
-const BASE_URL = "https://api.waterdata.usgs.gov/samples-data"
-const OGC_BASE_URL = "https://api.waterdata.usgs.gov/ogcapi/v1"
-const STATS_BASE_URL = "https://api.waterdata.usgs.gov/statistics/v0"
-
 include("waterdata_collections.jl")
 
 # The collections `data` and `cql` accept, each with the id column its API `id` is renamed

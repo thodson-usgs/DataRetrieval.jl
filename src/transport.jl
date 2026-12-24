@@ -182,6 +182,19 @@ _header(r::_Reply, name::AbstractString) = _header(r.headers, name)
 
 _metadata(r::_Reply) = Metadata(r.url, r.elapsed, r.headers)
 
+# Names that mark a query parameter as a credential, by substring of the name
+# without separators: `x_api_key` and `access-token` both match.
+# A short name such as `sig` is matched whole, since as a substring it would also hide
+# `siteTypeDesignation` and `assignment`.
+const _CREDENTIAL_MARKERS = ("apikey", "authorization", "credential", "password",
+                             "passwd", "secret", "token", "signature")
+const _CREDENTIAL_NAMES = ("auth", "key", "pat", "pw", "sig")
+
+function _is_credential_name(name::AbstractString)
+    flat = lowercase(replace(name, r"[_\-]" => ""))
+    return flat in _CREDENTIAL_NAMES || any(m -> occursin(m, flat), _CREDENTIAL_MARKERS)
+end
+
 # `user:password@` after the scheme, if any.
 _strip_userinfo(url::AbstractString) =
     replace(String(url), r"^([A-Za-z][A-Za-z0-9+.\-]*://)[^/?#]*@" => s"\1")

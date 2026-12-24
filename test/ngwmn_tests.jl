@@ -365,17 +365,9 @@ ng_items(fake, collection=nothing) = [r for r in requests(fake) if occursin("/it
         end
     end
 
-    @testset "the OGC code names no NGWMN" begin
-        # test_ngwmn_uses_ogc_facade: the adapter reaches the shared code, and the shared
-        # code carries none of the adapter's differences.
-        src = joinpath(pkgdir(DataRetrieval), "src")
-        shared = ("ogc_request.jl", "ogc_results.jl", "ogc_fanout.jl", "ogc_dates.jl",
-                  "ogc_filters.jl", "chunking.jl", "combining.jl", "fanout.jl")
-        for file in shared
-            code = join((l for l in eachline(joinpath(src, file)) if !startswith(strip(l), "#")), "\n")
-            @test !occursin(r"ngwmn"i, code)
-        end
-        ngwmn = read(joinpath(src, "NGWMN.jl"), String)
+    @testset "the adapter uses the shared OGC code" begin
+        # That the shared code names no service is checked in architecture_tests.jl.
+        ngwmn = read(joinpath(pkgdir(DataRetrieval), "src", "NGWMN.jl"), String)
         @test occursin("_ogc_request", ngwmn) && occursin("_ogc_call", ngwmn)
     end
 end

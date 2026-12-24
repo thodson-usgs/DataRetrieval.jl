@@ -1,6 +1,6 @@
 # CQL text filters. Ported from python-dataretrieval's waterdata_filters_test.py (the
 # helpers `_split_top_level_or`, `_check_numeric_filter_pitfall` and `_cql_text_literal`,
-# and how a filter is sent). The fan-out tests of that file belong to ticket 07.
+# and how a filter is sent). The fan-out tests of that file are in chunking_tests.jl.
 
 @testset "CQL filters" begin
     split_or = DataRetrieval._split_top_level_or

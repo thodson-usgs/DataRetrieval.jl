@@ -94,18 +94,17 @@ const _NONSPATIAL = ("time-series-methods", "time-series-revisions")
 
     @testset "the Water Data functions are stable" begin
         # (Python test_waterdata_exports_are_stable) Names that exist stay: a function
-        # removed or renamed fails here. A name added by a later ticket does not, because
-        # a new function breaks no caller. The names of Samples, statistics and ratings
-        # belong to the tickets that own them.
+        # removed or renamed fails here. A new name does not, because it breaks no caller.
         public = Set(last(split(n, ".")) for n in LiveSupport.public_request_functions()
                      if startswith(n, "WaterData."))
-        owned = Set(["channel_measurements", "combined_metadata", "continuous", "cql",
-                     "daily", "data", "field_measurements", "field_metadata",
-                     "latest_continuous", "latest_daily", "monitoring_locations",
-                     "nearest_continuous", "ogc_params", "ogc_requests", "peaks",
-                     "queryables", "reference_table",
-                     "series_metadata", "time_series_methods", "time_series_revisions"])
-        @test issubset(owned, public)
+        stable = Set(split("""
+            activities bulk_continuous bulk_daily bulk_urls channel_measurements codes
+            combined_metadata continuous cql daily data field_measurements field_metadata
+            latest_continuous latest_daily locations monitoring_locations nearest_continuous
+            ogc_params ogc_requests organizations peaks projects queryables ratings
+            reference_table results samples samples_summary search_items series_metadata
+            stats_date_range stats_por time_series_methods time_series_revisions"""))
+        @test issubset(stable, public)
     end
 
     @testset "no argument is added by position" begin
