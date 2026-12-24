@@ -15,18 +15,14 @@ TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 [compat]
 CSV = "1"
 DataFrames = "1.4"
+Dates = "1"
 DuckDB = "2"
 GeoDataFrames = "0.4"
 HTTP = "2.1"
 JSON = "1.8"
 ScopedValues = "1.1"
+TOML = "1"
 julia = "1.10"
-
-[extras]
-Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
-
-[targets]
-test = ["Test"]
 
 [weakdeps]
 DuckDB = "d2f5444f-75bc-4fdf-ac35-56f514c445e1"

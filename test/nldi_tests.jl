@@ -125,6 +125,19 @@ nldi_requests(fake) = [r.full_url for r in requests(fake)]
     end
     end
 
+    @testset "a configured base_url redirects every NLDI request" begin
+        # The list of feature sources too: a mirror exists because the caller cannot or should
+        # not reach the service.
+        mirror = "https://mirror.example/nldi"
+        with_nldi(; sources=false) do fake
+            queue!(fake, nldi_catalog(); match="$mirror/")
+            queue!(fake, nldi_fixture("nldi_get_basin.json"); match="$mirror/WQP/USGS-054279485/basin")
+            df, _ = with_config(() -> NLDI.basin("WQP", "USGS-054279485"), Configuration(:nldi; base_url=mirror))
+            @test nrow(df) == 1
+            @test all(startswith(mirror), nldi_requests(fake)) && length(nldi_requests(fake)) == 2
+        end
+    end
+
     @testset "search returns the feature collection unchanged" begin
     for (label, kwargs, path, fixture) in [
         ("basin", (; feature_source="WQP", feature_id="USGS-054279485", find="basin"),

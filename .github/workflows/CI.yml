@@ -43,6 +43,10 @@ jobs:
         env:
           # Offline group only: no network. The live group runs in live.yml.
           DATARETRIEVAL_TEST_GROUP: offline
+      # The minimum is a little under the share reached. Raise it when the share rises.
+      - name: Check coverage
+        if: matrix.version == '1'
+        run: julia .github/coverage.jl 97
 
   # The compat lower bounds: resolve every dependency to the oldest version Project.toml
   # allows, on the oldest Julia, and run the offline tests.

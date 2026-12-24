@@ -30,6 +30,16 @@ argument names are Python's.
 | `bulk.get_urls` | `bulk_urls` |
 | `bulk.get_daily` | `bulk_daily` |
 | `bulk.get_continuous` | `bulk_continuous` |
+| `get_samples` | `samples` |
+| `get_samples_summary` | `samples_summary` |
+| `get_codes` | `codes` |
+| `get_stats_por` | `stats_por` |
+| `get_stats_date_range` | `stats_date_range` |
+| `target_chunks(n)` | `with_config(Configuration(:waterdata; target_chunks=n))` |
+| `WaterdataConfiguration` | `Configuration(:waterdata; ...)` |
+
+`data`, `ogc_requests` and `ogc_params` are only in Julia, as are `results`, `locations`,
+`activities`, `projects` and `organizations`, which call `samples` with one `service`.
 
 ## NGWMN functions
 
@@ -47,9 +57,43 @@ argument names are Python's.
 
 | Python | Julia |
 |:--- |:--- |
+| `wqp.get_results` | `WQP.results` |
+| `wqp.what_sites` | `WQP.sites` |
+| `wqp.what_organizations` | `WQP.organizations` |
+| `wqp.what_projects` | `WQP.projects` |
+| `wqp.what_activities` | `WQP.activities` |
+| `wqp.what_detection_limits` | `WQP.detection_limits` |
+| `wqp.what_habitat_metrics` | `WQP.habitat_metrics` |
+| `wqp.what_project_weights` | `WQP.project_weights` |
+| `wqp.what_activity_metrics` | `WQP.activity_metrics` |
+| `wqp.wqp_url`, `wqp.wqx3_url` | `WQP.url` |
+| `nldi.get_flowlines` | `NLDI.flowlines` |
+| `nldi.get_basin` | `NLDI.basin` |
+| `nldi.get_features` | `NLDI.features` |
+| `nldi.get_features_by_data_source` | `NLDI.features_by_data_source` |
+| `nldi.search` | `NLDI.search` |
+| `streamstats.get_watershed` | `StreamStats.watershed`; `StreamStats.basin` gives its boundary |
+| `streamstats.get_sample_watershed` | `StreamStats.sample_watershed` |
 | `nwdc.get_wateruse` | `NWDC.wateruse` |
 
-Python's deprecated `dataretrieval.wateruse` alias is not ported.
+The `NWIS` module is a stub, as in Python: each former function throws an error that names its
+replacement. `streamstats.download_workspace` and the deprecated `dataretrieval.wateruse`
+alias are not ported.
+
+## Configuration and errors
+
+| Python | Julia |
+|:--- |:--- |
+| `configure(...)` | `with_config(...)` |
+| `Configuration` | `Configuration` |
+| `WqpConfiguration`, `NldiConfiguration`, `StreamstatsConfiguration`, `NwdcConfiguration` | `Configuration(:wqp; ...)`, and `:nldi`, `:streamstats`, `:nwdc` |
+| `show_configuration` | `show_configuration` |
+| `FanOutInterrupted`, `ChunkInterrupted` | `FanOutInterrupted` |
+| `DataCurrencyWarning`, `SkippedItemWarning`, `SkippedRatingWarning` | `@warn` messages |
+
+The other errors (`DataRetrievalError`, `HTTPError`, `TransientError`, `RateLimited`,
+`ServiceUnavailable`, `NetworkError`, `RequestTooLarge`, `URLTooLong`, `Unchunkable`,
+`ConfigurationError`, `QuotaExhausted`, `ServiceInterrupted`) have the same names.
 
 ## Arguments
 

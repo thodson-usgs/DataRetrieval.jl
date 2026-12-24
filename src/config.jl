@@ -1006,6 +1006,19 @@ function _auto_routing(; adapter)
     return raw !== nothing && parse(Bool, raw)
 end
 
+# Names that mark an argument or a query parameter as a credential, by substring of the name
+# without separators: `x_api_key` and `access-token` both match.
+# A short name such as `sig` is matched whole, since as a substring it would also hide
+# `siteTypeDesignation` and `assignment`.
+const _CREDENTIAL_MARKERS = ("apikey", "authorization", "credential", "password",
+                             "passwd", "secret", "token", "signature")
+const _CREDENTIAL_NAMES = ("auth", "key", "pat", "pw", "sig")
+
+function _is_credential_name(name::AbstractString)
+    flat = lowercase(replace(name, r"[_\-]" => ""))
+    return flat in _CREDENTIAL_NAMES || any(m -> occursin(m, flat), _CREDENTIAL_MARKERS)
+end
+
 # A name a caller guesses a credential goes in, such as `api_key=`, is refused where a
 # function forwards unknown keywords to a service as query parameters, because a URL is
 # retained by proxies, logs and metadata. A usability check, not a security control: it

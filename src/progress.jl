@@ -9,7 +9,7 @@
 # Ported from python-dataretrieval's `progress.py`.
 
 "The page where an API key can be requested; named in the one-time hint."
-const SIGNUP_URL = "https://api.waterdata.usgs.gov/signup/"
+const SIGNUP_URL = "https://$_USGS_API_TOKEN_HOST/signup/"
 
 # Each hint is shown once per process.
 const _API_KEY_HINT_SHOWN = Ref(false)
