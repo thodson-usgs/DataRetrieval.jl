@@ -5,7 +5,7 @@
 const _R = DataRetrieval   # the package's own internals, where a test needs them
 
 # A stand-in for one error response, for the message tests.
-function error_message(status, body=""; url="https://api.waterdata.usgs.gov/ogcapi/v0/x",
+function error_message(status, body=""; url="https://api.waterdata.usgs.gov/ogcapi/v1/x",
                        reason="")
     return _R._error_message(status, Vector{UInt8}(codeunits(body)), url, reason)
 end
@@ -99,9 +99,9 @@ end
     end
 
     @testset "error message names the URL (and nothing secret)" begin
-        e = error_from(400, ""; url="https://api.waterdata.usgs.gov/ogcapi/v0/x")
+        e = error_from(400, ""; url="https://api.waterdata.usgs.gov/ogcapi/v1/x")
         @test e isa HTTPStatusError
-        @test occursin("https://api.waterdata.usgs.gov/ogcapi/v0/x", e.message)
+        @test occursin("https://api.waterdata.usgs.gov/ogcapi/v1/x", e.message)
     end
 
     @testset "error bodies" begin
@@ -194,7 +194,7 @@ end
                                headers=["x-ratelimit-remaining" => "42"]))
             df, meta = WaterData.daily(monitoring_location_id="USGS-05427718")
             @test meta isa Metadata
-            @test startswith(meta.url, "https://api.waterdata.usgs.gov/ogcapi/v0/collections/daily/items")
+            @test startswith(meta.url, "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items")
             @test meta["x-ratelimit-remaining"] == "42"
             @test meta.elapsed >= 0
         end

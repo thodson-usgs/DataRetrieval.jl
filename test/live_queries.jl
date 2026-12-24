@@ -110,6 +110,14 @@ end
 
 const OGC_MONITORING_COLUMNS = ("monitoring_location_id", "parameter_code", "value")
 
+# `limit` is the rows in a page, not a cap, so a query that wants a sample also passes
+# `no_paging=true`; without it a collection with many rows is read to the end, one request
+# for each page, and spends the hourly quota.
+
+# A check on a list of problems, which passes when the list is empty.
+summary_check_list(ok) = result -> result isa AbstractVector ? ok(result) :
+                         "expected a list of problems, got $(typeof(result))"
+
 # A check on a summary (a NamedTuple) a query built from several calls: `ok` returns
 # nothing, or a message.
 summary_check(ok) = result -> result isa NamedTuple ? ok(result) :
@@ -197,6 +205,85 @@ function published_zone_lists()
            "the zone table disagrees with the published list for $(join(sort(unique(stale)), ", "))"
 end
 
+
+# ── Water Data collections ───────────────────────────────────────────────────
+#
+# Ported from python-dataretrieval's waterdata_queryables_test.py and
+# waterdata_properties_test.py. The getters check an argument against the queryables of its
+# collection (`WaterData._QUERYABLES`), so a field USGS adds or removes is noticed here,
+# not by a user whose call is refused or whose filter is not offered.
+
+const _NOT_FILTERS = ("id", "geometry")
+
+# The queryables the service publishes for `collection`, without `id` and `geometry`.
+function served_queryables(collection)
+    df, _ = WaterData.queryables(collection)
+    return Set(setdiff(df.queryable, _NOT_FILTERS))
+end
+
+# The columns the schema of `collection` publishes, without `id` and `geometry`.
+function served_schema(collection)
+    payload, _ = WaterData.ogc_requests(endpoint=collection, request_type="schema")
+    return Set(setdiff(collect(keys(get(payload, "properties", Dict()))), _NOT_FILTERS))
+end
+
+# What differs between the table in the package and the service, for every collection.
+function table_drift(served)
+    problems = String[]
+    for (collection, names) in sort!(collect(DataRetrieval.WaterData._QUERYABLES); by=first)
+        live, table = served(collection), Set(names)
+        live == table && continue
+        push!(problems, "$collection: added $(sort(collect(setdiff(live, table)))), " *
+                        "removed $(sort(collect(setdiff(table, live))))")
+    end
+    return problems
+end
+
+table_check(problems) = isempty(problems) ? nothing :
+    "the Water Data API changed a collection's fields: " * join(problems, "; ") *
+    ". Update src/waterdata_queryables.jl and test/fixtures/waterdata_queryables.json."
+
+# A column the collection publishes can be filtered by an argument of its getter.
+function unnamed_schema_columns()
+    out = String[]
+    for collection in sort!(collect(keys(DataRetrieval.WaterData._QUERYABLES)))
+        accepted = DataRetrieval.WaterData._accepted_arguments(collection)
+        unnamed = setdiff(served_schema(collection), accepted)
+        isempty(unnamed) || push!(out, "$collection: $(sort(collect(unnamed)))")
+    end
+    return out
+end
+
+# `qualifier` is read as a JSON array and matched against the whole list, in order.
+function qualifier_whole_list()
+    kwargs = (monitoring_location_id="USGS-05420500", parameter_code="00060",
+              statistic_id="00003", time="2022-12-01/2023-03-31", skip_geometry=true)
+    both, _ = WaterData.daily(; qualifier=["ESTIMATED", "ICE"], kwargs...)
+    reversed, _ = WaterData.daily(; qualifier=["ICE", "ESTIMATED"], kwargs...)
+    return (rows=nrow(both), all_both=all(q -> q == ["ESTIMATED", "ICE"], both.qualifier),
+            reversed=nrow(reversed))
+end
+
+qualifier_check(r) = r.rows == 0 ? "no row has the qualifiers [ESTIMATED, ICE]" :
+    !r.all_both ? "a row does not have the qualifiers [ESTIMATED, ICE], in that order" :
+    r.reversed != 0 ? "[ICE, ESTIMATED] matched $(r.reversed) rows; the service matches the list in order" :
+    nothing
+
+# The series of one location, then their methods: the two-step lookup the methods
+# getter asks for.
+function methods_of_a_location()
+    series, _ = WaterData.series_metadata(monitoring_location_id="USGS-01646500",
+                                          skip_geometry=true, limit=3, no_paging=true)
+    methods, _ = WaterData.time_series_methods(time_series_id=series.time_series_id)
+    return (series=series.time_series_id, methods=methods)
+end
+
+# A call that names a field v1 dropped is sent to v0, which still serves it.
+function v0_series_metadata()
+    return WaterData.series_metadata(monitoring_location_id=GAGE, var"begin_utc"="2000-01-01/..",
+                                     skip_geometry=true, limit=3, no_paging=true)
+end
+
 const SMOKE_QUERIES = SmokeQuery[
     # ── WaterData: OGC collections ────────────────────────────────────────────
     SmokeQuery(WaterData.daily,
@@ -216,7 +303,7 @@ const SMOKE_QUERIES = SmokeQuery[
                     types=("altitude" => Float64,))),
     SmokeQuery(WaterData.series_metadata,
         () -> WaterData.series_metadata(monitoring_location_id=GAGE, skip_geometry=true,
-                                        limit=10),
+                                        limit=10, no_paging=true),
         frame("monitoring_location_id", "parameter_code", "time_series_id")),
     SmokeQuery(WaterData.latest_continuous,
         () -> WaterData.latest_continuous(monitoring_location_id=GAGE, limit=10),
@@ -227,19 +314,19 @@ const SMOKE_QUERIES = SmokeQuery[
     SmokeQuery(WaterData.field_measurements,
         () -> WaterData.field_measurements(monitoring_location_id=GAGE,
                                            time="2025-01-01/2025-10-01",
-                                           skip_geometry=true, limit=10),
+                                           skip_geometry=true, limit=10, no_paging=true),
         frame(OGC_MONITORING_COLUMNS..., "field_measurement_id")),
     SmokeQuery(WaterData.channel_measurements,
         () -> WaterData.channel_measurements(monitoring_location_id="USGS-02238500",
-                                             skip_geometry=true, limit=10),
+                                             skip_geometry=true, limit=10, no_paging=true),
         frame("monitoring_location_id", "channel_measurements_id")),
     SmokeQuery(WaterData.field_metadata,
         () -> WaterData.field_metadata(monitoring_location_id="USGS-02238500",
-                                       skip_geometry=true, limit=10),
+                                       skip_geometry=true, limit=10, no_paging=true),
         frame("monitoring_location_id", "parameter_code", "field_series_id")),
     SmokeQuery(WaterData.combined_metadata,
         () -> WaterData.combined_metadata(monitoring_location_id="USGS-05407000",
-                                          skip_geometry=true, limit=10),
+                                          skip_geometry=true, limit=10, no_paging=true),
         frame("monitoring_location_id", "parameter_code", "combined_meta_id")),
     SmokeQuery(WaterData.data,
         () -> WaterData.data("daily", monitoring_location_id=GAGE, parameter_code="00060",
@@ -255,6 +342,41 @@ const SMOKE_QUERIES = SmokeQuery[
         () -> WaterData.reference_table("agency-codes";
                                         query=Dict("id" => "AK001,AK008", "limit" => "20")),
         frame("agency_code", "agency_name"; min_rows=2)),
+
+    SmokeQuery(WaterData.time_series_revisions,
+        () -> WaterData.time_series_revisions(monitoring_location_id="USGS-01646500", limit=5,
+                                           no_paging=true),
+        frame("monitoring_location_id", "revision_note", "time_series_revision_id")),
+    SmokeQuery(WaterData.time_series_methods, methods_of_a_location,
+        summary_check(r -> all(in(r.series), r.methods.time_series_id) &&
+                           "time_series_method_id" in names(r.methods) ? nothing :
+                           "the methods are not of the series asked for");
+        label="the methods of a location's series"),
+    SmokeQuery(WaterData.series_metadata, v0_series_metadata,
+        frame("monitoring_location_id", "begin_utc"); label="a field v1 dropped goes to v0"),
+    SmokeQuery(WaterData.cql,
+        () -> WaterData.cql("latest-daily", Dict("op" => "in", "args" =>
+            [Dict("property" => "monitoring_location_id"), [GAGE]]), limit=5, no_paging=true),
+        frame(OGC_MONITORING_COLUMNS..., "latest_daily_id")),
+    SmokeQuery(WaterData.queryables,
+        () -> WaterData.queryables("daily"),
+        frame("queryable", "type", "title", "description"; min_rows=40)),
+    SmokeQuery(WaterData.queryables,
+        () -> table_drift(served_queryables), summary_check_list(table_check);
+        label="the queryables match the table the getters check"),
+    SmokeQuery(WaterData.ogc_params,
+        () -> unnamed_schema_columns(),
+        problems -> isempty(problems) ? nothing :
+            "columns with no argument: " * join(problems, "; ");
+        label="every schema column is an accepted argument"),
+    SmokeQuery(WaterData.daily, qualifier_whole_list, summary_check(qualifier_check);
+        label="qualifier matches the whole list in order"),
+    SmokeQuery(WaterData.reference_table,
+        () -> WaterData.reference_table("countries"; max_rows=5),
+        frame("country", "country_name"); label="countries"),
+    SmokeQuery(WaterData.reference_table,
+        () -> WaterData.reference_table("methods"; max_rows=5),
+        frame("method_id", "method_category"); label="methods"),
 
     # ── WaterData: queries with a list of values or a filter ──────────────────
     # A list returned no rows and no error before the request builder sent it as CQL2.

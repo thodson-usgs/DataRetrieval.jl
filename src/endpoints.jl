@@ -6,8 +6,10 @@
 
 const WATERDATA_ROOT = "https://api.waterdata.usgs.gov"
 
-# The version of the Water Data OGC API this release requests by default.
-const OGC_API_VERSION = "v0"
+# The version of the Water Data OGC API this release requests by default and shapes its
+# results for. v0 stays online until June 2027; `Configuration(:waterdata;
+# api_version="v0")` pins it, but results are shaped for v1.
+const OGC_API_VERSION = "v1"
 
 const _OGC_API_PATH = "/ogcapi"
 const _SAMPLES_PATH = "/samples-data"

@@ -321,7 +321,8 @@ end
             @test eltype(df.time) == Union{Missing,Date}
             @test df.time[1] == Date(2025, 12, 26)
             @test "geometry" in names(df)
-            @test !("daily_id" in names(df)) && !("id" in names(df))
+            # the id is renamed and moved last, as in Python
+            @test names(df)[end] == "daily_id" && !("id" in names(df))
             @test df.monitoring_location_id == ["USGS-05427718", "USGS-05427718"]
         end
     end
@@ -329,7 +330,7 @@ end
     @testset "a result has the same types however it was paged" begin
         page(id, value, unit) = _feature(id, Dict("monitoring_location_id" => "USGS-1",
             "time" => "2025-01-0$id", "value" => value, "unit_of_measure" => unit))
-        url = "https://api.waterdata.usgs.gov/ogcapi/v0/collections/daily/items?cursor=2"
+        url = "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items?cursor=2"
         with_fake() do fake
             queue!(fake, reply(_service_page([page(1, 1, "ft")]; next=url)),
                          reply(_service_page([page(2, nothing, nothing)])))

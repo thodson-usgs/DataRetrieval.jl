@@ -21,6 +21,7 @@ import .._query_value, .._header, .._metadata,
        .._send_ogc_next, .._feature_page, .._finalize_ogc, .._result_mode, ..OgcColumns
 
 # Configuration (config.jl) and the endpoint roots (endpoints.jl).
+import .._lookup, .._require_one_of
 import .._ogc_api_url, .._samples_url, .._statistics_api_url, .._refuse_credential_keywords
 import .._custom_get as _transport_get, .._request as _transport_request
 
@@ -30,21 +31,14 @@ _custom_get(url; kwargs...) = _transport_get(url; adapter=:waterdata, kwargs...)
 _request(method, url; kwargs...) = _transport_request(method, url; adapter=:waterdata, kwargs...)
 
 const BASE_URL = "https://api.waterdata.usgs.gov/samples-data"
-const OGC_BASE_URL = "https://api.waterdata.usgs.gov/ogcapi/v0"
+const OGC_BASE_URL = "https://api.waterdata.usgs.gov/ogcapi/v1"
 const STATS_BASE_URL = "https://api.waterdata.usgs.gov/statistics/v0"
 
-const OGC_COLLECTIONS = Set([
-  "daily",
-  "continuous",
-  "monitoring-locations",
-  "time-series-metadata",
-  "latest-continuous",
-  "latest-daily",
-  "field-measurements",
-  "field-measurements-metadata",
-  "combined-metadata",
-  "channel-measurements",
-])
+include("waterdata_collections.jl")
+
+# The collections `data` and `cql` accept, each with the id column its API `id` is renamed
+# to (see waterdata_collections.jl).
+const OGC_COLLECTIONS = Set(keys(_OUTPUT_ID_BY_COLLECTION))
 
 # How Water Data differs from a plain OGC API: the service reads a comma-joined list
 # as one value for all but a few identifiers, so a list is a CQL2 `in` predicate, and
@@ -108,61 +102,28 @@ const PROFILE_LOOKUP = Dict(
     ]),
 )
 
-const METADATA_COLLECTIONS = Set([
-  "agency-codes",
-  "altitude-datums",
-  "aquifer-codes",
-  "aquifer-types",
-  "coordinate-accuracy-codes",
-  "coordinate-datum-codes",
-  "coordinate-method-codes",
-  "counties",
-  "hydrologic-unit-codes",
-  "medium-codes",
-  "national-aquifer-codes",
-  "parameter-codes",
-  "reliability-codes",
-  "site-types",
-  "states",
-  "statistic-codes",
-  "topographic-codes",
-  "time-zone-codes",
-])
+# The reference tables `reference_table` serves.
+const METADATA_COLLECTIONS = Set(keys(_OUTPUT_ID_BY_REFERENCE))
 
 # ---------------------------------------------------------------------------
 # Primary public API
 # ---------------------------------------------------------------------------
 
 """
-  data(service; cql=nothing, ssl_check=true, kwargs...)
+    data(service; cql=nothing, ssl_check=true, kwargs...)
 
-Generalized USGS Waterdata OGC retrieval for any supported collection.
+Generalized USGS Waterdata OGC retrieval for any collection in `OGC_COLLECTIONS`, through
+the same path as the named getters (`daily`, `monitoring_locations`, ...): the same checks
+on the arguments, the same paging and the same result. With `cql`, a CQL2 JSON string or
+`Dict`, the filter is sent as the request body (see [`cql`](@ref)); otherwise the keyword
+arguments are the collection's filters.
 """
 function data(service; cql=nothing, ssl_check=true, kwargs...)
   svc = lowercase(String(service))
-  if svc ∉ OGC_COLLECTIONS
-    throw(ArgumentError(
-      "Invalid Waterdata service: '$svc'. " *
-      "Valid options are: $(sort(collect(OGC_COLLECTIONS)))"
-    ))
-  end
-
-  output_id = _output_id(svc)
-  no_paging = get(kwargs, :no_paging, false)
-  args = _ogc_args(kwargs; exclude=("no_paging",), no_normalize=_NO_NORMALIZE,
-                   json_arrays=_JSON_ARRAYS)
-
-  if cql === nothing
-    return _ogc_fetch(svc, output_id, args; ssl_check=ssl_check, no_paging=no_paging,
-                      finish=kwargs)
-  end
-
-  cql_body = cql isa AbstractDict ? JSON.json(cql) : String(cql)
-  req = _ogc_cql_request(svc, output_id, cql_body, args; base_url=_ogc_api_url())
-  df = _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check, adapter=:waterdata),
-                  cursor -> _send_ogc_next(req, cursor; ssl_check=ssl_check, adapter=:waterdata),
-                  no_paging)
-  return _finish_ogc(df, output_id; collection=svc, ssl_check=ssl_check, kwargs...)
+  svc in OGC_COLLECTIONS || throw(ArgumentError(
+    "Invalid Waterdata service: '$svc'. Valid options are: $(sort(collect(OGC_COLLECTIONS)))"))
+  cql === nothing && return _collection_get(svc; ssl_check=ssl_check, kwargs...)
+  return _cql_get(svc, cql; ssl_check=ssl_check, kwargs...)
 end
 
 """
@@ -361,139 +322,6 @@ function organizations(; profile="organization", kwargs...)
 end
 
 """
-    daily(; ssl_check=true, kwargs...)
-
-Get daily observations from the USGS Waterdata OGC API (`daily` collection).
-"""
-function daily(; ssl_check=true, kwargs...)
-  df, response = _ogc_get("daily", "daily_id"; ssl_check=ssl_check, kwargs...)
-  _drop_column!(df, "daily_id")
-  return df, response
-end
-
-"""
-    continuous(; ssl_check=true, kwargs...)
-
-Get continuous observations from the USGS Waterdata OGC API (`continuous`
-collection).
-"""
-function continuous(; ssl_check=true, kwargs...)
-  return _ogc_get("continuous", "continuous_id"; ssl_check=ssl_check, kwargs...)
-end
-
-"""
-    monitoring_locations(; ssl_check=true, state=nothing, kwargs...)
-
-Query monitoring-location metadata from the USGS Waterdata OGC API.
-
-Any filter takes a list of values and returns the rows of each value:
-`state_name=["Delaware", "District of Columbia"]` returns both states. A list is sent
-as a CQL2 `in` predicate in a POST body, or, beside a CQL text `filter`, folded into
-that filter as `prop IN (...)`.
-
-`state` takes a state, district or territory by name, postal code or FIPS code
-(`"Wisconsin"`, `"WI"`, `"55"`, `"US:55"`) and sets `state_name`. It cannot be combined
-with `state_name` or `state_code`.
-
-A time argument (`time`, `last_modified`, `begin`, `end`) is a `Date`, a `DateTime`
-(read as UTC), an ISO 8601 string, a start and an end (`"2024-01-01" => nothing`, a
-vector, or `"2024-01-01/.."`), or a duration (`"P7D"`). One that cannot be read throws
-an `ArgumentError` naming the argument before any request is sent.
-`monitoring_location_id` must carry its agency prefix, as in `"USGS-01646500"`.
-"""
-function monitoring_locations(; ssl_check=true, kwargs...)
-  return _ogc_get("monitoring-locations", "monitoring_location_id"; ssl_check=ssl_check, state_rule=_STATE_NAME, kwargs...)
-end
-
-"""
-    series_metadata(; ssl_check=true, kwargs...)
-
-Query time-series metadata from the USGS Waterdata OGC API.
-"""
-function series_metadata(; ssl_check=true, kwargs...)
-  return _ogc_get("time-series-metadata", "time_series_id"; ssl_check=ssl_check, state_rule=_STATE_NAME, kwargs...)
-end
-
-"""
-    latest_continuous(; ssl_check=true, kwargs...)
-
-Query the most recent continuous observation for each matching time series.
-"""
-function latest_continuous(; ssl_check=true, kwargs...)
-  return _ogc_get("latest-continuous", "latest_continuous_id"; ssl_check=ssl_check, kwargs...)
-end
-
-"""
-    latest_daily(; ssl_check=true, kwargs...)
-
-Query the most recent daily observation for each matching time series.
-"""
-function latest_daily(; ssl_check=true, kwargs...)
-  return _ogc_get("latest-daily", "latest_daily_id"; ssl_check=ssl_check, kwargs...)
-end
-
-"""
-    field_measurements(; ssl_check=true, kwargs...)
-
-Query field-measurement observations from the USGS Waterdata OGC API.
-"""
-function field_measurements(; ssl_check=true, kwargs...)
-  return _ogc_get("field-measurements", "field_measurement_id"; ssl_check=ssl_check, kwargs...)
-end
-
-"""
-    channel_measurements(; ssl_check=true, kwargs...)
-
-Query channel-measurement observations from the USGS Waterdata OGC API.
-"""
-function channel_measurements(; ssl_check=true, kwargs...)
-  return _ogc_get("channel-measurements", "channel_measurements_id"; ssl_check=ssl_check, kwargs...)
-end
-
-"""
-    field_metadata(; ssl_check=true, kwargs...)
-
-Query field-measurement metadata from the USGS Waterdata OGC API.
-"""
-function field_metadata(; ssl_check=true, kwargs...)
-  return _ogc_get("field-measurements-metadata", "field_series_id"; ssl_check=ssl_check, kwargs...)
-end
-
-"""
-    combined_metadata(; ssl_check=true, kwargs...)
-
-Query combined site and time-series metadata from the USGS Waterdata OGC API.
-"""
-function combined_metadata(; ssl_check=true, kwargs...)
-  return _ogc_get("combined-metadata", "combined_meta_id"; ssl_check=ssl_check, state_rule=_STATE_NAME, kwargs...)
-end
-
-"""
-    reference_table(collection; query=Dict(), ssl_check=true)
-
-Fetch a Waterdata metadata reference table from the OGC API.
-"""
-function reference_table(collection; query=Dict{String,Any}(), ssl_check=true)
-  c = lowercase(String(collection))
-  if c ∉ METADATA_COLLECTIONS
-    throw(ArgumentError(
-      "Invalid collection: '$c'. " *
-      "Valid options are: $(sort(collect(METADATA_COLLECTIONS)))"
-    ))
-  end
-
-  output_id = if endswith(c, "s") && c != "counties"
-    replace(chop(c), "-" => "_")
-  elseif c == "counties"
-    "county"
-  else
-    replace(c, "-" => "_")
-  end
-
-  return _ogc_fetch(c, output_id, Pair{String,Any}[]; ssl_check=ssl_check, extra_query=query)
-end
-
-"""
     stats_por(; ssl_check=true, expand_percentiles=true, kwargs...)
 
 Query period-of-record statistics from the Waterdata statistics API.
@@ -521,15 +349,6 @@ end
 # Internal helpers
 # ---------------------------------------------------------------------------
 
-# A getter's call: build the request from its keyword arguments, then fetch the pages.
-function _ogc_get(service::String, output_id::String; ssl_check=true, no_paging=false,
-                  state_rule=nothing, kwargs...)
-  args = _ogc_args(kwargs; no_normalize=_NO_NORMALIZE, json_arrays=_JSON_ARRAYS,
-                   state_rule=state_rule)
-  return _ogc_fetch(service, output_id, args; ssl_check=ssl_check, no_paging=no_paging,
-                    finish=kwargs)
-end
-
 # Send the request for prepared `args` and fetch every page. `finish` holds the caller's
 # keyword arguments that shape the result (`properties`, `skip_geometry`).
 function _ogc_fetch(service::String, output_id::String, args::AbstractVector;
@@ -538,36 +357,36 @@ function _ogc_fetch(service::String, output_id::String, args::AbstractVector;
                      extra_query=extra_query)
   df = _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check, adapter=:waterdata),
                   cursor -> _send_ogc_next(req, cursor; ssl_check=ssl_check, adapter=:waterdata),
-                  no_paging)
+                  no_paging, get(finish, :max_rows, nothing))
   return _finish_ogc(df, output_id; collection=service, ssl_check=ssl_check, finish...)
 end
 
 # Fetch every page of an OGC collection. `first_page()` sends the request and
-# `next_page(url)` fetches a next-page link; both return a reply. Returns the
-# combined frame and its metadata. A page that fails after the first raises a
+# `next_page(url)` fetches a next-page link; both return a reply. Paging stops once
+# `max_rows` rows are held. Returns the combined frame and its metadata. A page that fails after the first raises a
 # `PaginationError`; the pages so far are not returned.
-function _ogc_pages(first_page, next_page, no_paging)
+function _ogc_pages(first_page, next_page, no_paging, max_rows=nothing)
   return _paginate(first_page,
                    reply -> _parse_ogc_page(reply, no_paging),
-                   next_page)
+                   next_page; row_cap=max_rows)
 end
 
-# Shape the joined pages (see `_finalize_ogc`). `properties` and `skip_geometry` are the
-# caller's own arguments and the rest of `kwargs` is ignored. A result with no rows gets
+# Shape the joined pages (see `_finalize_ogc`). `properties`, `skip_geometry`,
+# `convert_type` and `max_rows` are the caller's own arguments. A result with no rows gets
 # its columns from the collection schema.
 function _finish_ogc(result, output_id; collection="", properties=nothing,
-                     skip_geometry=false, ssl_check=true, kwargs...)
+                     skip_geometry=false, convert_type=true, max_rows=nothing,
+                     ssl_check=true)
   df, meta = result
-  # The reference tables are the collections without geometry.
-  mode = _result_mode(spatial=collection ∉ METADATA_COLLECTIONS,
-                      skip_geometry=skip_geometry === true)
+  mode = _result_mode(spatial=_is_spatial(collection), skip_geometry=skip_geometry === true)
   function schema()
     payload, _ = ogc_requests(endpoint=collection, request_type="schema", ssl_check=ssl_check)
     return collect(keys(get(payload, "properties", Dict{String,Any}())))
   end
   return _finalize_ogc(df, meta; mode=mode, output_id=output_id, collection=collection,
                        properties=properties isa AbstractVector ? properties : nothing,
-                       columns=OGC_COLUMNS, schema=schema)
+                       columns=OGC_COLUMNS, extra_id_cols=_EXTRA_ID_COLS,
+                       convert_type=convert_type, max_rows=max_rows, schema=schema)
 end
 
 # One page: its rows and the cursor (the next-page URL, or `nothing`).
@@ -645,47 +464,6 @@ function _stats_get(endpoint::String; ssl_check=true, expand_percentiles=true, k
   end
 
   return df, meta
-end
-
-function _drop_column!(df::DataFrame, col::String)
-  if col in string.(names(df))
-    select!(df, Not([c for c in names(df) if string(c) == col]))
-  end
-  return df
-end
-
-function _output_id(service::String)
-  svc = lowercase(String(service))
-  if svc == "daily"
-    return "daily_id"
-  elseif svc == "latest-daily"
-    return "latest_daily_id"
-  elseif svc == "latest-continuous"
-    return "latest_continuous_id"
-  elseif svc == "continuous"
-    return "continuous_id"
-  elseif svc == "monitoring-locations"
-    return "monitoring_location_id"
-  elseif svc == "time-series-metadata"
-    return "time_series_id"
-  elseif svc == "field-measurements"
-    return "field_measurement_id"
-  elseif svc == "field-measurements-metadata"
-    return "field_series_id"
-  elseif svc == "combined-metadata"
-    return "combined_meta_id"
-  elseif svc == "channel-measurements"
-    return "channel_measurements_id"
-  elseif svc in METADATA_COLLECTIONS
-    if endswith(svc, "s") && svc != "counties"
-      return replace(chop(svc), "-" => "_")
-    elseif svc == "counties"
-      return "county"
-    else
-      return replace(svc, "-" => "_")
-    end
-  end
-  return replace(svc, "-" => "_")
 end
 
 function _find_column(df::DataFrame, target::String)

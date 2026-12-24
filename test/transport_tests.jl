@@ -4,7 +4,7 @@
 # utils_test.py and waterdata_utils_test.py (main, and PR #498 for the https
 # downgrade tests). Every request goes through the fake HTTP seam in helpers.jl.
 
-const TOKEN_URL = "https://api.waterdata.usgs.gov/ogcapi/v0/collections/daily/items"
+const TOKEN_URL = "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items"
 const OTHER_URL = "https://example.test/data"
 
 # A policy with no real waiting and a generous stall budget unless a test says otherwise.
@@ -542,8 +542,8 @@ end
     @testset "the OGC pager finds the link, and stops on a page with no features" begin
         page(features, links) = JSON.json(Dict("features" => features, "links" => links))
         feature(i) = Dict("id" => "$i", "properties" => Dict("val" => i))
-        url = "https://api.waterdata.usgs.gov/ogcapi/v0/collections/daily/items?limit=1"
-        nxt = "https://api.waterdata.usgs.gov/ogcapi/v0/collections/daily/items?offset=1"
+        url = "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items?limit=1"
+        nxt = "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items?offset=1"
         @test WaterData._next_link(Dict("features" => [feature(1)], "links" => [Dict("rel" => "next", "href" => nxt)]), url) == nxt
         @test WaterData._next_link(Dict("features" => [], "links" => [Dict("rel" => "next", "href" => nxt)]), url) === nothing
         @test WaterData._next_link(Dict("features" => [feature(1)], "links" => []), url) === nothing
@@ -554,7 +554,7 @@ end
 end
 
 @testset "Pagination" begin
-    base = "https://api.waterdata.usgs.gov/ogcapi/v0/collections/daily/items"
+    base = "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items"
     page(i, next) = reply(JSON.json(Dict(
             "numberReturned" => 1,
             "features" => [Dict("id" => "$i", "properties" => Dict("val" => "v$i"))],
@@ -818,7 +818,7 @@ end
     end
 
     @testset "arriving pages restart the stall budget" begin
-        base = "https://api.waterdata.usgs.gov/ogcapi/v0/collections/daily/items"
+        base = "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items"
         page(i, next) = reply(JSON.json(Dict(
             "features" => [Dict("id" => "$i", "properties" => Dict("val" => i))],
             "links" => next === nothing ? [] : [Dict("rel" => "next", "href" => next)])))

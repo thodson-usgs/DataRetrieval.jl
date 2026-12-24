@@ -133,12 +133,26 @@
         end
     end
 
-    @testset "data does not touch state" begin
+    @testset "a reference table forwards a state query unchanged" begin
+        # (Python test_get_ogc_data_wrapper_does_not_touch_state) The engine does not
+        # rewrite `state`, so a pass-through query is forwarded as it is. Here the
+        # pass-through is `reference_table(query=...)`.
         with_fake() do fake
             queue!(fake, reply("""{"type":"FeatureCollection","features":[]}"""))
             queue!(fake, reply("""{"properties":{"id":{}}}"""); match="/schema")   # an empty result asks for its columns
-            WaterData.data("monitoring-locations"; state="WI")
+            WaterData.reference_table("agency-codes"; query=Dict("state" => "WI"))
             @test query_params(first(requests(fake)))["state"] == "WI"
+        end
+    end
+
+    @testset "data resolves state as the getters do" begin
+        with_fake() do fake
+            queue!(fake, reply("""{"type":"FeatureCollection","features":[]}"""))
+            queue!(fake, reply("""{"properties":{"id":{}}}"""); match="/schema")
+            WaterData.data("monitoring-locations"; state="WI")
+            params = query_params(first(requests(fake)))
+            @test params["state_name"] == "Wisconsin"
+            @test !haskey(params, "state")
         end
     end
 end
