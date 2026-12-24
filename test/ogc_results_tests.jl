@@ -130,6 +130,10 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
         out, _ = DataRetrieval._finalize_ogc(DataRetrieval._concat_pages([a, b]), _meta;
                                              mode=_plain, output_id="thing_id")
         @test eltype(out.n) == Union{Missing,Float64} && out.n == [1.0, 2.5]
+        # A list of text, such as a qualifier, has one type too; other lists stay untyped.
+        lists = DataRetrieval._narrow(Any[Any["ICE", "e"], missing, Any[]])
+        @test eltype(lists) == Union{Missing,Vector{String}} && lists[1] == ["ICE", "e"]
+        @test eltype(DataRetrieval._narrow(Any[Any[1, 2]])) == Any
     end
 
     @testset "an empty result has the expected columns and types" begin

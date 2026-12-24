@@ -108,10 +108,10 @@ function start_chunk!(r::ProgressReporter, index::Integer)
     return nothing
 end
 
-"Record one fetched page of `rows` rows and redraw."
-function add_page!(r::ProgressReporter, rows::Integer=0)
+"Record one fetched page of `rows` rows and redraw. Rows read from a file are `pages=0`."
+function add_page!(r::ProgressReporter, rows::Integer=0; pages::Integer=1)
     lock(r.lock) do
-        r.pages += 1
+        r.pages += Int(pages)
         r.rows += Int(rows)
         r.retry_note = nothing
         _render!(r)
@@ -247,12 +247,12 @@ function with_progress(f; service=nothing, stream::IO=stderr, enabled=nothing,
 end
 
 # Hooks for the transport: no-ops unless a reporter is active.
-function _report_page(rows::Integer, headers)
+function _report_page(rows::Integer, headers; pages::Integer=1)
     r = _PROGRESS[]
     r === nothing && return nothing
     set_rate_remaining!(r, _header(headers, "x-ratelimit-remaining"),
                         _header(headers, "x-ratelimit-limit"))
-    add_page!(r, rows)
+    add_page!(r, rows; pages)
     return nothing
 end
 

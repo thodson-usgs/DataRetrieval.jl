@@ -99,6 +99,13 @@ function _backoff(p::RetryPolicy, attempt::Integer, retry_after)
     return min(retry_after + nudge, p.retry_after_cap)
 end
 
+# The moment an HTTP date header names (`Mon, 23 Nov 2026 04:00:00 GMT`), as a UTC
+# `DateTime`, or `nothing` when there is none or it is unreadable.
+function _parse_http_datetime(value::Union{Nothing,AbstractString})
+    value === nothing && return nothing
+    return tryparse(DateTime, replace(strip(value), r"\s*GMT$" => ""), dateformat"e, d u y H:M:S")
+end
+
 """
     _parse_retry_after(value) -> Union{Nothing,Float64}
 
@@ -114,7 +121,7 @@ function _parse_retry_after(value::Union{Nothing,AbstractString})
     isempty(raw) && return nothing
     seconds = tryparse(Float64, raw)
     seconds !== nothing && return isfinite(seconds) ? max(0.0, seconds) : nothing
-    when = tryparse(DateTime, replace(raw, r"\s*GMT$" => ""), dateformat"e, d u y H:M:S")
+    when = _parse_http_datetime(raw)
     when === nothing && return nothing
     delay = Dates.value(when - Dates.now(Dates.UTC)) / 1000
     return delay > 0 ? delay : nothing
@@ -256,9 +263,9 @@ _reason(status::Integer, given::AbstractString="") =
 
 # What a 403 means when the service sends no error envelope. Both causes are
 # named because the credential one is more common.
-const _FORBIDDEN_CAUSES =
+_forbidden_causes(url) =
     "Query request denied. The API key may be missing, expired, or revoked " *
-    "(see API_USGS_PAT), or the query may exceed server limits."
+    "(see $(_key_variables(url))), or the query may exceed server limits."
 
 # The first 200 characters of the body, or "".
 _snippet(body::AbstractVector{UInt8}) = first(strip(String(copy(body))), 200)
@@ -312,10 +319,13 @@ function _error_message(status::Integer, body::AbstractVector{UInt8}, url::Abstr
     # A reason the adapter read from the response (`detail_from`) outranks the generic ones.
     detail === nothing || return "$status: $detail"
     detail = _json_error_detail(body)
-    detail === nothing || return "$status: $detail"
+    if detail !== nothing
+        advice = status == 403 && _is_token_host(url) ? " Check $(_key_variables(url))." : ""
+        return "$status: $detail$advice"
+    end
     snippet = _snippet(body)
     isempty(snippet) || return "$status: $(_reason(status, reason)). $snippet"
-    status == 403 && return "403: $_FORBIDDEN_CAUSES"
+    status == 403 && return "403: $(_forbidden_causes(url))"
     return "$status: $(_reason(status, reason))."
 end
 

@@ -202,7 +202,8 @@ function _transient_cause(e; paged::Bool=false)
 end
 
 # The interruption for `cause`. Used by a fan-out, and by a `finalize` that sends requests
-# of its own: with `call=nothing` the fan-out attaches itself (see `_finish`).
+# of its own: with `call=nothing` the call that runs it fills in the counts and `call` (see
+# `_finalized`).
 function _interruption(cause::Exception; completed::Integer=0, total::Integer=0,
                        partial::Vector{Any}=Any[], call=nothing)
     where = "after $completed/$total chunks"
@@ -228,11 +229,6 @@ end
 Base.show(io::IO, e::FanOutInterrupted) =
     print(io, nameof(typeof(e)), "(", e.completed, "/", e.total, " chunks)")
 
-_with_call(e::QuotaExhausted, call) =
-    QuotaExhausted(e.message, e.cause, e.completed, e.total, e.partial, call)
-_with_call(e::ServiceInterrupted, call) =
-    ServiceInterrupted(e.message, e.cause, e.completed, e.total, e.partial, call)
-
 # ── Fan-out ──────────────────────────────────────────────────────────────────
 
 """
@@ -252,10 +248,11 @@ and `resume!` on the same `FanOut` continues from there. `service` and `canonica
 label the progress line. With `max_rows`, running stops as soon as the first chunks, in
 order, hold that many rows by `rows(result)`; the results passed to `finalize` are those
 chunks only, so `finalize` still has to trim the last one. A `finalize` that throws a
-`FanOutInterrupted` of its own (it sends requests too) is re-raised with this call
-attached, so resuming runs it again without re-fetching a chunk.
+`FanOutInterrupted` without a `call` (it sends requests too) is re-raised with this call
+attached, so resuming runs it again without re-fetching a chunk. One that has a `call`, from
+a `FanOut` that `finalize` ran, is raised as it is, because only that call holds its chunks.
 """
-mutable struct FanOut
+struct FanOut
     items::Vector{Any}
     fetch::Any
     finalize::Any
@@ -282,6 +279,10 @@ function FanOut(items, fetch; finalize=identity, adapter=nothing, service=nothin
 end
 
 Base.length(call::FanOut) = length(call.items)
+
+# Add chunks to `call`, after the ones it has. Those that completed are kept, so running it
+# again sends only the new ones.
+Base.append!(call::FanOut, items) = (lock(() -> append!(call.items, items), call.lock); call)
 
 "The number of chunks of `call` that have completed."
 completed_chunks(call::FanOut) = lock(() -> length(call.completed), call.lock)
@@ -320,74 +321,103 @@ and the resume applies). Progress is drawn as `with_progress` does.
 Throws [`FanOutInterrupted`](@ref) when a chunk fails transiently and no chunk fails for
 another reason. When several fail, the error is the lowest-numbered chunk's among those
 that are not transient, else among the transient ones, so it does not depend on which
-failed first. An interrupt (Ctrl-C) is rethrown as it is.
+failed first. After a failure that is not transient, which no resume can fix, the chunks
+behind it that have not started are not sent. An interrupt (Ctrl-C) is rethrown as it is.
 """
 function resume!(call::FanOut; gate::Union{Nothing,Gate}=nothing)
-    with_progress(; service=call.service, target_url=call.canonical_url) do reporter
-        cap = gate !== nothing ? gate :
-              _GATE[] !== nothing ? _GATE[] :
-              _configured_gate(; adapter=call.adapter, default=call.default_concurrency)
-        return _run!(call, cap, reporter)
+    with_progress(; service=call.service, target_url=call.canonical_url) do _
+        run_together!(call; whole=call, gate)
+        return _finalized(call)
     end
 end
 
-function _run!(call::FanOut, gate::Gate, reporter::ProgressReporter)
-    set_chunks!(reporter, length(call))
-    ex = Executor(gate)
-    submitted = Pair{Int,Task}[]
-    for (i, item) in enumerate(call.items)
-        done = lock(call.lock) do
-            haskey(call.completed, i)
+"""
+    run_together!(calls::FanOut...; whole, gate=nothing)
+
+Send every unfinished chunk of several fan-outs side by side, under one cap and on one
+progress line, as [`resume!`](@ref) does for one. Returns `nothing`, without running any
+`finalize`: `_finalized(call; whole)` then gives each call's result, with no request of its
+own. A failure raises as `resume!` describes, in the order the calls are given.
+
+`whole` is the call that these are parts of, which has a `length`, `completed_chunks`,
+`partial_results` and `resume!`. The progress line counts its chunks, and a
+[`FanOutInterrupted`](@ref) describes it and resumes it.
+"""
+function run_together!(calls::FanOut...; whole, gate::Union{Nothing,Gate}=nothing)
+    call = first(calls)
+    with_progress(; service=call.service, target_url=call.canonical_url) do reporter
+        cap = @something(gate, _GATE[],
+                         _configured_gate(; adapter=call.adapter, default=call.default_concurrency))
+        _run_chunks!(calls, whole, cap, reporter)
+    end
+    return nothing
+end
+
+function _run_chunks!(calls, whole, gate::Gate, reporter::ProgressReporter)
+    set_chunks!(reporter, length(whole))
+    report() = start_chunk!(reporter, completed_chunks(whole))
+    ex, tasks = Executor(gate), Tuple{FanOut,Task}[]
+    # The place, in order, of the first chunk whose failure a resume cannot fix.
+    failed = Threads.Atomic{Int}(typemax(Int))
+    for call in calls, (i, item) in enumerate(call.items)
+        lock(() -> haskey(call.completed, i), call.lock) && continue
+        place = length(tasks) + 1
+        task = submit!(ex) do
+            (place > failed[] || _satisfied_prefix(call) !== nothing) && return _Skipped()
+            try
+                return _run_chunk!(call, report, i, item)
+            catch e
+                _transient_cause(e) === nothing && Threads.atomic_min!(failed, place)
+                rethrow()
+            end
         end
-        done && continue
-        push!(submitted, i => submit!(ex, () -> _run_chunk!(call, ex, reporter, i, item)))
+        push!(tasks, (call, task))
     end
     wait_all!(ex)
-
-    prefix = _satisfied_prefix(call)
-    prefix === nothing || return _finish(call, Any[call.completed[i] for i in 1:prefix])
-
-    failures = Pair{Int,Any}[]
-    for (i, task) in submitted
+    failures = Any[]
+    for (call, task) in tasks
         outcome = fetch(task)
-        outcome isa _Failed && push!(failures, i => outcome.exception)
+        outcome isa _Failed && _satisfied_prefix(call) === nothing &&
+            push!(failures, outcome.exception)
     end
-    isempty(failures) || _raise_failure(call, sort!(failures; by=first))
-    return _finish(call, Any[call.completed[i] for i in 1:length(call)])
+    isempty(failures) || _raise_failure(whole, failures)
+    return nothing
 end
 
-function _run_chunk!(call::FanOut, ex::Executor, reporter, i::Int, item)
+function _run_chunk!(call::FanOut, report, i::Int, item)
     result = call.fetch(item)
-    done = lock(call.lock) do
-        call.completed[i] = result
-        length(call.completed)
-    end
-    start_chunk!(reporter, done)
-    _satisfied_prefix(call) === nothing || stop!(ex)
+    lock(() -> call.completed[i] = result, call.lock)
+    report()
     return result
 end
 
-# `finalize` on `results`; an interruption it raises without a call gets this one.
-function _finish(call::FanOut, results::Vector{Any})
+# The result of a call whose chunks have run: `finalize` on all of them, or on the first
+# ones that hold `max_rows` rows. An interruption that `finalize` raises without a call, for
+# a request it sends itself, is raised as one of `whole`. One with a call is from a fan-out
+# inside `finalize` (the rating downloads), and resuming that call keeps its chunks.
+function _finalized(call::FanOut; whole=call)
+    count = something(_satisfied_prefix(call), length(call))
     try
-        return call.finalize(results)
+        return call.finalize(Any[call.completed[i] for i in 1:count])
     catch e
         e isa FanOutInterrupted && e.call === nothing || rethrow()
-        throw(_with_call(e, call))
+        throw(_interrupted(whole, e.cause))
     end
 end
 
-# Precedence among failures, lowest chunk first: an interrupt, then a failure that is
-# not transient (a bug or a refusal, which a resume cannot fix), then the first
-# transient one as a resumable interruption.
-function _raise_failure(call::FanOut, failures::Vector{Pair{Int,Any}})
-    for (_, e) in failures
+_interrupted(whole, cause) =
+    _interruption(cause; completed=completed_chunks(whole), total=length(whole),
+                  partial=partial_results(whole), call=whole)
+
+# Precedence among failures, which are in call then chunk order: an interrupt, then a
+# failure that is not transient (a bug or a refusal, which a resume cannot fix), then the
+# first transient one as a resumable interruption.
+function _raise_failure(whole, failures::Vector{Any})
+    for e in failures
         e isa InterruptException && throw(e)
     end
-    for (_, e) in failures
+    for e in failures
         _transient_cause(e) === nothing && throw(e)
     end
-    cause = _transient_cause(last(first(failures)))
-    partial = partial_results(call)
-    throw(_interruption(cause; completed=length(partial), total=length(call), partial, call))
+    throw(_interrupted(whole, _transient_cause(first(failures))))
 end

@@ -185,12 +185,17 @@
     end
 
     @testset "a failure waits for its siblings before it is raised" begin
-        # The sibling is paging when the other location fails: it finishes its pages.
+        # The sibling is paging when the other location fails: it finishes its pages. (One that
+        # has not started is not sent; see fanout_tests.jl.)
         with_fake() do fake
-            queue!(fake, reply("""{"detail": "Invalid model name: bad"}"""; status=400); match=ri)
+            sibling_started() = any(r -> occursin("stateCd%3AWI", r.full_url), requests(fake))
+            queue!(fake, _ -> (timedwait(sibling_started, 5.0; pollint=0.01);
+                               reply("""{"detail": "Invalid model name: bad"}"""; status=400)); match=ri)
             queue!(fake, reply(p1; headers=next_link("$base?location=stateCd%3AWI&skip=2")),
                    reply(p2); match=wi)
-            e = nwdc_error(() -> NWDC.wateruse(model="bad", state=["RI", "WI"]))
+            e = withenv("API_USGS_CONCURRENT" => "2") do
+                nwdc_error(() -> NWDC.wateruse(model="bad", state=["RI", "WI"]))
+            end
             @test e isa HTTPStatusError && occursin("Invalid model", e.message)
             @test count(r -> occursin("stateCd%3AWI", r.full_url), requests(fake)) == 2
         end

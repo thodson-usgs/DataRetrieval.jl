@@ -146,6 +146,9 @@ stats_date_range
 ratings
 search_items
 bulk_urls
+bulk_daily
+bulk_continuous
+BulkCall
 ```
 
 ## NLDI Functions

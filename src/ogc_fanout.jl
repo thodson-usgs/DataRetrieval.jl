@@ -27,13 +27,12 @@ function _canonical_url(request, args)
     end
 end
 
-# Fetch each chunk of `items` (argument lists, `request(args)` builds one request) as a
-# `FanOut` and join them. A transient failure raises a `FanOutInterrupted` that holds the
-# finished chunks; `resume!` on it sends the rest and returns this function's result.
-# `shape(joined)` is the adapter's last step, run in `scope`; `max_rows` stops a query
-# early once that many rows are held.
-function _fan_out_ogc(items, request, whole; adapter::Symbol, service, ssl_check, no_paging,
-                      max_rows, shape, scope=_unscoped)
+# The `FanOut` that fetches each chunk of `items` (argument lists, `request(args)` builds one
+# request) and joins them. Nothing is sent until `resume!` runs it. `shape(joined)` is the
+# adapter's last step, run in `scope`; `max_rows` stops a query early once that many rows are
+# held.
+function _ogc_call(items, request, whole; adapter::Symbol, service, ssl_check, no_paging,
+                   max_rows, shape, scope=_unscoped)
     fetch_chunk(args) = scope() do
         req = request(args)
         _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check, adapter=adapter),
@@ -49,8 +48,7 @@ function _fan_out_ogc(items, request, whole; adapter::Symbol, service, ssl_check
             # after every chunk has been fetched.
             cause = _transient_cause(e)
             cause === nothing && rethrow()
-            throw(_interruption(cause; completed=length(results), total=length(results),
-                                partial=Any[results...]))
+            throw(_interruption(cause))
         end
     end
     # Two pieces of a split filter can match the same feature, and joining drops the repeat,
@@ -58,10 +56,9 @@ function _fan_out_ogc(items, request, whole; adapter::Symbol, service, ssl_check
     # A list that repeats a value does the same.
     overlap = items isa ChunkPlan &&
               any(ax -> ax.key == "filter" || !allunique(ax.atoms), items.axes)
-    call = FanOut(items, fetch_chunk; finalize=finalize, adapter=adapter, service=service,
+    return FanOut(items, fetch_chunk; finalize=finalize, adapter=adapter, service=service,
                   canonical_url=canonical, max_rows=overlap ? nothing : max_rows,
                   rows=r -> nrow(first(r)))
-    return resume!(call)
 end
 
 # Fetch every page of an OGC collection. `first_page()` sends the request and

@@ -140,11 +140,18 @@ ticket 19. Rules for the extension, from the findings above:
 2. Read from a downloaded temporary file path, not a URL.
 3. Push filters into `WHERE` with `?` parameters, and select the columns the
    getter returns.
-4. Cast `value` with `TRY_CAST(value AS DOUBLE)` and treat a missing result as
-   `NaN`. Convert an empty `qualifier` to the Python-equivalent null.
+4. Cast `value` with `TRY_CAST(value AS DOUBLE)` and treat text that is not a
+   number as `missing`, which is what the API functions return (Python's bulk
+   getters return `NaN`, as its API functions do). Convert an empty `qualifier`
+   to `missing` too.
 5. The core package defines a function that throws a clear error naming
    `using DuckDB` when the extension is not loaded, since the extension cannot
    add methods to a function that does not exist.
+
+The extension reads the result in pieces (`DuckDB.StreamResult`) instead of all at
+once. Measured on 2026-12-24 on the 7.2 million rows of the continuous historical
+file, that took 3.2 s instead of 11.2 s, with a peak of 2.9 GB resident instead
+of 6.4 GB, and left 0.76 GB in use instead of 2.4 GB.
 
 Revisit this choice if Parquet2 fixes list-column reading. Its memory use and
 dependency weight were better, but without filter pushdown it would have to

@@ -408,6 +408,15 @@ sites4 = ["S$(i)"^10 for i in 1:4]
     end
 end
 
+# A call made of two fan-outs, as `run_together!` describes.
+struct TwoParts
+    a::FO.FanOut
+    b::FO.FanOut
+end
+Base.length(w::TwoParts) = length(w.a) + length(w.b)
+FO.completed_chunks(w::TwoParts) = FO.completed_chunks(w.a) + FO.completed_chunks(w.b)
+FO.partial_results(w::TwoParts) = [FO.partial_results(w.a); FO.partial_results(w.b)]
+
 @testset "Fan-out" begin
     plan(n) = [i for i in 1:n]
     ok_fetch(item) = chunk_result("c$item")
@@ -570,6 +579,53 @@ end
             err = try FO.resume!(FO.FanOut(plan(4), i -> error("bug $i"))) catch e e end
             @test err isa ErrorException && err.msg == "bug 1"
         end
+    end
+
+    @testset "after a failure that no resume can fix, queued chunks are not sent" begin
+        # The concurrency is 1 here, so the chunks run in order.
+        sent = Int[]
+        fetch_one = item -> (push!(sent, item); item == 3 ? error("refused") : item)
+        @test_throws ErrorException FO.resume!(FO.FanOut(plan(6), fetch_one))
+        @test sent == [1, 2, 3]
+        # A transient one may be this chunk's alone, so the others are still sent.
+        empty!(sent)
+        flaky = item -> (push!(sent, item); item == 3 ? throw(ServiceUnavailable("503")) : item)
+        @test_throws ServiceInterrupted FO.resume!(FO.FanOut(plan(6), flaky))
+        @test sent == 1:6
+    end
+
+    @testset "fan-outs that run together are one call" begin
+        now, peak = Threads.Atomic{Int}(0), Threads.Atomic{Int}(0)
+        failing = Ref(true); sent = String[]; lk = ReentrantLock()
+        part(name, n) = FO.FanOut(["$name$i" for i in 1:n], item -> begin
+            Threads.atomic_max!(peak, Threads.atomic_add!(now, 1) + 1)
+            lock(() -> push!(sent, item), lk)
+            yield()
+            Threads.atomic_sub!(now, 1)
+            failing[] && item == "b2" && throw(ServiceUnavailable("503"))
+            return item
+        end; finalize=join)
+        whole = TwoParts(part("a", 3), part("b", 2))
+        together() = FO.run_together!(whole.a, whole.b; whole, gate=FO.Gate(2))
+        e = try together() catch e e end
+        @test e isa ServiceInterrupted && e.call === whole
+        @test (e.completed, e.total) == (4, 5) && e.partial == ["a1", "a2", "a3", "b1"]
+        @test peak[] <= 2                              # one cap for both
+        failing[] = false; empty!(sent)
+        @test together() === nothing
+        @test sent == ["b2"]
+        @test FO._finalized(whole.a; whole) == "a1a2a3" && FO._finalized(whole.b; whole) == "b1b2"
+        # Chunks can be added to a call that has run.
+        append!(whole.b, ["b3"]); empty!(sent)
+        together()
+        @test sent == ["b3"] && FO._finalized(whole.b; whole) == "b1b2b3"
+    end
+
+    @testset "a part that has the rows it needs does not stop the others" begin
+        few = FO.FanOut(plan(4), identity; max_rows=2, rows=Returns(1))
+        all_ = FO.FanOut(plan(3), identity)
+        FO.run_together!(few, all_; whole=TwoParts(few, all_))
+        @test FO.partial_results(few) == [1, 2] && FO.partial_results(all_) == [1, 2, 3]
     end
 
     @testset "max_rows stops early and never passes more than asked" begin

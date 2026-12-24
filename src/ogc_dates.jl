@@ -29,6 +29,9 @@ struct _Instant
     micro::Int
 end
 
+Base.isless(a::_Instant, b::_Instant) = isless((a.seconds, a.micro), (b.seconds, b.micro))
+Base.:-(t::_Instant, p::Period) = _Instant(t.seconds - p, t.micro)
+
 # `s` as an instant in UTC (a string without an offset is UTC), or `nothing` when it
 # matches no supported form or is not a real date.
 function _parse_instant(s::AbstractString)
@@ -66,6 +69,7 @@ _to_instant(x::DateTime, ::AbstractString) =
                       Dates.minute(x), Dates.second(x)),
              Dates.millisecond(x) * 1000)
 _to_instant(x::Date, ::AbstractString) = _Instant(DateTime(x), 0)
+_to_instant(x::_Instant, ::AbstractString) = x
 function _to_instant(x, name::AbstractString)
     parsed = x isa AbstractString ? _parse_instant(x) : nothing
     parsed === nothing && throw(ArgumentError(
@@ -109,6 +113,21 @@ function _split_interval(interval::AbstractString, name::AbstractString)
     return Any[sides[1], sides[2]]
 end
 
+# The elements of a time argument, checked: `nothing` for no filter, else one element or a
+# start and an end, each as it was given. See `_format_api_dates`.
+function _date_sides(input; name::AbstractString, single_value_hint::AbstractString)
+    input === nothing && return nothing
+    items = _date_items(input, name)
+    length(items) == 1 && items[1] isa AbstractString && occursin('/', items[1]) &&
+        (items = _split_interval(items[1], name))
+    all(_is_open_bound, items) && return nothing
+    length(items) > 2 && throw(ArgumentError(
+        "$name takes at most 2 values, got $(length(items)): $(repr(items)). " *
+        "Pass one value for $single_value_hint, or two for a closed interval " *
+        "('2020-01-01', '2020-12-31')."))
+    return items
+end
+
 """
     _format_api_dates(input; date=false, name="date input", single_value_hint=…,
                       open_start="..") -> Union{String,Nothing}
@@ -133,15 +152,8 @@ passed. `single_value_hint` is how the message describes an acceptable single va
 function _format_api_dates(input; date::Bool=false, name::AbstractString="date input",
                            single_value_hint::AbstractString="an instant or a duration ('2020-01-01', 'P7D')",
                            open_start::AbstractString=_OPEN_BOUND)
-    input === nothing && return nothing
-    items = _date_items(input, name)
-    length(items) == 1 && items[1] isa AbstractString && occursin('/', items[1]) &&
-        (items = _split_interval(items[1], name))
-    all(_is_open_bound, items) && return nothing
-    length(items) > 2 && throw(ArgumentError(
-        "$name takes at most 2 values, got $(length(items)): $(repr(items)). " *
-        "Pass one value for $single_value_hint, or two for a closed interval " *
-        "('2020-01-01', '2020-12-31')."))
+    items = _date_sides(input; name, single_value_hint)
+    items === nothing && return nothing
     length(items) == 1 && items[1] isa AbstractString &&
         occursin(_DURATION_RE, items[1]) && return String(items[1])
     formatted = [_format_instant(x, date, name) for x in items]

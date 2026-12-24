@@ -456,9 +456,9 @@ function _cql_get(collection, body; ssl_check=true, no_paging=false, max_rows=no
     base = _ogc_api_url()
     request(a) = _ogc_cql_request(svc, output_id, text, a; base_url=base)
     # The body holds the whole query, so it is sent as one request, never split.
-    return _ogc_run([args], request, args; service=svc, output_id=output_id,
-                    ssl_check=ssl_check, no_paging=no_paging,
-                    finish=_finish_arguments(args, convert_type, max_rows))
+    return resume!(_waterdata_call([args], request, args; service=svc, output_id=output_id,
+                                   ssl_check=ssl_check, no_paging=no_paging,
+                                   finish=_finish_arguments(args, convert_type, max_rows)))
 end
 
 # ── Reference tables and queryables ──────────────────────────────────────────

@@ -364,6 +364,75 @@ function chunked_daily_check(df)
     return nothing
 end
 
+# ── The bulk getters ─────────────────────────────────────────────────────────
+#
+# They need the Parquet reader, which is loaded here and not at the top of the file: the
+# offline tests also run without it. `invokelatest` sees the methods that loading it adds.
+
+function with_duckdb(f)
+    duckdb = Base.require(Base.PkgId(Base.UUID("d2f5444f-75bc-4fdf-ac35-56f514c445e1"), "DuckDB"))
+    return Base.invokelatest(f, duckdb)
+end
+
+const BULK_SITE = "USGS-01435000"
+
+# The differences between a bulk getter's answer and the API's for the same query. The time
+# ends two days ago, so a value recorded between the two calls is not a difference.
+function bulk_against_api(bulk, api, id_column, start)
+    query = (; monitoring_location_id=BULK_SITE, parameter_code="00060",
+             time=[start, string(Dates.today() - Day(2))])
+    wanted, _ = api(; query...)
+    got, _ = with_duckdb(_ -> bulk(; query...))
+    select!(wanted, Not(id_column))
+    names(got) == names(wanted) || return ["columns: got $(names(got)), wanted $(names(wanted))"]
+    nrow(got) == nrow(wanted) || return ["rows: got $(nrow(got)), wanted $(nrow(wanted))"]
+    nrow(got) > 0 || return ["no rows"]
+    foreach(df -> sort!(df, [:time_series_id, :time]), (got, wanted))
+    problems = String[]
+    for name in names(wanted)
+        # The catalog rounds a location's coordinates to 9 decimal places.
+        same = name == "geometry" ? all(isapprox.(got.geometry, wanted.geometry; atol=1e-8)) :
+               isequal(got[!, name], wanted[!, name])
+        same || push!(problems, "$name: the values differ")
+        # The API's type of a column with no value, or of lists, is `Any`.
+        eltype(wanted[!, name]) in (Any, eltype(got[!, name])) ||
+            push!(problems, "$name: got $(eltype(got[!, name])), wanted $(eltype(wanted[!, name]))")
+    end
+    return problems
+end
+
+# The layout of the published files, which USGS has not documented: the types the reader
+# relies on, and rows sorted by time in groups of 50,000 (shorter at the ends), from which a
+# filter on time skips the rest of a file. Nothing fails if the layout changes, but reads slow.
+bulk_layout_problems() = with_duckdb() do duckdb
+    problems = String[]
+    for path in ("daily/$BULK_SITE/$BULK_SITE", "continuous/$BULK_SITE/$BULK_SITE", "continuous/$BULK_SITE/$BULK_SITE-hot")
+        reply = DataRetrieval._custom_get("https://api.waterdata.usgs.gov/stac-files/$path.parquet"; adapter=:waterdata)
+        mktempdir() do dir
+            file = joinpath(dir, "file.parquet")
+            write(file, reply.body)
+            con = duckdb.DBInterface.connect(duckdb.DB)
+            query(sql) = DataFrame(duckdb.DBInterface.execute(con, sql, Any[file]))
+            types = query("DESCRIBE SELECT * FROM read_parquet(?)")
+            type_of = Dict(types.column_name .=> types.column_type)
+            for (name, type) in ("time" => startswith(path, "daily") ? "DATE" : "TIMESTAMP WITH TIME ZONE",
+                                 "last_modified" => "TIMESTAMP WITH TIME ZONE", "value" => "VARCHAR",
+                                 "qualifier" => "VARCHAR[]")
+                get(type_of, name, "") == type || push!(problems, "$path: $name is $(get(type_of, name, "absent")), not $type")
+            end
+            groups = query("SELECT row_group_num_rows AS n, stats_min_value AS lo, stats_max_value AS hi " *
+                           "FROM parquet_metadata(?) WHERE path_in_schema = 'time' ORDER BY row_group_id")
+            all(==(50_000), groups.n[2:end-1]) && all(<=(50_000), groups.n) ||
+                push!(problems, "$path: row groups of $(unique(groups.n)) rows")
+            all(groups.hi[1:end-1] .<= groups.lo[2:end]) || push!(problems, "$path: not sorted by time")
+            duckdb.DBInterface.close!(con)
+        end
+    end
+    return problems
+end
+
+no_problems(problems) = isempty(problems) ? nothing : join(problems, "; ")
+
 const SMOKE_QUERIES = SmokeQuery[
     # ── WaterData: OGC collections ────────────────────────────────────────────
     SmokeQuery(WaterData.daily,
@@ -509,6 +578,15 @@ const SMOKE_QUERIES = SmokeQuery[
                                    time=["2025-01-01T00:00:00-06:00", "2025-01-01T06:00:00-06:00"],
                                    limit=5, skip_geometry=true),
         frame(OGC_MONITORING_COLUMNS...); label="a time with an offset"),
+    SmokeQuery(WaterData.bulk_daily,
+        () -> bulk_against_api(WaterData.bulk_daily, WaterData.daily, "daily_id", "2015-01-01"),
+        no_problems; label="the bulk daily rows match the API's"),
+    SmokeQuery(WaterData.bulk_continuous,
+        () -> bulk_against_api(WaterData.bulk_continuous, WaterData.continuous, "continuous_id",
+                               string(Dates.today() - Day(60))),
+        no_problems; label="the bulk continuous rows match the API's"),
+    SmokeQuery(WaterData.bulk_urls, bulk_layout_problems, no_problems;
+        label="the layout of the published files is unchanged"),
     SmokeQuery(WaterData.data,
         () -> WaterData.data("monitoring-locations";
                 cql="{\"op\":\"=\",\"args\":[{\"property\":\"state_name\"},\"Delaware\"]}",

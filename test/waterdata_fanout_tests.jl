@@ -1,4 +1,4 @@
-# The Water Data getters with chunking, fan-out and resume (WaterData.jl `_ogc_run`).
+# The Water Data getters with chunking, fan-out and resume (WaterData.jl `_waterdata_call`).
 # Ported from python-dataretrieval's waterdata_filters_test.py (the end-to-end fan-out
 # tests) and waterdata_test.py (test_get_cql_resume_returns_finalized_shape; main). Python
 # patches its internal request builder and page walker; here the fake HTTP seam answers

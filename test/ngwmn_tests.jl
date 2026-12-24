@@ -376,6 +376,6 @@ ng_items(fake, collection=nothing) = [r for r in requests(fake) if occursin("/it
             @test !occursin(r"ngwmn"i, code)
         end
         ngwmn = read(joinpath(src, "NGWMN.jl"), String)
-        @test occursin("_ogc_request", ngwmn) && occursin("_fan_out_ogc", ngwmn)
+        @test occursin("_ogc_request", ngwmn) && occursin("_ogc_call", ngwmn)
     end
 end

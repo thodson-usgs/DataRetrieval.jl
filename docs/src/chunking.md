@@ -68,7 +68,7 @@ end
 - `resume!` reads `concurrency` when it runs, so a block entered between the interruption
   and the resume applies. Use a lower `concurrency` after a 429.
 - A failure that a resume cannot fix (a 400, a bad certificate, a malformed reply) is
-  raised as itself and has no `call`. When several pieces fail, the error raised is the
+  raised as itself and has no `call`, and no later piece is started. When several pieces fail, the error raised is the
   lowest-numbered piece's among the failures that are not transient, else among the
   transient ones, so it does not depend on which failed first.
 - [`WaterData.nearest_continuous`](@ref) works the same way, with one difference. Its list
@@ -82,6 +82,11 @@ end
   of `monitoring_location_id` values is split into searches that each fit, and the searches
   are the pieces. A search that cannot be split to fit raises [`Unchunkable`](@ref) before
   any request.
+- [`WaterData.bulk_daily`](@ref) and [`WaterData.bulk_continuous`](@ref) send several kinds of
+  request, and every one is a piece: the catalog search, each file and each request for the
+  API's changes. `resume!` repeats no finished download. The error's `partial` and
+  `partial_results(e.call)` are the `(DataFrame, Metadata)` of each *file* read so far, in
+  which revisions are not yet applied. `target_chunks` does not apply to them.
 
 ## Progress
 

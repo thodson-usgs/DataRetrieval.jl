@@ -35,12 +35,13 @@ end
     @testset "the bulk surface is stable, and bulk_urls takes one argument by position" begin
         # (Python test_bulk_exports_are_stable and test_bulk_getters_take_one_argument_by_position)
         # Every other parameter is keyword-only, so one added later cannot shift a positional
-        # call. The bulk getters of ticket 19 add their names to the first list.
+        # call. The two getters take none.
         bulk = sort([n for n in names(WaterData; all=true)
                      if isdefined(WaterData, n) && getfield(WaterData, n) isa Function &&
                         occursin("bulk", string(n)) && !startswith(string(n), "_") &&
                         !startswith(string(n), "#")])
-        @test bulk == [:bulk_urls]
+        @test bulk == [:bulk_continuous, :bulk_daily, :bulk_urls]
+        @test all(f -> only(methods(f)).nargs == 1, (WaterData.bulk_continuous, WaterData.bulk_daily))
         method = only(methods(bulk_urls))
         @test method.nargs == 2   # the function and `collection`
         @test Base.kwarg_decl(method) ⊇ [:monitoring_location_id, :agency_code, :state,
