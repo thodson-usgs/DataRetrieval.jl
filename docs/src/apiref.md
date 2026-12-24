@@ -123,6 +123,10 @@ field_measurements
 channel_measurements
 field_metadata
 combined_metadata
+time_series_methods
+time_series_revisions
+cql
+queryables
 reference_table
 stats_por
 stats_date_range

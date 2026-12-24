@@ -62,7 +62,7 @@ makedocs(
     remotes = nothing,
     repo = "",
     pages = [
-        "index.md", "examples.md", "configuration.md", "contributing.md", "license.md",
+        "index.md", "examples.md", "configuration.md", "python-names.md", "contributing.md", "license.md",
         "disclaimer.md", "apiref.md"
     ],
     format = Documenter.HTML(

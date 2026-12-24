@@ -1,0 +1,74 @@
+# Python names and breaking changes
+
+DataRetrieval.jl follows [python-dataretrieval](https://github.com/DOI-USGS/dataretrieval-python).
+Function names keep the Julia package's own style (`WaterData.daily`, not `get_daily`);
+argument names are Python's.
+
+## Water Data functions
+
+| Python (`dataretrieval.waterdata`) | Julia (`DataRetrieval.WaterData`) |
+|:--- |:--- |
+| `get_daily` | `daily` |
+| `get_continuous` | `continuous` |
+| `get_latest_daily` | `latest_daily` |
+| `get_latest_continuous` | `latest_continuous` |
+| `get_monitoring_locations` | `monitoring_locations` |
+| `get_time_series_metadata` | `series_metadata` |
+| `get_combined_metadata` | `combined_metadata` |
+| `get_field_measurements_metadata` | `field_metadata` |
+| `get_field_measurements` | `field_measurements` |
+| `get_channel` | `channel_measurements` |
+| `get_time_series_methods` | `time_series_methods` |
+| `get_time_series_revisions` | `time_series_revisions` |
+| `get_cql` | `cql` |
+| `get_queryables` | `queryables` |
+| `get_reference_table` | `reference_table` |
+
+## Arguments
+
+Every filter has the name the service gives it, and a list of values returns the rows of
+each value. `WaterData.queryables("daily")` lists the filters of a collection. An argument
+that the collection does not take throws an `ArgumentError` before any request is sent.
+
+The collections without geometry, `time-series-methods` and `time-series-revisions`,
+refuse `bbox` and `skip_geometry`.
+
+`begin` and `end` are Julia keywords, so pass them as `var"begin"="2024-01-01"`:
+
+```julia
+df, _ = WaterData.time_series_revisions(monitoring_location_id="USGS-01646500",
+                                        var"begin"="../2020-01-01",
+                                        var"end"="2018-01-01/..")
+```
+
+## Breaking changes
+
+These changes are not backward compatible. The package is not yet registered, so they are
+listed here for the release notes.
+
+- **The package requests v1 of the Water Data OGC API** (`api.waterdata.usgs.gov/ogcapi/v1`),
+  which USGS now serves by default. v0 stays online until June 2027;
+  `with_config(Configuration(:waterdata; api_version="v0"))` or `api_version = "v0"` in the
+  `[waterdata]` table of the configuration file pins it, but results are shaped for v1.
+  The Samples, Statistics and STAC services have their own versions and are not affected.
+- **`series_metadata` no longer returns `begin_utc`, `end_utc`, `state_name` or
+  `hydrologic_unit_code`**, because v1 dropped them. `begin` and `end` are in UTC. A call
+  that names one of these four, as a filter or in `properties`, still works: it is sent to
+  v0 with a warning, until v0 is retired on or after 2027-06-01. Use `begin` and `end`, and
+  `combined_metadata` for state and hydrologic unit.
+- **`daily` returns its id column.** `daily_id` was dropped from the result; it is now
+  the last column, as Python returns it and as the other collections do.
+- **`construction_date` stays as the service sends it** (a string at day, month or year
+  precision), in `monitoring_locations` and `combined_metadata`.
+- **An unknown argument throws.** `WaterData.daily(monitoring_location_idd="...")` used to
+  send the misspelled filter and receive an HTTP 400 from the service. A name that is not a
+  filter of the collection now throws an `ArgumentError`.
+- **`reference_table` takes more collections** (`countries` and the method and citation
+  tables) and the keyword `limit`. Its id column for `counties`, `countries` and the method
+  tables is named as the table above describes. `WaterData.METADATA_COLLECTIONS` and
+  `WaterData.OGC_COLLECTIONS` are now derived from the id maps in
+  `src/waterdata_collections.jl`.
+- **`data` follows the same path as the getters**: it takes `state`, refuses unknown
+  arguments, and `cql=` is handled as `cql` handles it.
+- **`max_rows` and `convert_type`** are arguments of every collection getter. `max_rows`
+  must be a positive integer.
