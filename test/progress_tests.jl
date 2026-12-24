@@ -182,12 +182,24 @@ end
         @test isempty(take!(log))
     end
 
-    @testset "the progress setting turns the records off, or draws the status line instead" begin
-        for (stream, on) in Iterators.product((identity, FakeTTY, pg_notebook), (false, true))
-            logger = PgLogger()
-            @test occursin(drawn, pg_shown(stream, logger; progress=on)) == on
-            @test isempty(logger.logs)
+    @testset "progress=false turns the records and the status line off" begin
+        for stream in (identity, FakeTTY, pg_notebook), logger in (PgLogger(), ConsoleLogger(IOBuffer()))
+            @test isempty(pg_shown(stream, logger; progress=false))
+            logger isa TestLogger && @test isempty(logger.logs)
         end
+    end
+
+    @testset "progress=true shows progress in one place, wherever the query runs" begin
+        for stream in (identity, pg_notebook)
+            logger = PgLogger()
+            # Pluto shows what is written to `stderr` only after the cell ends, so the bar stays.
+            @test isempty(pg_shown(stream, logger; progress=true))
+            @test last(pg_progress(logger)).done
+            @test occursin(drawn, pg_shown(stream, ConsoleLogger(IOBuffer()); progress=true))
+        end
+        logger = PgLogger()
+        @test occursin(drawn, pg_shown(FakeTTY, logger; progress=true))
+        @test isempty(logger.logs)
     end
 
     @testset "a Jupyter notebook draws the status line when its logger takes no records" begin

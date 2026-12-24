@@ -2,10 +2,10 @@
 #
 #     Retrieving: daily · 6 pages · 2,881 rows · 995/1,000 requests remaining
 #
-# The line is drawn on an interactive terminal (or when the `progress` setting says so).
-# Elsewhere the same text goes to the logger as ProgressLogging.jl records, from which a Pluto
-# notebook draws a bar. A logger that shows no progress, such as Julia's default one, does not
-# take them, so logs and CI get nothing. The active reporter travels in a scoped value,
+# The line is drawn on an interactive terminal. Elsewhere the same text goes to the logger as
+# ProgressLogging.jl records, from which a Pluto notebook draws a bar. A logger that shows no
+# progress, such as Julia's default one, does not take them, so logs and CI get nothing unless
+# the `progress` setting asks for the line. The active reporter travels in a scoped value,
 # so the code that splits a query (chunk counts) and the code that follows pages
 # (page, row and rate-limit counts) update the same line without knowing of each other.
 # Ported from python-dataretrieval's `progress.py`.
@@ -35,10 +35,10 @@ end
     ProgressReporter(; service=nothing, stream=stderr, enabled=nothing, target_url=nothing)
 
 Accumulates the progress of one query and rewrites one status line on `stream`, or sends the
-same text to `logger` as progress records with one `id`. `enabled` is whether the line is
-drawn. With `enabled=nothing` the `progress` setting decides, and without one `stream` and the
-current logger do. Every update is a no-op when neither is in use. A failure writing to
-`stream` (a closed pipe) or in the logger never reaches the query.
+same text to the current logger as progress records with one `id`. `enabled` is whether to show
+progress; `nothing` reads the `progress` setting. The field `enabled` is whether the line is
+drawn, and `logger` is the logger in use or `nothing`. With neither, every update is a no-op.
+A failure writing to `stream` (a closed pipe) or in the logger never reaches the query.
 
 Updates may arrive from several tasks; they are serialized by a lock.
 """
@@ -65,8 +65,8 @@ end
 
 function ProgressReporter(; service=nothing, stream::IO=stderr, enabled=nothing,
                           target_url=nothing)
-    on = enabled === nothing ? _progress() : Bool(enabled)
-    drawn, logger = on === nothing ? _automatic_output(stream) : (on, nothing)
+    shown = enabled === nothing ? _progress() : Bool(enabled)
+    drawn, logger = _progress_output(stream, shown)
     return ProgressReporter(stream, drawn, logger, uuid4(),
                             _key_hint_applies(target_url),
                             target_url === nothing ? nothing : String(target_url),
@@ -75,15 +75,18 @@ function ProgressReporter(; service=nothing, stream::IO=stderr, enabled=nothing,
                             ReentrantLock())
 end
 
-# Where progress goes without a setting: whether to draw the status line on `stream`, and the
-# logger to send records to instead. It is read here, in the task that starts the query, and
-# not where a page arrives. A script's logger takes no progress records. A Jupyter kernel's
-# does not either, but the output of its cells can show the status line.
-function _automatic_output(stream::IO)
+# Where progress goes: whether to draw the status line on `stream`, and the logger to send
+# records to instead. The logger is read here, in the task that starts the query, and not where
+# a page arrives. One that takes the records comes before the line, because Pluto shows what is
+# written to `stderr` only after the cell ends. A script's logger does not take them, so there
+# only `shown=true` draws the line. A Jupyter kernel's does not either, but the output of its
+# cells can show the line.
+function _progress_output(stream::IO, shown::Union{Nothing,Bool})
+    shown === false && return false, nothing
     _is_tty(stream) && return true, nothing
     logger = current_logger()
     min_enabled_level(logger) <= ProgressLevel && return false, logger
-    return _is_jupyter(stream), nothing
+    return something(shown, _is_jupyter(stream)), nothing
 end
 
 # Whether asking for an API key is advice this caller can act on: only the host that

@@ -108,8 +108,7 @@ using Logging, TerminalLoggers      # add TerminalLoggers first
 global_logger(TerminalLogger())
 ```
 
-Julia's default logger does not take it, so a script or a CI log shows nothing.
+Julia's default logger ignores this level, so a script or a CI log shows nothing.
 
 `with_config(Configuration(progress=false))` or `API_USGS_PROGRESS=0` turns all of this off.
-`progress=true` or `API_USGS_PROGRESS=1` writes the status line to `stderr` wherever that goes,
-such as a log, and sends no records.
+`progress=true` or `API_USGS_PROGRESS=1` also turns the status line on for a script or a log.
