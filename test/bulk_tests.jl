@@ -1028,10 +1028,22 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
             with_fake() do fake
                 queue!(fake, reply("bad"; status=400); match="/search")
                 e = try daily(state="OH") catch e e end
-                @test e isa HTTPStatusError && occursin("but state_code instead of state", e.message)
+                @test e isa HTTPStatusError && occursin("but with state_code instead of state.", e.message)
                 queue!(fake, reply("bad"; status=400); match="/search")
                 e = try daily(county_code="005") catch e e end
                 @test e isa HTTPStatusError && endswith(e.message, "WaterData.daily with the same arguments.")
+            end
+        end
+
+        @testset "one string of comma-joined values raises before any request" begin
+            # The API splits it and the files would match nothing.
+            with_fake() do fake
+                for joined in ((; parameter_code="00060,00065"), (; parameter_code=["00060,00065"]),
+                               (; monitoring_location_id="USGS-01,USGS-02"), (; approval_status="Approved,Provisional"))
+                    e = try daily(; monitoring_location_id="USGS-01", joined...) catch e e end
+                    @test e isa ArgumentError && occursin("Pass a vector", e.msg)
+                end
+                @test isempty(requests(fake))
             end
         end
 

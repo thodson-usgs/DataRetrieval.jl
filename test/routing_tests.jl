@@ -8,7 +8,6 @@
 
 using Dates
 
-const RT = DataRetrieval.WaterData
 const RT_HUNDRED = ["USGS-$(lpad(n, 2, '0'))" for n in 0:99]
 rt_auto(f) = with_config(f, Configuration(:waterdata; auto_routing=true))
 
@@ -19,8 +18,8 @@ rt_auto(f) = with_config(f, Configuration(:waterdata; auto_routing=true))
         # An open end is measured to now, and so is the reach of the `current` file.
         now = DateTime(2026, 11, 22)
         function files(collection; kwargs...)
-            q = RT._files_query(collection, now; kwargs...)
-            return q !== nothing && RT._prefers_files(q)
+            q = BK._files_query(collection, now; kwargs...)
+            return q !== nothing && BK._prefers_files(q)
         end
         one, hundred = "USGS-01", RT_HUNDRED
         api(collection; kwargs...) = !files(collection; kwargs...)
@@ -43,14 +42,18 @@ rt_auto(f) = with_config(f, Configuration(:waterdata; auto_routing=true))
         @test api("continuous"; monitoring_location_id=hundred)
         @test api("continuous"; monitoring_location_id=hundred, time=[nothing, nothing])
         # The API splits one comma-joined string; the files would match nothing.
-        @test api("daily"; monitoring_location_id=hundred, parameter_code="00060,00065")
-        @test api("daily"; monitoring_location_id=hundred, parameter_code=["00060,00065"])
+        for joined in ("00060,00065", ["00060,00065"], ("00060,00065",))
+            @test api("daily"; monitoring_location_id=hundred, parameter_code=joined)
+        end
+        @test api("daily"; monitoring_location_id=join(hundred, ","))
         # Only the API takes these.
         for only_api in ((; filter="value > 1"), (; time="P7D"), (; convert_type=false), (; max_rows=10),
                          (; limit=100), (; no_paging=true), (; properties=["value"]), (; method_category="STNRD"),
-                         (; state_code="39"), (; not_an_argument=1))
+                         (; not_an_argument=1), (; skip_geometry="yes"))
             @test api("daily"; monitoring_location_id=hundred, only_api...)
         end
+        # How many of the locations are in the state is not known without a request.
+        @test api("daily"; monitoring_location_id=hundred, state_code="39")
         @test files("continuous"; monitoring_location_id=hundred, method_category="STNRD", time=["2026-01-01", nothing])
         # An argument given as `nothing` or as an empty list filters nothing.
         @test files("daily"; monitoring_location_id=hundred, parameter_code=String[], filter=nothing, skip_geometry=nothing)
@@ -59,49 +62,55 @@ rt_auto(f) = with_config(f, Configuration(:waterdata; auto_routing=true))
         @test api("daily"; monitoring_location_id="01646500")
     end
 
-    # Queue an answer for both paths, and return the frame and the hosts' paths asked.
-    function routed(f; collection="daily")
+    # The frame of a `daily` query, and the path that answered it.
+    function routed(run=rt_auto; getter=daily, query...)
         with_fake() do fake
-            bk_catalog!(fake, bk_item.(RT_HUNDRED, collection)...)
-            row(site) = bp_row(; site, ts=site, time=Date(2020, 1, 1), value="1")
-            foreach(s -> bk_file!(fake, bk_url(s), [row(s)]), RT_HUNDRED)
-            bk_api!(fake, bk_page(bk_feature(site="USGS-01", time="2026-01-01")); collection)
-            df, _ = f()
-            return df, any(r -> occursin("/stac-files/", r.url), requests(fake)) ? :files : :api
+            # The first rule that matches answers, so this row comes before the empty page.
+            bk_api!(fake, bk_page(bk_feature(site="USGS-01", time="2026-01-01")))
+            bk_sites!(fake, RT_HUNDRED, site -> [bp_row(; site, ts=site, time=Date(2020, 1, 1), value="1")])
+            df, _ = run(() -> getter(; query...))
+            return df, isempty(bk_files(fake)) ? :api : :files
         end
     end
 
     @testset "auto reaches the API for a small query" begin
-        df, path = routed(() -> rt_auto(() -> daily(monitoring_location_id="USGS-01", time="2026-01-01")))
+        df, path = routed(; monitoring_location_id="USGS-01", time="2026-01-01")
         # The columns are those the files would give: adding locations to a query can move it to
         # the files, and must not change them.
         @test path === :api && "value" in names(df) && isdisjoint(["id", "daily_id"], names(df))
     end
 
     @testset "auto reads a large query from the files" begin
-        df, path = routed(() -> rt_auto(() -> daily(monitoring_location_id=RT_HUNDRED)))
+        df, path = routed(; monitoring_location_id=RT_HUNDRED)
         @test path === :files && nrow(df) == 101 && isdisjoint(["id", "daily_id"], names(df))
     end
 
     @testset "auto sends a query only the API accepts there without the id" begin
         # The id column does not come and go with the arguments a query passes.
         for extra in ((; filter="approval_status = 'Approved'"), (; max_rows=10))
-            df, path = routed(() -> rt_auto(() -> daily(; monitoring_location_id=RT_HUNDRED, extra...)))
+            df, path = routed(; monitoring_location_id=RT_HUNDRED, extra...)
             @test path === :api && isdisjoint(["id", "daily_id"], names(df))
         end
     end
 
     @testset "auto keeps the id that properties names" begin
         for name in ("id", "daily_id")
-            df, path = routed(() -> rt_auto(() -> daily(monitoring_location_id=RT_HUNDRED, properties=[name, "value"])))
+            df, path = routed(; monitoring_location_id=RT_HUNDRED, properties=[name, "value"])
             @test path === :api && "daily_id" in names(df)
         end
     end
 
     @testset "the default pages the API for a large query" begin
         # The files can return a record the API has deleted, so a caller opts in.
-        df, path = routed(() -> daily(monitoring_location_id=RT_HUNDRED))
+        df, path = routed(f -> f(); monitoring_location_id=RT_HUNDRED)
         @test path === :api && "daily_id" in names(df)
+    end
+
+    @testset "data takes the path that the named getter takes" begin
+        getter(; query...) = WaterData.data("daily"; query...)
+        for (run, path) in (rt_auto => :files, (f -> f()) => :api)
+            @test last(routed(run; getter, monitoring_location_id=RT_HUNDRED)) === path
+        end
     end
 
     @testset "auto still refuses an unknown argument" begin

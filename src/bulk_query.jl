@@ -75,6 +75,10 @@ function BulkQuery(collection::AbstractString, monitoring_location_id; time=noth
                    skip_geometry::Bool=false, ssl_check::Bool=true,
                    now::DateTime=Dates.now(UTC), filters...)
     layout = _BULK_LAYOUTS[collection]
+    unknown = [k for (k, v) in filters if v !== nothing &&
+               !(k in _LOCATION_FILTERS || k in _FIXED_FILTERS || k in layout.revisable)]
+    isempty(unknown) || throw(ArgumentError(
+        "The published $collection files cannot be filtered by $(join(unknown, ", "))."))
     given(names) = _given_arguments([String(k) => get(filters, k, nothing) for k in names])
     selected_by = given(_LOCATION_FILTERS)
     # An empty list of ids is refused, also beside another argument: ignoring it would read
@@ -84,11 +88,24 @@ function BulkQuery(collection::AbstractString, monitoring_location_id; time=noth
         context="because the files are published per location",
         remedy="Pass one or more ids, e.g., monitoring_location_id=\"USGS-01646500\", or " *
                "select locations with another argument, e.g., state=\"OH\".")
+    fixed, revisable = given(_FIXED_FILTERS), given(layout.revisable)
+    _refuse_comma_joined(["monitoring_location_id" => something(ids, String[]); fixed; revisable])
     start, stop = _bulk_bounds(time, collection, layout.dated)
-    return BulkQuery(collection, layout, something(ids, String[]), selected_by,
-                     given(_FIXED_FILTERS), given(layout.revisable),
+    return BulkQuery(collection, layout, something(ids, String[]), selected_by, fixed, revisable,
                      start === stop === nothing ? nothing : time, start, stop, skip_geometry,
                      ssl_check, now)
+end
+
+# Refuse one string of comma-joined values. The API splits it and the files are matched with
+# the whole of it, so the result would hold only the records that changed since the files were
+# written.
+function _refuse_comma_joined(filters)
+    for (name, values) in filters
+        length(values) == 1 && ',' in only(values) && throw(ArgumentError(
+            "$name=$(repr(only(values))) joins several values with commas. Pass a vector, e.g., " *
+            "$name=$(repr(String.(strip.(split(only(values), ',')))))."))
+    end
+    return nothing
 end
 
 # Whether the catalog must first find the locations.
@@ -112,8 +129,11 @@ end
 _needs_historical(q::BulkQuery) =
     q.layout.has_historical && (q.start === nothing || q.start < q.now - _CURRENT_WINDOW)
 
-# Whether one API request cannot cover the query's `time`. An open end is a day from now,
-# because the API measures it from its own clock.
+# The end of the query's `time`. An open end is a day from now, because the API measures it from
+# its own clock, and a record can be newer than this one.
+_last_instant(q::BulkQuery) = something(q.stop, q.now + Day(1))
+
+# Whether one API request cannot cover the query's `time`.
 _needs_windows(q::BulkQuery) =
     q.layout.max_days !== nothing &&
-    (q.start === nothing || something(q.stop, q.now + Day(1)) - q.start > Day(q.layout.max_days))
+    (q.start === nothing || _last_instant(q) - q.start > Day(q.layout.max_days))

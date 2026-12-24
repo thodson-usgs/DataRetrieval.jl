@@ -397,6 +397,8 @@ function nearest_continuous(targets; window="PT7M30S", on_tie=:first, kwargs...)
     properties = _nearest_properties(get(kwargs, :properties, nothing))
     properties === nothing || push!(args, :properties => properties)
     df, meta = try
+        # Not `continuous`: only the API takes a `filter`, and with `auto_routing` the result
+        # would lack its `continuous_id`.
         _collection_get("continuous"; args..., filter_lang="cql-text",
                         filter=_nearest_filter(selector.targets, selector.window))
     catch e

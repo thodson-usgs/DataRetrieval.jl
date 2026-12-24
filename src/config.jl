@@ -307,7 +307,6 @@ _validate(::Val{:stall_timeout}, raw, label) = _parse_seconds(raw, label)
 _validate(::Val{:base_url}, raw, label) = _parse_base_url(raw, label)
 _validate(::Val{:api_version}, raw, label) = _parse_api_version(raw, label)
 _validate(::Val{:max_result_size}, raw, label) = _parse_max_result_size(raw, label)
-_validate(::Val{:auto_routing}, raw, _) = parse(Bool, raw)
 
 function _validated_raw(name::Symbol, value, label; optional::AbstractString="")
     raw = _coerce_typed(name, value, label; optional)
