@@ -48,12 +48,10 @@ end
 _parquet_reader_loaded() =
     Base.get_extension(parentmodule(@__MODULE__), :ParquetDuckDBExt) !== nothing
 
-const _LOAD_PARQUET_READER =
-    "Add DuckDB to your environment (`import Pkg; Pkg.add(\"DuckDB\")`) and run " *
-    "`using DuckDB` before calling this function"
 const _PARQUET_READER_MESSAGE =
     "Reading the published bulk files needs the Parquet reader, which is not loaded. " *
-    "$_LOAD_PARQUET_READER."
+    "Add DuckDB to your environment (`import Pkg; Pkg.add(\"DuckDB\")`) and run " *
+    "`using DuckDB` before calling this function."
 
 """
     _require_parquet_reader(alternative="")

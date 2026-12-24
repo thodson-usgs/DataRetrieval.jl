@@ -16,10 +16,14 @@
 
     @testset "without the Parquet reader a bulk getter raises before any request" begin
         with_fake() do fake
-            for (getter, api) in (WD.bulk_daily => "WaterData.daily", WD.bulk_continuous => "WaterData.continuous")
+            for (getter, remedy) in (
+                    WD.bulk_daily => "WaterData.daily with the same arguments, but with state_code instead of state.",
+                    # The API rejects a continuous query of more than 1,100 days.
+                    WD.bulk_continuous => "WaterData.continuous with the same arguments, but with state_code " *
+                        "instead of state and a time of at most 1,100 days with a start and an end.")
                 e = try getter(state="OH") catch e e end
                 @test e isa ConfigurationError && occursin("using DuckDB", e.message)
-                @test occursin("call $api with the same arguments, but state_code instead of state.", e.message)
+                @test endswith(e.message, remedy)
             end
             @test isempty(requests(fake))
         end
