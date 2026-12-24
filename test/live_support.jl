@@ -20,7 +20,7 @@ using DataRetrieval: status_code, isretryable
 using HTTP
 
 export SmokeQuery, Outcome, QueryTimeout, frame, keys_present, run_query,
-       service_of, query_id, tally, starved_services, format_summary,
+       service_of, query_id, by_turns, tally, starved_services, format_summary,
        public_request_functions, uncovered_functions, LiveSettings, live_settings
 
 """One small live query for one public function, and the check on its result."""
@@ -38,6 +38,18 @@ service_of(q::SmokeQuery) = nameof(parentmodule(q.fn))
 function query_id(q::SmokeQuery)
     base = string(service_of(q), ".", nameof(q.fn))
     return isempty(q.label) ? base : string(base, " (", q.label, ")")
+end
+
+"""
+    by_turns(queries)
+
+The queries with the services taking turns, each in its own order. Without an API key the
+hourly quota can run out partway, and this leaves some of every service checked.
+"""
+function by_turns(queries)
+    seen = Dict{Symbol,Int}()
+    turns = map(q -> seen[service_of(q)] = get(seen, service_of(q), 0) + 1, queries)
+    return queries[sortperm(turns; alg=MergeSort)]
 end
 
 """

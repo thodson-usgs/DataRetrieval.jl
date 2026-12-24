@@ -132,6 +132,13 @@
         @test occursin("check blew up", o.detail)
     end
 
+    @testset "the services take turns" begin
+        q(fn, label) = SmokeQuery(fn, () -> nothing, _ -> nothing; label)
+        queries = [q(WaterData.daily, "1"), q(WaterData.daily, "2"), q(WaterData.peaks, "3"),
+                   q(WQP.sites, "4"), q(NGWMN.sites, "5"), q(NGWMN.sites, "6")]
+        @test [x.label for x in by_turns(queries)] == ["1", "4", "5", "2", "6", "3"]
+    end
+
     @testset "counts per service, and a fully skipped service is flagged" begin
         mk(service, status) = Outcome("$service.f", service, status, "", 1)
         outcomes = [mk(:WaterData, :passed), mk(:WaterData, :skipped), mk(:WQP, :skipped),
