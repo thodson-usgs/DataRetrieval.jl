@@ -872,7 +872,7 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
 
         @testset "files that arrive together are counted before they are read" begin
             size, q = BK._SizeLimit(1), BK.BulkQuery("daily", sites)
-            tried = [caught(() -> BK._count!(size, 100, q, 2)) for _ in 1:2]
+            tried = [caught(() -> BK._count!(size, file, 100, q, 2)) for file in BK._guessed_files(q)[1:2]]
             @test all(e -> e isa ResultTooLarge, tried)
             @test tried[1].message == tried[2].message && occursin("rows of 1 of 2 files", tried[1].message)
             @test (tried[1].size, tried[1].estimate, tried[1].limit) == (100, 200, 1)
@@ -906,6 +906,19 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
                 bk_sites!(fake, sites, month)
                 df, _ = limited(() -> daily(monitoring_location_id=sites), "unbounded")
                 @test nrow(df) == 28 * 5
+            end
+        end
+
+        @testset "a call resumed again after it finished counts each file once" begin
+            with_fake() do fake
+                queue!(fake, reply("down"; status=503); match="/collections/daily/items")
+                bk_sites!(fake, sites, month)
+                # All five files fit, but not twice.
+                e = caught(() -> limited(() -> daily(monitoring_location_id=sites), "15 KB"))
+                @test e isa ServiceInterrupted
+                @test nrow(first(resume!(e.call))) == 28 * 5
+                foreach(site -> bk_file!(fake, bk_url(site), month(site)), sites)
+                @test nrow(first(resume!(e.call))) == 28 * 5
             end
         end
 
@@ -947,6 +960,16 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
                 daily(monitoring_location_id=sites, state_code="39", skip_geometry=true)
                 @test condition(fake) == "monitoring_location_id IN ('USGS-01', 'USGS-02') AND state_code = '39'"
                 @test all(r -> bk_ids(r) == ["USGS-01"], bk_items(fake))
+            end
+        end
+
+        @testset "a location that the catalog lists twice is read once" begin
+            with_fake() do fake
+                bk_catalog!(fake, bk_item("USGS-01"), bk_item("USGS-01"))
+                foreach(_ -> bk_file!(fake, bk_url("USGS-01"), rows("USGS-01")), 1:2)
+                bk_api!(fake)
+                df, _ = daily(state="OH", skip_geometry=true)
+                @test nrow(df) == 2 && length(bk_files(fake)) == 1
             end
         end
 

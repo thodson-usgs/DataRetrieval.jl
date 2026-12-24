@@ -1,5 +1,5 @@
 # Checks python-tests.csv, the manifest of python-dataretrieval tests and where
-# each one stands in this package. See .scratch/python-parity/spec.md.
+# each one stands in this package.
 #
 # Columns: ticket, file, test, live, source, changed_by, status, julia_test, reason.
 #   status    pending | ported | n/a

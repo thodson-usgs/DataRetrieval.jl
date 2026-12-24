@@ -251,7 +251,7 @@ function _run_bulk!(call::BulkCall)
     if call.locations === nothing
         run!(call.catalog)
         items, _ = result(call.catalog)
-        _plan!(call, _item_location.(items), _listed_files(q, items))
+        _plan!(call, unique(_item_location.(items)), _listed_files(q, items))
     end
     request = _request_builder(q.collection, _OUTPUT_ID_BY_COLLECTION[q.collection]; call.base)
     starts, others = Dict{String,DateTime}(), Metadata[]
