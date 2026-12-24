@@ -110,6 +110,10 @@ end
 
 const OGC_MONITORING_COLUMNS = ("monitoring_location_id", "parameter_code", "value")
 
+# `limit` is the rows in a page, not a cap, so a query that wants a sample also passes
+# `no_paging=true`; without it a collection with many rows is read to the end, one request
+# for each page, and spends the hourly quota.
+
 # A check on a list of problems, which passes when the list is empty.
 summary_check_list(ok) = result -> result isa AbstractVector ? ok(result) :
                          "expected a list of problems, got $(typeof(result))"
@@ -269,7 +273,7 @@ qualifier_check(r) = r.rows == 0 ? "no row has the qualifiers [ESTIMATED, ICE]" 
 # getter asks for.
 function methods_of_a_location()
     series, _ = WaterData.series_metadata(monitoring_location_id="USGS-01646500",
-                                          skip_geometry=true, limit=3)
+                                          skip_geometry=true, limit=3, no_paging=true)
     methods, _ = WaterData.time_series_methods(time_series_id=series.time_series_id)
     return (series=series.time_series_id, methods=methods)
 end
@@ -277,7 +281,7 @@ end
 # A call that names a field v1 dropped is sent to v0, which still serves it.
 function v0_series_metadata()
     return WaterData.series_metadata(monitoring_location_id=GAGE, var"begin_utc"="2000-01-01/..",
-                                     skip_geometry=true, limit=3)
+                                     skip_geometry=true, limit=3, no_paging=true)
 end
 
 const SMOKE_QUERIES = SmokeQuery[
@@ -299,7 +303,7 @@ const SMOKE_QUERIES = SmokeQuery[
                     types=("altitude" => Float64,))),
     SmokeQuery(WaterData.series_metadata,
         () -> WaterData.series_metadata(monitoring_location_id=GAGE, skip_geometry=true,
-                                        limit=10),
+                                        limit=10, no_paging=true),
         frame("monitoring_location_id", "parameter_code", "time_series_id")),
     SmokeQuery(WaterData.latest_continuous,
         () -> WaterData.latest_continuous(monitoring_location_id=GAGE, limit=10),
@@ -310,19 +314,19 @@ const SMOKE_QUERIES = SmokeQuery[
     SmokeQuery(WaterData.field_measurements,
         () -> WaterData.field_measurements(monitoring_location_id=GAGE,
                                            time="2025-01-01/2025-10-01",
-                                           skip_geometry=true, limit=10),
+                                           skip_geometry=true, limit=10, no_paging=true),
         frame(OGC_MONITORING_COLUMNS..., "field_measurement_id")),
     SmokeQuery(WaterData.channel_measurements,
         () -> WaterData.channel_measurements(monitoring_location_id="USGS-02238500",
-                                             skip_geometry=true, limit=10),
+                                             skip_geometry=true, limit=10, no_paging=true),
         frame("monitoring_location_id", "channel_measurements_id")),
     SmokeQuery(WaterData.field_metadata,
         () -> WaterData.field_metadata(monitoring_location_id="USGS-02238500",
-                                       skip_geometry=true, limit=10),
+                                       skip_geometry=true, limit=10, no_paging=true),
         frame("monitoring_location_id", "parameter_code", "field_series_id")),
     SmokeQuery(WaterData.combined_metadata,
         () -> WaterData.combined_metadata(monitoring_location_id="USGS-05407000",
-                                          skip_geometry=true, limit=10),
+                                          skip_geometry=true, limit=10, no_paging=true),
         frame("monitoring_location_id", "parameter_code", "combined_meta_id")),
     SmokeQuery(WaterData.data,
         () -> WaterData.data("daily", monitoring_location_id=GAGE, parameter_code="00060",
@@ -340,7 +344,8 @@ const SMOKE_QUERIES = SmokeQuery[
         frame("agency_code", "agency_name"; min_rows=2)),
 
     SmokeQuery(WaterData.time_series_revisions,
-        () -> WaterData.time_series_revisions(monitoring_location_id="USGS-01646500", limit=5),
+        () -> WaterData.time_series_revisions(monitoring_location_id="USGS-01646500", limit=5,
+                                           no_paging=true),
         frame("monitoring_location_id", "revision_note", "time_series_revision_id")),
     SmokeQuery(WaterData.time_series_methods, methods_of_a_location,
         summary_check(r -> all(in(r.series), r.methods.time_series_id) &&
@@ -351,7 +356,7 @@ const SMOKE_QUERIES = SmokeQuery[
         frame("monitoring_location_id", "begin_utc"); label="a field v1 dropped goes to v0"),
     SmokeQuery(WaterData.cql,
         () -> WaterData.cql("latest-daily", Dict("op" => "in", "args" =>
-            [Dict("property" => "monitoring_location_id"), [GAGE]]), limit=5),
+            [Dict("property" => "monitoring_location_id"), [GAGE]]), limit=5, no_paging=true),
         frame(OGC_MONITORING_COLUMNS..., "latest_daily_id")),
     SmokeQuery(WaterData.queryables,
         () -> WaterData.queryables("daily"),
