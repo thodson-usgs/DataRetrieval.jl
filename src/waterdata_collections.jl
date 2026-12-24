@@ -444,7 +444,8 @@ function _cql_get(collection, body; ssl_check=true, no_paging=false, max_rows=no
     output_id = _OUTPUT_ID_BY_COLLECTION[svc]
     args = _ogc_args(kwargs)
     text = body isa AbstractDict ? JSON.json(body) : String(body)
-    request(a) = _ogc_cql_request(svc, output_id, text, a; base_url=_ogc_api_url())
+    base = _ogc_api_url()
+    request(a) = _ogc_cql_request(svc, output_id, text, a; base_url=base)
     # The body holds the whole query, so it is sent as one request, never split.
     return _ogc_run([args], request, args; service=svc, output_id=output_id,
                     ssl_check=ssl_check, no_paging=no_paging,

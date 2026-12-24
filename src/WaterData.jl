@@ -158,7 +158,10 @@ _unscoped(f) = f()
 function _ogc_fetch(service::String, output_id::String, args::AbstractVector;
                   ssl_check=true, no_paging=false, extra_query=(), finish=(;),
                   scope=_unscoped)
-  request(a) = _ogc_request(service, output_id, a; base_url=_ogc_api_url(),
+  # The root is read once, so a `resume!` outside the original configuration block still
+  # sends every chunk to the API version the first ones went to.
+  base = scope(_ogc_api_url)
+  request(a) = _ogc_request(service, output_id, a; base_url=base,
                             dialect=OGC_DIALECT, extra_query=extra_query)
   plan = scope() do
     plan_chunks(args, a -> _request_bytes(request(a));
@@ -210,7 +213,9 @@ function _ogc_run(items, request, whole; service, output_id, ssl_check, no_pagin
   end
   # Two pieces of a split filter can match the same feature, and joining drops the repeat,
   # so rows counted before joining may overstate it: such a query is not stopped early.
-  overlap = items isa ChunkPlan && any(ax -> ax.key == "filter", items.axes)
+  # A list that repeats a value does the same.
+  overlap = items isa ChunkPlan &&
+            any(ax -> ax.key == "filter" || !allunique(ax.atoms), items.axes)
   call = FanOut(items, fetch_chunk; finalize=finalize, adapter=:waterdata, service=service,
                 canonical_url=canonical, max_rows=overlap ? nothing : max_rows,
                 rows=r -> nrow(first(r)))
