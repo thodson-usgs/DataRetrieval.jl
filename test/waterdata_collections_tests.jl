@@ -788,6 +788,31 @@ const _NONSPATIAL = ("time-series-methods", "time-series-revisions")
         end
     end
 
+    @testset "max_rows stops the paging" begin
+        # A page with a next link, then a second page: the cap is met by the first, so
+        # the second is never requested. The getters, cql and reference tables all do it.
+        function paged(n)
+            body = JSON.parse(_rows_of("daily", n))
+            body["links"] = [Dict("rel" => "next", "href" => string(_V1,
+                "/collections/daily/items?cursor=abc"))]
+            return JSON.json(body)
+        end
+        with_fake() do fake
+            queue!(fake, reply(paged(5)); match="cursor", repeat=true)
+            queue!(fake, reply(paged(5)); repeat=true)
+            df, _ = WaterData.daily(monitoring_location_id="USGS-05427718", max_rows=3)
+            @test nrow(df) == 3
+            @test length(requests(fake)) == 1
+        end
+        with_fake() do fake
+            queue!(fake, reply(paged(5)); repeat=true)
+            cql = Dict("op" => "=", "args" => [Dict("property" => "parameter_code"), "00060"])
+            df, _ = WaterData.cql("daily", cql; max_rows=3)
+            @test nrow(df) == 3
+            @test length(requests(fake)) == 1
+        end
+    end
+
     @testset "data goes through the getters' path" begin
         with_fake() do fake
             _serve!(fake, "daily")

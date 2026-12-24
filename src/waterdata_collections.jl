@@ -439,7 +439,7 @@ function _cql_get(collection, body; ssl_check=true, no_paging=false, max_rows=no
     req = _ogc_cql_request(svc, output_id, text, args; base_url=_ogc_api_url())
     df = _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check, adapter=:waterdata),
                     cursor -> _send_ogc_next(req, cursor; ssl_check=ssl_check, adapter=:waterdata),
-                    no_paging)
+                    no_paging, max_rows)
     return _finish_ogc(df, output_id; collection=svc, ssl_check=ssl_check,
                        _finish_arguments(args, convert_type, max_rows)...)
 end

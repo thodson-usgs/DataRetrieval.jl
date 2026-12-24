@@ -357,18 +357,18 @@ function _ogc_fetch(service::String, output_id::String, args::AbstractVector;
                      extra_query=extra_query)
   df = _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check, adapter=:waterdata),
                   cursor -> _send_ogc_next(req, cursor; ssl_check=ssl_check, adapter=:waterdata),
-                  no_paging)
+                  no_paging, get(finish, :max_rows, nothing))
   return _finish_ogc(df, output_id; collection=service, ssl_check=ssl_check, finish...)
 end
 
 # Fetch every page of an OGC collection. `first_page()` sends the request and
-# `next_page(url)` fetches a next-page link; both return a reply. Returns the
-# combined frame and its metadata. A page that fails after the first raises a
+# `next_page(url)` fetches a next-page link; both return a reply. Paging stops once
+# `max_rows` rows are held. Returns the combined frame and its metadata. A page that fails after the first raises a
 # `PaginationError`; the pages so far are not returned.
-function _ogc_pages(first_page, next_page, no_paging)
+function _ogc_pages(first_page, next_page, no_paging, max_rows=nothing)
   return _paginate(first_page,
                    reply -> _parse_ogc_page(reply, no_paging),
-                   next_page)
+                   next_page; row_cap=max_rows)
 end
 
 # Shape the joined pages (see `_finalize_ogc`). `properties`, `skip_geometry`,
