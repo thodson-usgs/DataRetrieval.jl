@@ -165,7 +165,7 @@ function ratings(; monitoring_location_id=nothing, file_type="exsa", file_path=n
     ids = _catalog_ids(monitoring_location_id)
     file_types = _rating_file_types(file_type)
     foreach(t -> _require_one_of(t, RATING_FILE_TYPES; name="file_type"), file_types)
-    datetime = _catalog_datetime(time; service="rating-curve")
+    datetime = _catalog_datetime(time)
 
     # The server filters by file type only when one is asked for, as the R package does.
     server_type = length(file_types) == 1 ? only(file_types) : nothing

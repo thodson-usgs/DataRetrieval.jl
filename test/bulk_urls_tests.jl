@@ -166,8 +166,7 @@ end
         with_fake() do fake
             for time in ("P7D", Day(7))
                 err = @test_throws ArgumentError bulk_urls("daily"; time)
-                @test occursin(r"durations.*not supported", err.value.msg)
-                @test occursin("daily Parquet file", err.value.msg)
+                @test occursin(r"^time is a duration.*not supported", err.value.msg)
             end
             @test isempty(requests(fake))
         end

@@ -22,7 +22,8 @@
 #     with any list predicates ANDed in.
 
 """
-    OgcDialect(; lists_as_cql2=false, date_only_collections=Set(), open_start="..")
+    OgcDialect(; lists_as_cql2=false, date_only_collections=Set(), open_start="..",
+               durations=true)
 
 How an OGC API differs from a plain one, as the request builder needs to know.
 
@@ -32,11 +33,13 @@ How an OGC API differs from a plain one, as the request builder needs to know.
   rather than as a UTC datetime. `last_modified` is always a full datetime.
 - `open_start`: how the open start of a range is written, `".."` (`"../2024-01-01"`) or
   `""` (`"/2024-01-01"`). OGC API Features allows both, but each service takes one.
+- `durations`: whether a time argument can be a duration (`"P7D"`, `Day(7)`).
 """
 Base.@kwdef struct OgcDialect
     lists_as_cql2::Bool = false
     date_only_collections::Set{String} = Set{String}()
     open_start::String = _OPEN_BOUND
+    durations::Bool = true
 end
 
 """
@@ -325,7 +328,7 @@ function _construct_api_request(collection::AbstractString, args::AbstractVector
         if key in _DATE_RANGE_PARAMS
             value = _format_api_dates(value; name=key,
                 date=collection in dialect.date_only_collections && key != "last_modified",
-                open_start=dialect.open_start)
+                open_start=dialect.open_start, durations=dialect.durations)
             value === nothing && continue
         end
         push!(formatted, key => value)

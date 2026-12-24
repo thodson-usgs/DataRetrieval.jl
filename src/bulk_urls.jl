@@ -189,6 +189,6 @@ function bulk_urls(collection; monitoring_location_id=nothing, agency_code=nothi
     call = _catalog_call(collection; monitoring_location_id, agency_code, state, state_code,
                          state_name, county_code, county_name, site_type_code, site_type,
                          hydrologic_unit_code, time, bbox, user_filter=filter, limit,
-                         ssl_check, service_for_time="$collection Parquet file", finalize)
+                         ssl_check, finalize)
     return resume!(call)
 end
