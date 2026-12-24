@@ -128,6 +128,17 @@ _props(id, v) = JSON.parse("{\"monitoring_location_id\": \"$id\", \"v\": $v}")
         end
     end
 
+    @testset "rows at one location share its geometry" begin
+        row(i) = _feature("f$i", Dict("monitoring_location_id" => "USGS-$(i % 2)", "time" => "2025-01-0$i");
+                          geometry=_point(-74.5, 41.5 + i % 2))
+        with_fake() do fake
+            queue!(fake, reply(_service_page(row.(1:4))))
+            df, _ = DataRetrieval.WaterData.daily(monitoring_location_id=["USGS-0", "USGS-1"])
+            @test GI.coordinates.(df.geometry) == [[-74.5, 42.5], [-74.5, 41.5], [-74.5, 42.5], [-74.5, 41.5]]
+            @test df.geometry[1] === df.geometry[3] && df.geometry[2] === df.geometry[4]
+        end
+    end
+
     @testset "combining only empty chunks keeps the geometry type" begin
         # (Python test_combine_chunk_frames_all_empty_preserves_geo_type)
         combined = DataRetrieval._combine_chunk_frames([DataFrame() for _ in 1:3])

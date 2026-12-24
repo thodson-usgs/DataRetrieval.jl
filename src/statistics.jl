@@ -8,8 +8,8 @@
 # that goes back as `next_token`. It has nothing to split into chunks, so the request goes
 # out once and its pages are followed one after another.
 
-import .._result_mode, .._shape_geometry, .._with_crs, .._narrow, .._parse_numbers,
-       .._flatten_properties, .._missing_for_null, ..PaginationError
+import .._result_mode, .._shape_geometry, .._share_repeats!, .._with_crs, .._narrow,
+       .._parse_numbers, .._flatten_properties, .._missing_for_null, ..PaginationError
 
 # The arguments both functions take, and the one each adds.
 const _STATS_ARGUMENTS = ("approval_status", "computation_type", "country_code", "state",
@@ -134,7 +134,7 @@ function _stats_get(endpoint::String, valid, function_name::String;
     for name in names(df)
         name in ("geometry", "value", "percentile") || (df[!, name] = _narrow(df[!, name]))
     end
-    df = _shape_geometry(df, mode)
+    df = _shape_geometry(_share_repeats!(df), mode)
     return (mode.geo ? Base.invokelatest(_with_crs, df) : df), meta
 end
 

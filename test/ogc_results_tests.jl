@@ -355,6 +355,34 @@ end
         end
     end
 
+    @testset "a text or a location that rows repeat is held once" begin
+        # Two pages of a paged result, then two pieces of a split query.
+        page(ids; next=nothing) = reply(_service_page([
+            _feature("f$id", Dict("monitoring_location_id" => "USGS-$(id % 2)", "time" => "2025-01-0$id",
+                                  "value" => "1", "unit_of_measure" => "ft^3/s",
+                                  "qualifier" => id == 2 ? nothing : ["ICE", "ESTIMATED"]);
+                     geometry=_point(-74.5, 41.5 + id % 2)) for id in ids]; next))
+        url = "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items?cursor=2"
+        for (target_chunks, first_next) in ((1, url), (2, nothing))
+            with_fake() do fake
+                queue!(fake, page(1:3; next=first_next), page(4:6))
+                df, _ = with_config(Configuration(:waterdata; target_chunks)) do
+                    WaterData.daily(monitoring_location_id=["USGS-0", "USGS-1"], limit=3)
+                end
+                @test length(requests(fake)) == 2
+                @test df.monitoring_location_id == ["USGS-1", "USGS-0", "USGS-1", "USGS-0", "USGS-1", "USGS-0"]
+                @test texts_held(df.monitoring_location_id) == 2
+                @test texts_held(df.unit_of_measure) == 1
+                # The lists of a row are its own, and their texts are not.
+                @test df.qualifier[1] == ["ICE", "ESTIMATED"] && df.qualifier[1] !== df.qualifier[3]
+                @test texts_held(reduce(vcat, skipmissing(df.qualifier))) == 2
+                # A location's coordinates are one list, without and with GeoDataFrames.
+                @test df.geometry[1] === df.geometry[3] === df.geometry[5] !== df.geometry[2]
+                @test df.geometry[2] === df.geometry[4] === df.geometry[6]
+            end
+        end
+    end
+
     @testset "an empty result has the schema's columns and types" begin
         schema = JSON.json(Dict("properties" => Dict("monitoring_location_id" => Dict(),
                                                     "time" => Dict(), "value" => Dict())))

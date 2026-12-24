@@ -308,6 +308,8 @@ ng_items(fake, collection=nothing) = [r for r in requests(fake) if occursin("/it
             df, _ = NGWMN.water_level(monitoring_location_id=NG_SITE)
             @test nrow(df) == 3
             @test length(requests(fake)) == 3
+            # The pages' copies of a text that rows repeat are one.
+            @test texts_held(df.monitoring_location_id) == 1
         end
         # The same link on every page also ends: a cursor seen twice stops the paging.
         same = [Dict("rel" => "next",
