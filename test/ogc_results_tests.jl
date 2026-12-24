@@ -321,7 +321,8 @@ end
             @test eltype(df.time) == Union{Missing,Date}
             @test df.time[1] == Date(2025, 12, 26)
             @test "geometry" in names(df)
-            @test !("daily_id" in names(df)) && !("id" in names(df))
+            # the id is renamed and moved last, as in Python
+            @test names(df)[end] == "daily_id" && !("id" in names(df))
             @test df.monitoring_location_id == ["USGS-05427718", "USGS-05427718"]
         end
     end

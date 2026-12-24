@@ -133,12 +133,14 @@
         end
     end
 
-    @testset "data does not touch state" begin
+    @testset "data resolves state as the getters do" begin
         with_fake() do fake
             queue!(fake, reply("""{"type":"FeatureCollection","features":[]}"""))
             queue!(fake, reply("""{"properties":{"id":{}}}"""); match="/schema")   # an empty result asks for its columns
             WaterData.data("monitoring-locations"; state="WI")
-            @test query_params(first(requests(fake)))["state"] == "WI"
+            params = query_params(first(requests(fake)))
+            @test params["state_name"] == "Wisconsin"
+            @test !haskey(params, "state")
         end
     end
 end
