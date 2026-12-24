@@ -587,7 +587,9 @@ end
     end
 
     @testset "an interrupt (Ctrl-C) in a chunk is rethrown unchanged" begin
-        call = FO.FanOut(plan(2), item -> item == 2 ? throw(InterruptException()) : item)
+        # a transient sibling does not mask it
+        call = FO.FanOut(plan(3), item -> item == 3 ? throw(InterruptException()) :
+                                          item == 2 ? throw(ServiceUnavailable("503")) : item)
         @test_throws InterruptException FO.resume!(call)
     end
 
@@ -862,6 +864,82 @@ end
             df, _ = FO.resume!(err.call)
             @test df == expected
             @test length(requests(fake)) - sent_before == length(plan) - err.completed
+        end
+    end
+end
+
+struct LaterTransient <: TransientError
+    message::String
+end
+
+@testset "Retry and resume details" begin
+    @testset "a transient error type added later is resumable" begin
+        call = FO.FanOut([1, 2], item -> item == 2 ? throw(LaterTransient("new")) : item)
+        err = try FO.resume!(call) catch e e end
+        @test err isa ServiceInterrupted && err.cause isa LaterTransient
+    end
+
+    @testset "exhausted retries still give a resumable interruption" begin
+        policy = FO.RetryPolicy(; max_retries=2, base_backoff=0.0, max_backoff=0.0)
+        with_fake() do fake
+            queue!(fake, reply("busy"; status=503), reply("busy"; status=503),
+                   reply("busy"; status=503), reply("ok"))
+            call = FO.FanOut(["https://x.example/a"],
+                url -> String(copy(FO._request("GET", url; policy).body)))
+            err = try FO.resume!(call) catch e e end
+            @test err isa ServiceInterrupted && status_code(err) == 503
+            @test length(requests(fake)) == 3                     # the first try and two retries
+            @test FO.resume!(err.call) == ["ok"]                  # the next attempt gets through
+        end
+    end
+
+    @testset "a resume sends the chunks fixed at creation" begin
+        source = [1, 2, 3]; seen = Int[]; lk = ReentrantLock()
+        failing = Ref(true)
+        call = FO.FanOut(source, item -> (lock(() -> push!(seen, item), lk);
+                                          failing[] && item == 3 && throw(ServiceUnavailable("503")); item))
+        @test try FO.resume!(call) catch e e end isa ServiceInterrupted
+        source[3] = 99; push!(source, 100)
+        failing[] = false; empty!(seen)
+        @test FO.resume!(call) == [1, 2, 3] && seen == [3]
+    end
+
+    @testset "retry arithmetic: full jitter within the ceiling, and the attempt count" begin
+        policy = FO.RetryPolicy(; base_backoff=2.0, max_backoff=30.0)
+        for (attempt, ceiling) in ((1, 2.0), (2, 4.0), (3, 8.0), (5, 30.0))
+            samples = [FO._backoff(policy, attempt, nothing) for _ in 1:200]
+            @test all(0.0 <= s <= ceiling for s in samples) && minimum(samples) < ceiling
+        end
+        capped = FO.RetryPolicy(; max_retries=2)
+        @test FO._should_retry(capped, 1, nothing) && FO._should_retry(capped, 2, nothing)
+        @test !FO._should_retry(capped, 3, nothing)
+        long = FO.RetryPolicy(; max_retries=5, retry_after_cap=60.0)
+        @test FO._should_retry(long, 1, 30.0) && !FO._should_retry(long, 1, 120.0)
+    end
+
+    @testset "what a transport retry sends again, by error type" begin
+        @test FO._retryable(RateLimited("429"; retry_after=5.0)) == (true, 5.0)
+        @test FO._retryable(ServiceUnavailable("503")) == (true, nothing)
+        @test FO._retryable(ConnectionError("down")) == (true, nothing)
+        @test FO._retryable(HTTPStatusError("400"; status=400)) == (false, nothing)
+        @test FO._retryable(HTTPStatusError("403"; status=403)) == (false, nothing)
+        @test FO._retryable(ErrorException("400")) == (false, nothing)
+        # a transient failure mid-pagination is not sent again from page 1: it would
+        # spend the quota twice. It escalates to the resumable handle instead.
+        wrapped = PaginationError("page 3 failed", 2, RateLimited("429"; retry_after=3.0))
+        @test FO._retryable(wrapped) == (false, nothing)
+        @test FO._retryable(RateLimited("429"; retry_after=3.0)) == (true, 3.0)
+    end
+
+    @testset "an empty next link ends the paging" begin
+        parsed = Dict("features" => [Dict("id" => "1")], "links" => [Dict("rel" => "next", "href" => "")])
+        @test DataRetrieval.WaterData._next_link(parsed, "https://api.waterdata.usgs.gov/items") === nothing
+        with_fake() do fake
+            queue!(fake, reply("one"))
+            df, _ = FO._paginate(() -> FO._request("GET", "https://x.example/1"),
+                                 r -> (DataFrame(v=[String(copy(r.body))]), nothing),
+                                 c -> error("must not follow"))
+            @test nrow(df) == 1 && length(requests(fake)) == 1
         end
     end
 end
