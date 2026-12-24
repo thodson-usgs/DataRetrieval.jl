@@ -22,8 +22,6 @@ const _AnyPeriod = Union{Period,Dates.CompoundPeriod}
 
 _is_duration(x) = x isa _AnyPeriod || (x isa AbstractString && occursin(_DURATION_RE, x))
 
-const _Subsecond = Union{Millisecond,Microsecond,Nanosecond}
-
 # `period` as an ISO 8601 duration, or `nothing` when it is not positive. The units are
 # kept, so `Hour(36)` is `PT36H`, and `Month(1)` is `P1M`: the API measures the month, as it
 # does for the text. A quarter is written in months and a week in days, because ISO 8601 has
@@ -31,19 +29,18 @@ const _Subsecond = Union{Millisecond,Microsecond,Nanosecond}
 # `Day(7) - Hour(1)`, and a fraction of a second are first reduced to the largest units.
 function _iso_duration(period::_AnyPeriod)
     whole = convert(Dates.CompoundPeriod, period)
-    any(p -> p isa _Subsecond || Dates.value(p) < 0, whole.periods) &&
-        (whole = Dates.canonicalize(whole))
+    any(p -> p isa Union{Millisecond,Microsecond,Nanosecond} || Dates.value(p) < 0,
+        whole.periods) && (whole = Dates.canonicalize(whole))
     parts = whole.periods
     (isempty(parts) || any(p -> Dates.value(p) < 0, parts)) && return nothing
-    # The parts of the types in `units`, added up as a number of `T`.
-    total(T, units=T) =
-        sum(p -> Dates.value(convert(T, p)), filter(p -> p isa units, parts); init=0)
+    number(T) = sum(p -> p isa T ? Dates.value(p) : 0, parts; init=0)
     written(n, letter) = n == 0 ? "" : string(n, letter)
-    date = string(written(total(Year), "Y"),
-                  written(total(Month, Union{Dates.Quarter,Month}), "M"),
-                  written(total(Day, Union{Week,Day}), "D"))
-    seconds = string(total(Second), _decimals(total(Nanosecond, _Subsecond), 9))
-    clock = string(written(total(Hour), "H"), written(total(Minute), "M"),
+    date = string(written(number(Year), "Y"),
+                  written(3 * number(Dates.Quarter) + number(Month), "M"),
+                  written(7 * number(Week) + number(Day), "D"))
+    nanoseconds = 10^6 * number(Millisecond) + 10^3 * number(Microsecond) + number(Nanosecond)
+    seconds = string(number(Second), _decimals(nanoseconds, 9))
+    clock = string(written(number(Hour), "H"), written(number(Minute), "M"),
                    seconds == "0" ? "" : seconds * "S")
     return string("P", date, isempty(clock) ? "" : "T", clock)
 end
@@ -143,8 +140,7 @@ _date_items(x::Union{AbstractVector,Tuple}, ::AbstractString) = collect(Any, x)
 function _date_items(x::AbstractRange{Date}, name::AbstractString)
     step(x) == Day(1) || _refuse_range(name, "a range with a step of $(step(x))")
     isempty(x) && _refuse_range(name, "an empty range")
-    return Any[_Instant(DateTime(first(x)), 0),
-               _Instant(DateTime(last(x)) + Day(1) - Second(1), 999_999)]
+    return Any[first(x), _Instant(last(x) + Time(23, 59, 59), 999_999)]
 end
 _date_items(x::AbstractRange{<:TimeType}, name::AbstractString) =
     _refuse_range(name, "a range of $(eltype(x))s")

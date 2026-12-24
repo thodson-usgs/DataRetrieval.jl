@@ -182,8 +182,8 @@ julia> df, _ = WaterData.monitoring_locations(state_name=["Delaware", "District 
 argument that a collection does not take throws before any request is sent;
 `WaterData.queryables("daily")` lists the filters of a collection.
 A date argument takes a `Date`, a `DateTime`, an ISO 8601 string, a start and an end
-(`["2024-01-01", nothing]`), a range of days or a period that ends now; an unreadable one
-raises before any request is sent:
+(`["2024-01-01", nothing]`), a range of days or a period that ends now. An unreadable one
+raises before any request is sent.
 
 ```julia
 julia> using Dates
