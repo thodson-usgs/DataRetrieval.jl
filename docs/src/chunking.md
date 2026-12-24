@@ -1,0 +1,82 @@
+```@meta
+CurrentModule = DataRetrieval
+```
+
+# Large queries: splitting, concurrency and resuming
+
+The Water Data service refuses a request of more than about 8,200 bytes of URL and body.
+A query that names thousands of locations is longer than that, so the `WaterData` getters
+split it. The split is automatic and the result is the one the unsplit query would give.
+
+```julia
+sites = readlines("my_5000_sites.txt")        # "USGS-01646500", ...
+df, meta = WaterData.daily(monitoring_location_id=sites, parameter_code="00060",
+                           time="2024-01-01/2024-01-31")
+```
+
+## How a query is split
+
+- Every argument that is a list of more than one value (`monitoring_location_id`,
+  `parameter_code`, ...) and a CQL text `filter` joined by top-level `OR`s can be split.
+  `properties`, `bbox`, dates and `limit` never are.
+- The biggest piece is halved until the largest request fits in 8,000 bytes (a margin
+  under the service's limit). Several lists are split together, so the plan has the
+  fewest requests that fit.
+- A filter in CQL JSON (`filter_lang="cql-json"`), and [`WaterData.cql`](@ref), are sent as
+  one request. A request that cannot be made to fit, even with one value in each piece,
+  throws [`Unchunkable`](@ref) before anything is sent.
+- The result has each row once (rows with the same `id` from two pieces are joined), the
+  column types of one request, and the `Metadata` of the whole query: its URL, the elapsed
+  time summed, and the headers of the response with the least rate-limit quota left.
+
+## Concurrency and `target_chunks`
+
+The pieces run as tasks, with at most `concurrency` requests in flight (default 32).
+`target_chunks` splits a query that would fit into up to that many pieces. It is not on by
+default, since each piece spends rate-limit quota.
+
+```julia
+with_config(Configuration(:waterdata; concurrency=4, target_chunks=8)) do
+    WaterData.daily(monitoring_location_id=sites)
+end
+```
+
+`max_rows` stops early: once the first pieces, in order, hold that many rows, the pieces
+not yet started are skipped, and the result has exactly `max_rows` rows.
+
+## When a query is interrupted
+
+A 429, a 5xx or a dropped connection, once the retries (`retries`) are spent, raises a
+[`FanOutInterrupted`](@ref): [`QuotaExhausted`](@ref) for a 429 and
+[`ServiceInterrupted`](@ref) for the others. The pieces that finished are kept in the
+error. Wait out the condition, then resume. Only the unfinished pieces are sent again.
+
+```julia
+try
+    df, meta = WaterData.daily(monitoring_location_id=sites)
+catch e
+    e isa FanOutInterrupted || rethrow()
+    @warn "stopped" e.completed e.total retry_after(e)
+    sleep(something(retry_after(e), 60))
+    df, meta = resume!(e.call)       # the full, final table, as an uninterrupted call returns it
+end
+```
+
+- `e.completed` and `e.total` count the pieces, `e.cause` is the failure, and
+  `partial_results(e.call)` is the `(DataFrame, Metadata)` of each finished piece, in order.
+- `resume!` can be interrupted again. The same `e.call` keeps everything finished so far.
+- `resume!` reads `concurrency` when it runs, so a block entered between the interruption
+  and the resume applies. Use a lower `concurrency` after a 429.
+- A failure that a resume cannot fix (a 400, a bad certificate, a malformed reply) is
+  raised as itself and has no `call`. When several pieces fail, the error raised is the
+  lowest-numbered piece's among the failures that are not transient, else among the
+  transient ones, so it does not depend on which failed first.
+- [`WaterData.ratings`](@ref) works the same way: its search and its downloads are
+  pieces, and a 429 on a download is resumable and never skipped.
+
+## Progress
+
+On an interactive terminal one status line is written to `stderr`, such as
+`Progress: 6 pages · 2,881 rows · 995/1,000 requests remaining`. It is silent when
+`stderr` is not a terminal. `with_config(Configuration(progress=false))` or
+`API_USGS_PROGRESS=0` turns it off, and `API_USGS_PROGRESS=1` turns it on for a log.

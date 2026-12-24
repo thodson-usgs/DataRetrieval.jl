@@ -237,6 +237,14 @@ Arguments that shape the query rather than filter it:
 - `ssl_check`, `no_paging`: set `ssl_check=false` to skip certificate checks (it warns);
   `no_paging=true` returns the first page only.
 
+A query too long for one request (thousands of locations, a long `filter`) is split, its
+pieces are fetched concurrently and joined, and the result is the one the unsplit query
+would give, with each row once. `concurrency` caps the requests in flight and
+`target_chunks` splits a query that would fit (see the
+[configuration guide](configuration.md)). A 429, a 5xx or a dropped connection partway
+raises a [`FanOutInterrupted`](@ref DataRetrieval.FanOutInterrupted) that keeps the finished pieces; `resume!(e.call)`
+sends only the rest.
+
 Returns a `DataFrame` and a `Metadata`.
 """
 

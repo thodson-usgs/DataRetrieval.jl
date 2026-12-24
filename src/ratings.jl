@@ -289,7 +289,9 @@ be downloaded for a reason that retrying will not fix is skipped with a warning 
 and the rest are returned: a stale catalog entry (an HTTP 4xx on its file), a feature with
 no file, a file that is not valid RDB, or, with `file_path`, an ID that is not a plain file
 name. A transient failure (429, 5xx, a dropped connection) is never skipped. It is retried
-and then raised, as is a certificate or configuration problem. A failure to write
+and then raised as a [`FanOutInterrupted`](@ref DataRetrieval.FanOutInterrupted) holding the downloads
+that finished: `resume!(e.call)` sends only the rest. A certificate or configuration
+problem is raised as it is. A failure to write
 `file_path` is raised too.
 
 # Examples

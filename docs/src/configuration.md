@@ -41,6 +41,9 @@ variable that applies to every service cannot set them, and the package raises a
 if one is exported. A blank variable counts as unset, except `API_USGS_PROGRESS`, where
 blank has always meant "off".
 
+`concurrency` and `target_chunks` apply to a query that is split, which
+[Large queries](chunking.md) describes, with how to resume one that was interrupted.
+
 ## In code
 
 ```julia

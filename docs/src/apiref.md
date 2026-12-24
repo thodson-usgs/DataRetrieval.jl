@@ -43,6 +43,12 @@ CertificateError
 RequestTooLarge
 URLTooLong
 Unchunkable
+FanOutInterrupted
+QuotaExhausted
+ServiceInterrupted
+resume!
+partial_results
+completed_chunks
 LinkError
 PaginationError
 ConfigurationError

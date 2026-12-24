@@ -18,7 +18,7 @@
 
 A cap on the requests in flight. `limit` is a positive integer, or `nothing` for no cap.
 One `Gate` can be shared by several executors and fan-outs (pass it as `gate=`, or
-install it with [`with_gate`](@ref)), so that together they never exceed the cap.
+install it with `with_gate`), so that together they never exceed the cap.
 """
 struct Gate
     limit::Union{Nothing,Int}
@@ -313,9 +313,9 @@ end
     resume!(call::FanOut; gate=nothing)
 
 Send every chunk of `call` that has not completed and return `finalize(results)`. The
-cap on requests in flight is `gate`, else the [`with_gate`](@ref) in effect, else a new
+cap on requests in flight is `gate`, else the `with_gate` in effect, else a new
 one from the `concurrency` setting read now (so a block entered between an interruption
-and the resume applies). Progress is drawn as [`with_progress`](@ref) does.
+and the resume applies). Progress is drawn as `with_progress` does.
 
 Throws [`FanOutInterrupted`](@ref) when a chunk fails transiently and no chunk fails for
 another reason. When several fail, the error is the lowest-numbered chunk's among those
