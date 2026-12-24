@@ -176,10 +176,11 @@ function bulk_urls(collection; monitoring_location_id=nothing, agency_code=nothi
         # value, which would read as "no data". Locations named by id alone are not checked:
         # an id with no files is a plain empty result.
         condition !== nothing && isempty(items) && throw(ArgumentError(
-            "No monitoring location with $collection files matches $condition. The " *
-            "arguments that select locations match exactly. To recover: check their " *
-            "values, e.g., with `WaterData.monitoring_locations`, or pass " *
-            "monitoring_location_id."))
+            "No monitoring location with $collection files matches $condition" *
+            "$(time === nothing && bbox === nothing ? "" : " within the given time and bbox"). " *
+            "The arguments that select locations match exactly. To recover: check their " *
+            "values (and `time` and `bbox`), e.g., with `WaterData.monitoring_locations`, " *
+            "or pass monitoring_location_id."))
         return _bulk_files_frame(items), metadata
     end
     call = _catalog_call(collection; monitoring_location_id, agency_code, state, state_code,

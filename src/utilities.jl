@@ -47,17 +47,19 @@ const _USER_AGENT = string("julia-dataretrieval/",
 # and a download does not use up the quota the OGC API needs.
 const _STAC_PATHS = ("/stac-files/", "/stac/")
 
+_has_stac_path(url) = any(p -> startswith(HTTP.URI(url).path, p), _STAC_PATHS)
+
 # Whether `url` is a catalog or file request on the host that takes the key.
-_is_stac_url(url) = _is_token_host(url) &&
-                    any(p -> startswith(HTTP.URI(url).path, p), _STAC_PATHS)
+_is_stac_url(url) = _is_token_host(url) && _has_stac_path(url)
 
 # The key to send to `url`, or `nothing`. The host check comes first: resolving a key reads
 # the configuration file, and a broken file must not fail a request to a host that is
 # never sent the key.
 function _key_for(url)
     _is_token_host(url) || return nothing
-    _is_stac_url(url) || return _api_key()
-    return something(_stac_api_key(), _api_key(), Some(nothing))
+    _has_stac_path(url) || return _api_key()
+    stac = _stac_api_key()
+    return stac === nothing ? _api_key() : stac
 end
 
 # The environment variables behind the key that `_key_for(url)` reads, for a message that

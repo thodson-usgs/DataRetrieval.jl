@@ -117,9 +117,8 @@ function _catalog_clause(name::AbstractString, values::AbstractVector{String})
     return _cql_in_clause(name, values, remedy)
 end
 
-# The location arguments that have a value, as `name => Vector{String}`. A `nothing` or
-# empty value is not given. `state` may be any value `to_state` reads, so it is not
-# required to be a string.
+# The location arguments that have a value, as `name => value`. A `nothing` or empty value
+# is not given.
 function _catalog_given_locations(named::AbstractVector{<:Pair})
     given = Pair{String,Any}[]
     for (name, value) in named
@@ -183,16 +182,17 @@ function _catalog_base_query(collection::AbstractString, limit::Int, datetime, b
     return query
 end
 
-function _catalog_query(base, collection::AbstractString, filter_text)
-    query = Pair{String,String}[first(p) == "collections" ? "collections" => String(collection) : p
-                                for p in base]
+# `base` with the collection named `collection` and, if there is one, `filter_text`.
+function _catalog_query(base, filter_text; collection::Union{Nothing,AbstractString}=nothing)
+    query = Pair{String,String}[first(p) == "collections" && collection !== nothing ?
+                                "collections" => String(collection) : p for p in base]
     filter_text === nothing || push!(query, "filter" => String(filter_text))
     return query
 end
 
 # The length of the URL of `base` with `filter_text`; throws `Unchunkable` if over the limit.
 function _require_catalog_url_fits(url, base, filter_text; remedy::AbstractString)
-    size = ncodeunits(_url_with_query(url, _catalog_query(base, base[1].second, filter_text)))
+    size = ncodeunits(_url_with_query(url, _catalog_query(base, filter_text)))
     size > _CATALOG_URL_LIMIT && throw(Unchunkable(string(
         "The catalog search URL would be ", _group_int(string(size)), " characters, and ",
         "the Water Data catalog accepts at most ", _group_int(string(_CATALOG_URL_LIMIT)),
@@ -252,7 +252,7 @@ function _catalog_queries(collections, ids, condition, limit::Int, datetime, bbo
     else
         _chunk_id_filters(ids, url, base, limit, condition; remedy)
     end
-    return [_catalog_query(base, c, f) for c in collections for f in filters]
+    return [_catalog_query(base, f; collection=c) for c in collections for f in filters]
 end
 
 # ── Sending them ─────────────────────────────────────────────────────────────
@@ -303,7 +303,7 @@ function _catalog_unique_items(items)
 end
 
 """
-    _catalog_fanout(collections, ids, condition, datetime, bbox, limit, ssl_check;
+    _catalog_fanout(collections, ids, condition, limit, datetime, bbox, ssl_check;
                     service, remedy, finalize) -> FanOut
 
 The searches of one call as chunks of one fan-out: one search per collection and per chunk of
@@ -312,7 +312,7 @@ sent until [`resume!`](@ref) runs it, but every check that can fail does so here
 request.
 
 `finalize(items, metadata)` shapes the result: `items` are the catalog's items of every
-search in collection order, and `metadata` is the first search's URL, the summed time and the
+search in collection order, each kept once, and `metadata` is the first search's URL, the summed time and the
 headers of the response with the lowest quota left. An interruption raises a resumable
 `FanOutInterrupted` as everywhere else.
 """

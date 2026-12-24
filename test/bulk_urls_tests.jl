@@ -138,6 +138,10 @@ end
                 @test occursin("monitoring_locations", err.value.msg)
                 @test occursin("matches $sent.", err.value.msg)
             end
+            # A time or a box that empties the result is named too.
+            err = @test_throws ArgumentError bulk_urls("daily"; state="Ohio",
+                                                       time=["1800-01-01", "1800-02-01"])
+            @test occursin("within the given time and bbox", err.value.msg)
             # An empty argument selects nothing by argument, so there is nothing to check.
             df, _ = bulk_urls("daily"; site_type_code=String[], filter="  ",
                               monitoring_location_id="USGS-01")
