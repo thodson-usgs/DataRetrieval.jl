@@ -23,6 +23,36 @@ const GAGE = "USGS-05427718"
 const SAMPLES_SITE = "USGS-05288705"
 const WQP_SITE = "USGS-05427718"
 
+# The NGWMN `sites` and `providers` collections filter on different state fields (`sites` on
+# the full `state_name`, `providers` on the postal `state`), which `NGWMN.sites` and
+# `NGWMN.providers` hide behind one `state` argument. A claim about the service that a fixture
+# cannot check (python-dataretrieval's `test_state_queryables_still_diverge_upstream`): if it
+# fails, the service has unified the two and the rule in NGWMN.jl can go.
+function ngwmn_state_queryables()
+    queryables(collection) = begin
+        reply = DataRetrieval._custom_get(string(DataRetrieval._ngwmn_api_url(),
+                                                 "/collections/", collection, "/queryables"))
+        Set(String.(keys(get(JSON.parse(String(copy(reply.body))), "properties", Dict()))))
+    end
+    return (sites=queryables("sites"), providers=queryables("providers"))
+end
+
+function ngwmn_state_queryables_check(q)
+    ("state_name" in q.sites && !("state" in q.sites)) ||
+        return "sites no longer filters on state_name alone: $(sort!(collect(q.sites)))"
+    ("state" in q.providers && !("state_name" in q.providers)) ||
+        return "providers no longer filters on state alone: $(sort!(collect(q.providers)))"
+    return nothing
+end
+
+# A well read on both sides of a daylight-saving change (python-dataretrieval #505): the
+# service writes -06:00 and -07:00 for CODWR-1, and every time must come back as UTC.
+function ngwmn_offsets_to_utc()
+    df, _ = NGWMN.water_level(monitoring_location_id="CODWR-1",
+                              datetime=["1983-09-01T00:00:00Z", "1983-12-31T00:00:00Z"])
+    return df
+end
+
 # ── Configuration and API version monitors ───────────────────────────────────
 #
 # Ported from python-dataretrieval's waterdata_endpoints_test.py. An old API version keeps
@@ -657,6 +687,45 @@ const SMOKE_QUERIES = SmokeQuery[
         () -> NLDI.search(feature_source="WQP", feature_id="USGS-054279485", find="basin",
                           as_json=true),
         keys_present("type", "features")),
+
+    # ── NGWMN ─────────────────────────────────────────────────────────────────
+    SmokeQuery(NGWMN.sites,
+        () -> NGWMN.sites(monitoring_location_id=["USGS-272838082142201", "MBMG-102486"],
+                          skip_geometry=true),
+        frame("monitoring_location_id", "state_name", "agency_code"; min_rows=2)),
+    SmokeQuery(NGWMN.sites,
+        () -> NGWMN.sites(state="55", limit=5),
+        frame("monitoring_location_id", "state_name", "geometry"); label="a FIPS state"),
+    SmokeQuery(NGWMN.sites, ngwmn_state_queryables, ngwmn_state_queryables_check;
+        label="state queryables still diverge"),
+    SmokeQuery(NGWMN.water_level,
+        () -> NGWMN.water_level(monitoring_location_id="USGS-272838082142201",
+                                datetime=["2022-01-01", "2024-01-01"]),
+        typed_frame("monitoring_location_id", "sample_time", "water_level_above_navd88_ft";
+                    types=Dict("sample_time" => DateTime,
+                               "water_level_above_navd88_ft" => Float64))),
+    SmokeQuery(NGWMN.water_level,
+        () -> NGWMN.water_level(monitoring_location_id="USGS-272838082142201",
+                                datetime=[nothing, "2000-01-01"], limit=5),
+        frame("monitoring_location_id", "sample_time"); label="an open start"),
+    SmokeQuery(NGWMN.water_level, ngwmn_offsets_to_utc,
+        typed_frame("monitoring_location_id", "sample_time"; types=Dict("sample_time" => DateTime));
+        label="CODWR-1 across a daylight-saving change"),
+    SmokeQuery(NGWMN.lithology,
+        () -> NGWMN.lithology(monitoring_location_id="AKDNR-535134236016630"),
+        frame("monitoring_location_id", "lithology_description")),
+    SmokeQuery(NGWMN.well_construction,
+        () -> NGWMN.well_construction(monitoring_location_id="USGS-272838082142201"),
+        frame("monitoring_location_id", "type")),
+    SmokeQuery(NGWMN.providers,
+        () -> NGWMN.providers(state="Wisconsin"),
+        frame("agency_code", "organization_type", "state")),
+    SmokeQuery(NGWMN.water_level,
+        () -> with_config(Configuration(:ngwmn; target_chunks=2)) do
+            NGWMN.water_level(monitoring_location_id=["USGS-272838082142201", "MBMG-102486"],
+                              datetime=["2022-01-01", "2022-06-01"])
+        end,
+        frame("monitoring_location_id", "sample_time"); label="target_chunks=2"),
 
     # ── Configuration ─────────────────────────────────────────────────────────
     # Real calls through `with_config`, so the block reaches the request.

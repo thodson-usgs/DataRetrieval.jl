@@ -25,11 +25,12 @@ For broader upstream migration and status context from the R package, see:
 
 ## Service Modules
 
-DataRetrieval.jl provides data from three USGS services, each represented by a module:
+DataRetrieval.jl provides data from several USGS services, each represented by a module:
 
 * **[`WaterData`](@ref)**: The modernized USGS Water Data API and Samples API. Provides generic OGC API retrieval, daily values, continuous values, monitoring locations, field measurements, series metadata, and chemical sample results. This is the recommended module for new workflows.
 * **[`WQP`](@ref)**: The Water Quality Portal. Provides water quality data including results, sites, organizations, projects, activities, and detection limits.
 * **[`NLDI`](@ref)**: The Network Linked Data Index API. Provides functions to navigate flowlines, find upstream/downstream basin boundaries, and discover linked features.
+* **[`NGWMN`](@ref)**: The National Ground-Water Monitoring Network. Provides sites, water levels, lithology, well construction and data providers for wells of many agencies.
 
 The legacy **[`NWIS`](@ref)** module has been removed. Each of its former
 functions throws an error naming its `WaterData` replacement.
@@ -46,6 +47,7 @@ Use this quick guide to select the right DataRetrieval.jl function family:
 6. USGS time-series metadata: `WaterData.series_metadata`
 7. NLDI discovery and hydrography: `NLDI.search`, `NLDI.features`, `NLDI.flowlines`, `NLDI.basin`
 8. Daily statistics: `WaterData.stats_por`, `WaterData.stats_date_range`
+9. Groundwater levels, lithology and well construction across agencies: `NGWMN.water_level`, `NGWMN.lithology`, `NGWMN.well_construction`, `NGWMN.sites`
 
 USGS Waterdata APIs may apply stricter rate limits to unauthenticated requests.
 For higher rate limits, register for an API key at

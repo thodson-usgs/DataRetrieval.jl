@@ -886,6 +886,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         end
         # And the policy each module's requests use really is that adapter's.
         calls = Dict(:waterdata => () -> WaterData.daily(monitoring_location_id="USGS-05427718"),
+                     :ngwmn => () -> NGWMN.providers(state="WI"),
                      :wqp => () -> WQP.results(statecode="US:55"),
                      :streamstats => () -> StreamStats.watershed("NY", -74.524, 43.939),
                      :nldi => () -> NLDI.search(feature_source="WQP", feature_id="USGS-054279485",

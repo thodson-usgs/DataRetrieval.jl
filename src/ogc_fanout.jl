@@ -1,0 +1,100 @@
+# Fetching an OGC query: chunk it, fan the chunks out, page each one and join the result.
+# Names no service. An adapter (WaterData.jl, NGWMN.jl) supplies the request builder, the
+# configuration `adapter` its requests are made for, and `shape`, the step that turns the
+# joined pages into its result. Below the adapters, above `fanout.jl`.
+
+# Run a function as it is. The scope of a call that needs none.
+_unscoped(f) = f()
+
+# The plan for `args`: the chunks (see `plan_chunks`) that `request(args)` builds, at most
+# `target_chunks` of them as configured for `adapter`. `scope(f)` runs `f` in the
+# configuration the call needs.
+_plan_ogc(args, request; adapter::Symbol, scope=_unscoped) =
+    scope() do
+        plan_chunks(args, a -> _request_bytes(request(a));
+                    max_chunks=_target_chunks(adapter=adapter))
+    end
+
+# The URL of the whole query, to name it in the metadata of a split one. A query too long
+# to build as one request has no such URL; the first piece's stands in.
+function _canonical_url(request, args)
+    try
+        req = request(args)
+        return _url_with_query(req.url, req.query)
+    catch e
+        e isa URLTooLong || rethrow()
+        return nothing
+    end
+end
+
+# Fetch each chunk of `items` (argument lists, `request(args)` builds one request) as a
+# `FanOut` and join them. A transient failure raises a `FanOutInterrupted` that holds the
+# finished chunks; `resume!` on it sends the rest and returns this function's result.
+# `shape(joined)` is the adapter's last step, run in `scope`; `max_rows` stops a query
+# early once that many rows are held.
+function _fan_out_ogc(items, request, whole; adapter::Symbol, service, ssl_check, no_paging,
+                      max_rows, shape, scope=_unscoped)
+    fetch_chunk(args) = scope() do
+        req = request(args)
+        _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check, adapter=adapter),
+                   cursor -> _send_ogc_next(req, cursor; ssl_check=ssl_check, adapter=adapter),
+                   no_paging, max_rows)
+    end
+    canonical = length(items) > 1 ? scope(() -> _canonical_url(request, whole)) : nothing
+    function finalize(results)
+        try
+            return scope(() -> shape(_combine_chunks(results, canonical)))
+        catch e
+            # An empty result asks the service for its columns, which can fail transiently
+            # after every chunk has been fetched.
+            cause = _transient_cause(e)
+            cause === nothing && rethrow()
+            throw(_interruption(cause; completed=length(results), total=length(results),
+                                partial=Any[results...]))
+        end
+    end
+    # Two pieces of a split filter can match the same feature, and joining drops the repeat,
+    # so rows counted before joining may overstate it: such a query is not stopped early.
+    # A list that repeats a value does the same.
+    overlap = items isa ChunkPlan &&
+              any(ax -> ax.key == "filter" || !allunique(ax.atoms), items.axes)
+    call = FanOut(items, fetch_chunk; finalize=finalize, adapter=adapter, service=service,
+                  canonical_url=canonical, max_rows=overlap ? nothing : max_rows,
+                  rows=r -> nrow(first(r)))
+    return resume!(call)
+end
+
+# Fetch every page of an OGC collection. `first_page()` sends the request and
+# `next_page(url)` fetches a next-page link; both return a reply. Paging stops once
+# `max_rows` rows are held. Returns the combined frame and its metadata. A page that fails
+# after the first raises a `PaginationError`; the pages so far are not returned.
+function _ogc_pages(first_page, next_page, no_paging, max_rows=nothing)
+    return _paginate(first_page,
+                     reply -> _parse_ogc_page(reply, no_paging),
+                     next_page; row_cap=max_rows)
+end
+
+# One page: its rows and the cursor (the next-page URL, or `nothing`).
+function _parse_ogc_page(reply, no_paging)
+    parsed = JSON.parse(String(copy(reply.body)))
+    parsed isa AbstractDict || throw(ArgumentError(
+        "expected a JSON object from the OGC API, got $(typeof(parsed))"))
+    cursor = no_paging ? nothing : _next_link(parsed, reply.url)
+    return _feature_page(parsed), cursor
+end
+
+# The next-page URL of an OGC page, or `nothing` on the last page. A page with no
+# features ends the paging (a `next` link past the end would loop; NGWMN sends one on its
+# last page). The link is response data, so it is checked before it is followed (see
+# `_resolve_next_url`): the same host, no downgrade from https, no embedded credentials.
+function _next_link(parsed, page_url)
+    isempty(get(parsed, "features", Any[])) && return nothing
+    for link in get(parsed, "links", Any[])
+        link isa AbstractDict || continue
+        get(link, "rel", nothing) == "next" || continue
+        href = get(link, "href", nothing)
+        (href === nothing || href == "") && return nothing
+        return _resolve_next_url(href, page_url; service="OGC")
+    end
+    return nothing
+end

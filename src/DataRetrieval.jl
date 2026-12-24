@@ -27,6 +27,7 @@ include("chunking.jl")
 include("combining.jl")
 include("progress.jl")
 include("fanout.jl")
+include("ogc_fanout.jl")
 export set_token!, clear_token!
 export Configuration, with_config, load_profile, show_configuration, config_path
 export DataRetrievalError, HTTPError, HTTPStatusError, TransientError, RateLimited,
@@ -51,7 +52,8 @@ include("NWIS.jl")
 include("WQP.jl")
 include("NLDI.jl")
 include("StreamStats.jl")
+include("NGWMN.jl")
 
-export WaterData, NWIS, WQP, NLDI, StreamStats
+export WaterData, NWIS, WQP, NLDI, StreamStats, NGWMN
 
 end
