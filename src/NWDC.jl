@@ -23,6 +23,9 @@ import .._request as _transport_request, .._resolve_next_url, .._read_code_csv,
        .._paginate, .._combine_chunks, .._annotated, .._nwdc_url, .._render_options,
        .._require_exactly_one, .._UNVERIFIED_TLS_WARNING, ..NWDC_URL
 import ..to_state, ..FanOut, ..resume!, ..DataRetrievalError, ..LinkError, ..PaginationError
+import ..@_public
+
+@_public wateruse, NWDCResponseError
 
 #: Water-use models (categories) served by the NWDC. The catalog at
 #: https://water.usgs.gov/nwaa-data/ lists the variables available within each.

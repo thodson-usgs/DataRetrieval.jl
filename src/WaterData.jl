@@ -29,6 +29,16 @@ import .._request_bytes, .._url_with_query, .._target_chunks, .._combine_chunks,
 import .._lookup, .._require_one_of
 import .._ogc_api_url, .._samples_url, .._statistics_api_url, .._refuse_credential_keywords
 import .._custom_get as _transport_get, .._request as _transport_request
+import ..@_public
+
+@_public daily, continuous, latest_daily, latest_continuous, monitoring_locations,
+         series_metadata, combined_metadata, field_metadata, field_measurements,
+         channel_measurements, peaks, time_series_methods, time_series_revisions,
+         nearest_continuous, NearestCall, NearestResponseError
+@_public data, cql, queryables, reference_table, ogc_requests, ogc_params
+@_public samples, samples_summary, results, locations, activities, projects, organizations, codes
+@_public stats_por, stats_date_range, ratings, search_items
+@_public bulk_daily, bulk_continuous, bulk_urls, BulkCall
 
 # Every request this module makes is for the `:waterdata` adapter, so its table in the
 # configuration file and its `with_config` blocks apply.

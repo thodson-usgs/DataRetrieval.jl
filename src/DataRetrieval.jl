@@ -60,4 +60,6 @@ include("NWDC.jl")
 
 export WaterData, NWIS, WQP, NLDI, StreamStats, NGWMN, NWDC
 
+include("precompile.jl")
+
 end

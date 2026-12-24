@@ -1,5 +1,13 @@
 # Utility functions that are used in the package
 
+# `@_public a, b` declares the names public without exporting them, as `public a, b` does. Their
+# help then has no warning that they may be internal. Julia 1.10 cannot parse `public`, and there
+# the macro does nothing.
+macro _public(names)
+    VERSION >= v"1.11" || return nothing
+    return esc(Expr(:public, (names isa Symbol ? (names,) : names.args)...))
+end
+
 const _USGS_API_TOKEN_OVERRIDE = Ref{Union{Nothing,String}}(nothing)
 
 """
@@ -145,7 +153,7 @@ _now() = (@atomic _HANDLERS.clock)()::Float64
 Call `f()` with the HTTP, sleep and clock handlers replaced, then restore the
 previous ones. A `nothing` argument leaves that handler as it is. The replacement
 is visible to every task, including tasks started by `f`. Scopes may nest but
-must not overlap in time. Used by the tests only.
+must not overlap in time. Used by the tests and by precompile.jl only.
 """
 function _with_handlers(f; http=nothing, sleep=nothing, clock=nothing)
     old_http = @atomic _HANDLERS.http
