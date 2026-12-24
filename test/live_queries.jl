@@ -478,6 +478,43 @@ const SMOKE_QUERIES = SmokeQuery[
             return nothing
         end),
 
+    # ── WaterData: catalog search and bulk file URLs ──────────────────────────
+    SmokeQuery(WaterData.search_items,
+        () -> WaterData.search_items(["daily", "ratings"]; monitoring_location_id="USGS-01104475"),
+        function (result)
+            ids = [(get(i, "collection", ""), get(i, "id", "")) for i in result]
+            ("daily", "USGS-01104475") in ids ||
+                return "no daily item for USGS-01104475; got $(ids)"
+            any(((c, id),) -> c == "ratings" && startswith(id, "USGS-01104475."), ids) ||
+                return "no ratings item for USGS-01104475; got $(ids)"
+            # Items come back as the catalog served them, assets included.
+            href = get(get(get(first(result), "assets", Dict()), "data", Dict()), "href", "")
+            return startswith(href, "https://") ? nothing : "the first item has no data asset"
+        end; label="two collections"),
+    SmokeQuery(WaterData.bulk_urls,
+        () -> WaterData.bulk_urls("daily"; monitoring_location_id=["USGS-05427718", "USGS-01646500"]),
+        function (result)
+            nrow(result) == 2 || return "expected one file for each of two locations, got $(nrow(result))"
+            result.monitoring_location_id == ["USGS-01646500", "USGS-05427718"] ||
+                return "locations $(result.monitoring_location_id)"
+            all(u -> startswith(u, "https://api.waterdata.usgs.gov/stac-files/daily/") &&
+                     endswith(u, ".parquet"), result.url) ||
+                return "unexpected file URLs $(result.url)"
+            return nothing
+        end; label="two sites"),
+    SmokeQuery(WaterData.bulk_urls,
+        () -> WaterData.bulk_urls("continuous"; monitoring_location_id="USGS-05427718"),
+        function (result)
+            Set(result.asset) == Set(["current", "historical"]) ||
+                return "expected the current and historical files, got $(result.asset)"
+            return nothing
+        end; label="a continuous record in two files"),
+    SmokeQuery(WaterData.bulk_urls,
+        () -> WaterData.bulk_urls("daily"; state="Delaware", site_type_code="ST",
+                                  time=["2025-01-01", nothing], bbox=[-76.0, 38.4, -75.0, 39.9]),
+        frame("monitoring_location_id", "asset", "url", "start_datetime", "end_datetime");
+        label="state, site type, time and box"),
+
     # ── WaterData: samples ────────────────────────────────────────────────────
     SmokeQuery(WaterData.codes,
         () -> WaterData.codes("states"),
