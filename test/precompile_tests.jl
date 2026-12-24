@@ -27,7 +27,10 @@
                 precompile_workload = $workload
                 """)
             output = joinpath(depot, "session.json")
-            command = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project())
+            # `julia_cmd` repeats the coverage flag of this process, and counting lines slows the
+            # precompiled queries far more than the others.
+            command = `$(Base.julia_cmd()) --code-coverage=none --startup-file=no
+                       --project=$(Base.active_project())
                        $(joinpath(@__DIR__, "precompile_session.jl")) $output $settings`
             separator = Sys.iswindows() ? ";" : ":"
             run(addenv(command, "JULIA_DEPOT_PATH" => join([depot; DEPOT_PATH], separator),
