@@ -1334,14 +1334,10 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         # keywords as query parameters, so one that grew an `api_key` parameter could put
         # a credential in a URL. Credentials go through `with_config` instead.
         offenders = String[]
-        for (mod, name) in ((WaterData, "WaterData"), (WQP, "WQP"), (NLDI, "NLDI"))
-            for fname in names(mod)
-                f = getfield(mod, fname)
-                f isa Function || continue
-                for m in methods(f), kw in Base.kwarg_decl(m)
-                    string(kw) in ("api_key", "session", "token", "apikey") &&
-                        push!(offenders, "$name.$fname($kw=)")
-                end
+        for id in public_functions()
+            mod, name = Symbol.(split(id, '.'))
+            for m in methods(getfield(getfield(DataRetrieval, mod), name)), kw in Base.kwarg_decl(m)
+                string(kw) in ("api_key", "session", "token", "apikey") && push!(offenders, "$id($kw=)")
             end
         end
         @test isempty(offenders)

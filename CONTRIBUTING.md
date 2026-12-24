@@ -16,3 +16,8 @@ is retried and then reported as skipped; any other error fails.
 
 Each new public function that makes a request needs a query in
 `test/live_queries.jl`. The offline suite fails if one is missing.
+
+Each new public function or type of a service is declared with `@_public` at the top
+of its module and listed in the API reference, in `docs/src/apiref.md` or
+`docs/src/apiref-waterdata.md`. The offline suite fails on Julia 1.11 and later if the
+two differ.

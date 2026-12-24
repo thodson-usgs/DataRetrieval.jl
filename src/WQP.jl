@@ -12,6 +12,10 @@ import .._header, .._metadata, .._read_code_csv, .._require_one_of
 import .._GATEWAY_STATUSES, .._refuse_credential_keywords, .._base_url
 import .._attach_datetime_columns
 import .._custom_get as _transport_get
+import ..@_public
+
+@_public data, results, sites, organizations, projects, activities, detection_limits,
+         habitat_metrics, project_weights, activity_metrics, url
 
 _custom_get(url; kwargs...) = _transport_get(url; adapter=:wqp, kwargs...)
 
