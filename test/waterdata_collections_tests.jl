@@ -96,14 +96,14 @@ const _NONSPATIAL = ("time-series-methods", "time-series-revisions")
         # (Python test_waterdata_exports_are_stable) Names that exist stay: a function
         # removed or renamed fails here. A name added by a later ticket does not, because
         # a new function breaks no caller. The names of Samples, statistics and ratings
-        # belong to the tickets that own them, and `peaks` and `nearest_continuous` are
-        # added by ticket 09.
+        # belong to the tickets that own them.
         public = Set(last(split(n, ".")) for n in LiveSupport.public_request_functions()
                      if startswith(n, "WaterData."))
         owned = Set(["channel_measurements", "combined_metadata", "continuous", "cql",
                      "daily", "data", "field_measurements", "field_metadata",
                      "latest_continuous", "latest_daily", "monitoring_locations",
-                     "ogc_params", "ogc_requests", "queryables", "reference_table",
+                     "nearest_continuous", "ogc_params", "ogc_requests", "peaks",
+                     "queryables", "reference_table",
                      "series_metadata", "time_series_methods", "time_series_revisions"])
         @test issubset(owned, public)
     end

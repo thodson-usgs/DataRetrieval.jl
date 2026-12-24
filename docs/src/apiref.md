@@ -128,6 +128,10 @@ latest_continuous
 latest_daily
 field_measurements
 channel_measurements
+peaks
+nearest_continuous
+NearestResponseError
+NearestCall
 field_metadata
 combined_metadata
 time_series_methods
