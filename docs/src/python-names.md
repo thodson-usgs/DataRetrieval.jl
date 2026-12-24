@@ -125,7 +125,8 @@ Every service:
 - **A failed request throws an error of this package**, such as `RateLimited` or
   `ServiceUnavailable`, all of them a `DataRetrievalError`. Code that catches
   `HTTP.Exceptions.StatusError`, or the `ErrorException` that `NLDI` threw, must catch
-  `HTTPStatusError` instead.
+  `HTTPError` instead. `HTTPStatusError` alone does not include a 429 (`RateLimited`) or a 5xx
+  (`ServiceUnavailable`), and a failure with no reply is a `NetworkError`.
 - **Codes in a CSV result are text.** `WQP` and `samples` columns such as `USGSpcode` and
   `HUCEightDigitCode` used to be read as numbers, which dropped their leading zeros.
 
@@ -135,6 +136,16 @@ Water Data:
   `2026-01-01T05:00:00-05:00` was read as 05:00; it is now 10:00. A time with a fraction of a
   second used to be `missing`. `daily` returns `time` as a `Date`; it was a `DateTime` at
   midnight.
+- **`construction_date` is text**, as the service sends it (`"19950812"`, `"199508"` or
+  `"2005"`). It used to be converted to a `DateTime`, which read `19950812` as a year.
+- **`geometry` holds the coordinates**, such as `[-77.1, 38.9]`, or GeoInterface geometries
+  when GeoDataFrames is loaded. It used to hold the GeoJSON object, with `type` and
+  `coordinates`.
+- **Rows are sorted** by `time`, then by `monitoring_location_id`, in a collection that has a
+  `time`. They used to keep the order of the service.
+- **`stats_por` and `stats_date_range` return one column for each field of a statistic**, such
+  as `computation`, `value` and `percentile`, and `value` is a number. `value` used to hold a
+  dictionary of those fields. An unknown argument throws an `ArgumentError`.
 - **The package requests v1 of the Water Data OGC API** (`api.waterdata.usgs.gov/ogcapi/v1`),
   which USGS now serves by default. v0 stays online until June 2027;
   `with_config(Configuration(:waterdata; api_version="v0"))` or `api_version = "v0"` in the
@@ -197,3 +208,5 @@ Water Quality Portal and NLDI:
   credential, with an `ArgumentError`.
 - **`NLDI` throws when it cannot fetch the list of data sources.** It used to check the
   arguments against a fixed list instead.
+- **`NLDI` data source names are case-sensitive**, as the service lists them: `"WQP"`, not
+  `"wqp"`. Any case used to be accepted.
