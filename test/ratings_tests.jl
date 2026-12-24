@@ -151,7 +151,7 @@ end
 
     @testset "rejects an ISO 8601 duration in time" begin
         with_fake() do fake
-            for bad in ("P7D", "PT36H", "2026-04-01/P7D", ["P7D", nothing])
+            for bad in ("P7D", "PT36H", "2026-04-01/P7D", ["P7D", nothing], Day(7))
                 err = @test_throws ArgumentError ratings(
                     monitoring_location_id="USGS-01104475", time=bad)
                 @test occursin(r"durations.*not supported|not a valid interval", err.value.msg)
