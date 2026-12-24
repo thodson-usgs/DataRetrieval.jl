@@ -98,6 +98,8 @@ outage_reason(e::DataRetrieval.ServiceUnavailable) = "HTTP $(status_code(e))"
 outage_reason(e::DataRetrieval.ConnectionError) =
     isretryable(e) ? "connection failed: " * first(e.message, 120) : nothing
 outage_reason(e::DataRetrieval.PaginationError) = isretryable(e) ? outage_reason(e.cause) : nothing
+# A split query stopped by a transient failure holds the failure it stopped on.
+outage_reason(e::DataRetrieval.FanOutInterrupted) = outage_reason(e.cause)
 
 """
     LiveSettings(; retries, delay, timeout)

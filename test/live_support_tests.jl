@@ -64,6 +64,8 @@
             "connection failed" => DataRetrieval.ConnectionError("could not reach"),
             "HTTP 503" => DataRetrieval.PaginationError(
                 "page 2", 1, DataRetrieval.ServiceUnavailable("down")),
+            "HTTP 429" => DataRetrieval.QuotaExhausted("quota", DataRetrieval.RateLimited("slow down"),
+                                                       1, 2, Any[], nothing),
         ]
         for (reason, err) in outages
             o = run_query(query(() -> throw(err)), fast; sleep=record_sleep)
@@ -77,6 +79,7 @@
             DataRetrieval.URLTooLong("long"),
             DataRetrieval.LinkError("refused"),
             DataRetrieval.PaginationError("page 2", 1, ErrorException("bug")),
+            DataRetrieval.ServiceInterrupted("stopped", ErrorException("bug"), 1, 2, Any[], nothing),
         ]
         for err in failures
             calls = Ref(0)
