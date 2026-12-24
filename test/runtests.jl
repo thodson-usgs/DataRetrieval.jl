@@ -48,6 +48,7 @@ if GROUP in ("offline", "all")
                 include("catalog_tests.jl")
                 include("ratings_tests.jl")
                 include("bulk_urls_tests.jl")
+                include("parquet_stub_tests.jl")
                 include("streamstats_tests.jl")
                 include("nwdc_tests.jl")
                 include("utilities_tests.jl")
@@ -70,6 +71,7 @@ if GROUP in ("offline", "all")
                 include("nldi_geo_tests.jl")
                 include("ogc_geo_tests.jl")
                 include("statistics_geo_tests.jl")
+                include("parquet_tests.jl")
             end
         end
     end

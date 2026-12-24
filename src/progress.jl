@@ -119,6 +119,16 @@ function add_page!(r::ProgressReporter, rows::Integer=0)
     return nothing
 end
 
+"Count `rows` rows read from a file, which is not a page of its own, and redraw."
+function _add_rows!(r::ProgressReporter, rows::Integer)
+    lock(r.lock) do
+        r.rows += Int(rows)
+        r.retry_note = nothing
+        _render!(r)
+    end
+    return nothing
+end
+
 "Show that a request is backing off for `wait` seconds before retry `attempt`."
 function note_retry!(r::ProgressReporter; attempt::Integer, wait::Real)
     lock(r.lock) do
