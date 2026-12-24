@@ -88,6 +88,16 @@ end
   `partial_results(e.call)` are the `(DataFrame, Metadata)` of each *file* read so far, in
   which revisions are not yet applied. `target_chunks` does not apply to them.
 
+## Memory
+
+A result repeats a few ids and codes on every row. In a result of the Water Data API or NGWMN,
+each distinct text of a column is in memory once, and the rows share it. Rows at one location
+share its geometry too. 500,000 continuous values at 5 locations take about 90 MB, which would be
+330 MB with a copy for each row. The bulk getters share the texts and the geometry of each file.
+
+A text cannot be changed in place, but the coordinate list in `geometry` can, and that changes it
+for every row at the location. Change a copy instead: `copy(df.geometry[1])`.
+
 ## Progress
 
 On an interactive terminal one status line is written to `stderr`, such as

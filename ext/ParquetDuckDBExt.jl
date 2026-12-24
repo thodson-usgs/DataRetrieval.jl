@@ -15,7 +15,7 @@ using DuckDB: Tables
 using DataFrames: DataFrame
 using Dates
 
-import DataRetrieval: _Instant
+import DataRetrieval: _Instant, _share_text!
 import DataRetrieval.WaterData: _read_parquet_file, ParquetFilter, _ParquetContents, _ParquetStats
 
 # A column name goes into the SQL text, so only a plain identifier is accepted.
@@ -60,13 +60,6 @@ function _extend!(column::_Column, piece::AbstractVector)
     return column
 end
 
-# Text, each distinct string held once: a file repeats a few ids and codes on every row, and
-# a string of its own for each would triple the memory of a long record.
-function _text_column()
-    seen = Dict{String,String}()
-    return _Column(Union{Missing,String}[], x -> ismissing(x) ? missing : get!(seen, x, x))
-end
-
 # An empty list of qualifiers is `missing`, as the API returns it. `filter` gives a list of its
 # exact length; one built by a comprehension keeps spare room, up to 56 bytes on Julia 1.11.
 _qualifier(x) = (ismissing(x) || isempty(x)) ? missing : convert(Vector{String}, filter(!ismissing, x))
@@ -74,21 +67,26 @@ _qualifier(x) = (ismissing(x) || isempty(x)) ? missing : convert(Vector{String},
 # `TRY_CAST` leaves a null for text that is not a number, and reads "NaN" as one.
 _number(x) = (ismissing(x) || isnan(x)) ? missing : x
 
+# Each distinct text of a column is held once, as in the API's result: a string of its own on
+# every row would triple the memory of a long record.
 function _column(name::AbstractString, dated::Bool)
+    held = Dict{String,String}()
     name == "value" && return _Column(Union{Missing,Float64}[], _number)
-    name == "qualifier" && return _Column(Union{Missing,Vector{String}}[], _qualifier)
+    name == "qualifier" &&
+        return _Column(Union{Missing,Vector{String}}[], x -> _share_text!(held, _qualifier(x)))
     name == "time" && dated && return _Column(Union{Missing,Date}[], identity)
     name in ("time", "last_modified") && return _Column(Union{Missing,DateTime}[], identity)
-    return _text_column()
+    return _Column(Union{Missing,String}[], x -> _share_text!(held, x))
 end
 
 # The memory, in bytes, that `rows` rows take in `columns`, holding `lists` lists of `items`
 # values in all. A value kept in the column itself has one more byte, which marks `missing`. A
-# text is shared by the rows that repeat it, so it counts as a pointer. The size of a list was
-# measured on Julia 1.10, 1.11 and 1.13 (2026-12-24).
+# text is shared by the rows that repeat it, so it counts as a pointer, also in a list. The size
+# of a list was measured on Julia 1.10, 1.11 and 1.13 (2026-12-24): 64 to 80 bytes for one to
+# three values.
 _rows_size(columns, rows::Integer, lists::Integer, items::Integer) =
     rows * sum(c -> isbitstype(nonmissingtype(eltype(c.values))) ? 9 : 8, columns; init=0) +
-    48 * lists + 16 * items
+    56 * lists + 8 * items
 
 # The one row that `sql` gives.
 _only_row(connection, sql, params) =

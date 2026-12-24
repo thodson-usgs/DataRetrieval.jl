@@ -101,6 +101,8 @@ _stats_data(; values, parameter_code="00060", series="ts-1", statistic=("00003",
             @test nrow(df) == 3
             @test df.value == [333.0, 5160.0, 5160.0]
             @test df.percentile == [100.0, 100.0, 100.0]
+            # A text that rows repeat is held once.
+            @test df.computation == fill("maximum", 3) && texts_held(df.computation) == 1
         end
     end
 

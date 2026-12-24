@@ -62,7 +62,7 @@ using Test
 
 export FakeHTTP, UnexpectedRequest, RecordedRequest, with_fake, queue!, reply,
        connect_error, requests, last_request, sleeps, advance!, header, bodystring,
-       query_params, read_fixture, isolated_environment
+       query_params, read_fixture, isolated_environment, texts_held
 
 const FIXTURE_DIR = joinpath(@__DIR__, "fixtures")
 
@@ -259,6 +259,9 @@ connect_error(address::AbstractString="example.test:443", message::AbstractStrin
 
 """The bytes of `test/fixtures/<name>`."""
 read_fixture(name::AbstractString) = read(joinpath(FIXTURE_DIR, name))
+
+"""How many texts `column` holds in memory. Two equal ones at two addresses count twice."""
+texts_held(column) = length(unique(pointer.(skipmissing(column))))
 
 """
     isolated_environment(f)

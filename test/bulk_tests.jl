@@ -210,6 +210,17 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
             end
         end
 
+        @testset "a text that the rows of a file repeat is held once" begin
+            with_fake() do fake
+                bk_daily!(fake, [bp_row(time=Date(2020, 1, d), value="1", qualifier=["ICE", "e"]) for d in 1:3])
+                bk_api!(fake)
+                df, _ = daily(monitoring_location_id="USGS-01", skip_geometry=true)
+                @test nrow(df) == 3
+                @test texts_held(df.monitoring_location_id) == texts_held(df.parameter_code) == 1
+                @test df.qualifier[1] !== df.qualifier[2] && texts_held(reduce(vcat, df.qualifier)) == 2
+            end
+        end
+
         @testset "file rows alone have the API column types" begin
             # Nothing changed since the snapshot, so the API's frame has untyped columns.
             with_fake() do fake
@@ -910,8 +921,10 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
             for qualifier in (nothing, ["ICE"], ["ICE", "e", "R"])
                 counted = Ref(0)
                 rows = bp_read([bp_row(; time, value="1", qualifier) for time in days]; admit=b -> counted[] = b).rows
-                # `summarysize` counts each distinct text once, and the two strings here are shared.
-                @test isapprox(counted[], Base.summarysize(rows); rtol=0.1)
+                # `summarysize` counts a shared text once. It leaves out about 16 bytes for each
+                # list, which are the headers and the rounding of the allocator.
+                memory = Base.summarysize(rows) + 16 * count(!ismissing, rows.qualifier)
+                @test isapprox(counted[], memory; rtol=0.05)
             end
         end
 

@@ -34,10 +34,13 @@ function _geometry(g::AbstractDict)
 end
 
 # Called by `DataRetrieval._finalize_ogc` for a result with geometry: the GeoJSON objects
-# of the `geometry` column as GeoInterface geometries.
+# of the `geometry` column as GeoInterface geometries. Rows that share an object (see
+# `DataRetrieval._share_repeats!`) share its geometry.
 function DataRetrieval._as_geo_frame(df::DataFrame)
     out = copy(df)
-    out[!, "geometry"] = Any[ismissing(g) ? missing : _geometry(g) for g in df[!, "geometry"]]
+    made = IdDict{Any,Any}()
+    out[!, "geometry"] = Any[ismissing(g) ? missing : get!(() -> _geometry(g), made, g)
+                             for g in df[!, "geometry"]]
     return out
 end
 
