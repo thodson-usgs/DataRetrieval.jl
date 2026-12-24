@@ -10,6 +10,7 @@ using DataFrames
 using Dates
 using JSON
 using CSV
+import REPL   # docstring lookup (`Base.Docs.doc`) lives in REPL from Julia 1.13
 
 include("helpers.jl")
 using .TestHelpers

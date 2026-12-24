@@ -17,13 +17,17 @@ const _geo_mode = DataRetrieval._result_mode(spatial=true)
 _geo_result(body; kwargs...) = DataRetrieval._finalize_ogc(
     DataRetrieval._feature_page(body), _geo_meta; mode=_geo_mode, output_id="x_id", kwargs...)[1]
 
+# Properties in the order the service sends them. A `Dict` has no fixed order (it changed
+# in Julia 1.13), and the column order follows the first feature, as a parsed response does.
+_props(id, v) = JSON.parse("{\"monitoring_location_id\": \"$id\", \"v\": $v}")
+
 @testset "OGC results with GeoDataFrames" begin
     @test DataRetrieval._geo_available()
     @test _geo_mode.geo
 
-    located = _page(_feature("USGS-01", Dict("monitoring_location_id" => "USGS-01", "v" => 1);
+    located = _page(_feature("USGS-01", _props("USGS-01", 1);
                              geometry=_point(-76.5, 39.2)),
-                    _feature("USGS-02", Dict("monitoring_location_id" => "USGS-02", "v" => 2)))
+                    _feature("USGS-02", _props("USGS-02", 2)))
 
     @testset "geometries, the CRS and the column order" begin
         # (Python test_get_resp_data_attaches_wgs84_crs)
