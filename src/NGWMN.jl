@@ -13,7 +13,7 @@ can be resumed, as for `WaterData`. The `NGWMN` settings of the configuration ap
 (`Configuration(:ngwmn; ...)`); the API key is the one Water Data uses.
 
 NGWMN aggregates monitoring locations from many agencies, so a `monitoring_location_id`
-has other agency prefixes besides `USGS-` (`MBMG-702934`, `AKDNR-535134236016630`).
+has other agency prefixes besides `USGS-` (`MBMG-102486`, `AKDNR-535134236016630`).
 """
 module NGWMN
 
@@ -131,7 +131,7 @@ end
 const _GETTER_ARGUMENTS = """
 Every filter is a keyword argument named as in the service. A list of values is sent as one
 comma-joined value and returns the rows of each. A `monitoring_location_id` is
-`AGENCY-ID`, as in `"USGS-423114090161101"` or `"MBMG-702934"`; the agency is not always
+`AGENCY-ID`, as in `"USGS-423114090161101"` or `"MBMG-102486"`; the agency is not always
 USGS. A query too long for one request is split, fetched concurrently and joined (see
 [`WaterData.daily`](@ref) and the configuration guide); `with_config(Configuration(:ngwmn;
 target_chunks=8))` splits one that would fit.
@@ -167,7 +167,7 @@ $_GETTER_ARGUMENTS
 
 ```julia
 df, meta = NGWMN.sites(state="Wisconsin")
-df, meta = NGWMN.sites(monitoring_location_id=["USGS-423114090161101", "MBMG-702934"],
+df, meta = NGWMN.sites(monitoring_location_id=["USGS-423114090161101", "MBMG-102486"],
                        skip_geometry=true)
 ```
 """
