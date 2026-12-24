@@ -91,6 +91,25 @@ end
 ## Progress
 
 On an interactive terminal one status line is written to `stderr`, such as
-`Progress: 6 pages · 2,881 rows · 995/1,000 requests remaining`. It is silent when
-`stderr` is not a terminal. `with_config(Configuration(progress=false))` or
-`API_USGS_PROGRESS=0` turns it off, and `API_USGS_PROGRESS=1` turns it on for a log.
+`Retrieving: daily · 6 pages · 2,881 rows · 995/1,000 requests remaining`. A notebook shows
+the same text under the cell:
+
+- Pluto shows it with a progress bar. The bar gives the fraction of the pieces that are done.
+  For a query of one piece it stays at 0% until the end, because the number of pages is not
+  known.
+- Jupyter and VS Code notebooks show the status line.
+
+Pluto draws the bar from [ProgressLogging.jl](https://github.com/JuliaLogging/ProgressLogging.jl)
+records, which have the level `LogLevel(-1)`. When `stderr` is not a terminal, they go to any
+current logger that takes this level. To see bars in Jupyter, set such a logger:
+
+```julia
+using Logging, TerminalLoggers      # add TerminalLoggers first
+global_logger(TerminalLogger())
+```
+
+Julia's default logger does not take it, so a script or a CI log shows nothing.
+
+`with_config(Configuration(progress=false))` or `API_USGS_PROGRESS=0` turns all of this off.
+`progress=true` or `API_USGS_PROGRESS=1` writes the status line to `stderr` wherever that goes,
+such as a log, and sends no records.

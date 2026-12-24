@@ -870,7 +870,7 @@ end
     end
 end
 
-# A stand-in terminal, and Jupyter-free defaults: only a terminal draws by default.
+# A stand-in for a terminal, where the status line is drawn by default.
 struct FakeTTY <: IO
     buf::IOBuffer
 end

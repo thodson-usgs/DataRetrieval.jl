@@ -456,10 +456,10 @@ ticket,file,test,live,source,changed_by,status,julia_test,reason
 07,waterdata_progress_test.py,test_closing_twice_is_a_no_op,,main,,ported,fanout_tests.jl::closing twice does nothing the second time,
 07,waterdata_progress_test.py,test_default_disabled_for_non_tty,,main,,ported,fanout_tests.jl::a non-terminal stream is silent by default; the setting decides,
 07,waterdata_progress_test.py,test_disabled_reporter_writes_nothing,,main,,ported,fanout_tests.jl::a disabled reporter writes nothing,
-07,waterdata_progress_test.py,test_enabled_in_jupyter_kernel,,main,,n/a,,Python detects a Jupyter/IPython kernel to draw the line there. The Julia reporter decides from the progress setting and whether stderr is a terminal only.
+07,waterdata_progress_test.py,test_enabled_in_jupyter_kernel,,main,,ported,progress_tests.jl::a Jupyter notebook draws the status line when its logger takes no records,
 07,waterdata_progress_test.py,test_env_var_forces_off_even_on_tty,,main,,ported,fanout_tests.jl::the setting forces it off on a terminal and on off one,
 07,waterdata_progress_test.py,test_env_var_forces_on,,main,,ported,fanout_tests.jl::the setting forces it off on a terminal and on off one,
-07,waterdata_progress_test.py,test_env_var_off_overrides_jupyter_kernel,,main,,n/a,,Python detects a Jupyter/IPython kernel to draw the line there. The Julia reporter decides from the progress setting and whether stderr is a terminal only.
+07,waterdata_progress_test.py,test_env_var_off_overrides_jupyter_kernel,,main,,ported,"progress_tests.jl::the progress setting turns the records off, or draws the status line instead",
 07,waterdata_progress_test.py,test_hint_fires_even_when_rate_limit_was_seen,,main,,ported,fanout_tests.jl::the API-key hint,
 07,waterdata_progress_test.py,test_missing_rate_limit_does_not_blank_last_known_value,,main,,ported,fanout_tests.jl::a missing rate limit does not blank the last value,
 07,waterdata_progress_test.py,test_nested_context_reuses_outer_reporter,,main,,ported,fanout_tests.jl::a nested context reuses the outer reporter,
@@ -475,7 +475,7 @@ ticket,file,test,live,source,changed_by,status,julia_test,reason
 07,waterdata_progress_test.py,test_renders_remaining_over_limit,,main,,ported,fanout_tests.jl::remaining shows over the limit when the server reports it,
 07,waterdata_progress_test.py,test_reporter_swallows_stream_errors_and_disables,,main,,ported,"fanout_tests.jl::a broken stream disables the reporter, not the query",
 18,waterdata_progress_test.py,test_stac_key_hint_with_only_api_key_is_shown_once,,#479,,ported,fanout_tests.jl::the STAC key hint with only an API key is shown once,
-07,waterdata_progress_test.py,test_terminal_ipython_without_tty_stays_disabled,,main,,n/a,,Python detects a Jupyter/IPython kernel to draw the line there. The Julia reporter decides from the progress setting and whether stderr is a terminal only.
+07,waterdata_progress_test.py,test_terminal_ipython_without_tty_stays_disabled,,main,,n/a,,Python tells an IPython shell from a Jupyter kernel. The Julia reporter reads the kind of stderr and not the kind of shell.
 18,waterdata_progress_test.py,test_the_key_hints_follow_the_keys_and_the_destination,,#479,,ported,fanout_tests.jl::the key hints follow the keys and the destination,
 07,waterdata_progress_test.py,test_walk_pages_reports_pages_and_rate_limit,,main,,ported,"fanout_tests.jl::pagination reports pages, rows and the rate limit",
 07,waterdata_test.py,test_get_cql_resume_returns_finalized_shape,,main,,ported,waterdata_fanout_tests.jl::a resumed cql call returns the finalized shape,

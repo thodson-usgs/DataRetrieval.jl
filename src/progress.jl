@@ -1,9 +1,11 @@
-# One self-updating status line for paginated and chunked queries, written to stderr:
+# The progress of paginated and chunked queries, as one status line that is redrawn on stderr:
 #
 #     Retrieving: daily · 6 pages · 2,881 rows · 995/1,000 requests remaining
 #
-# The line is shown only on an interactive terminal (or when the `progress` setting
-# says so), so logs and CI get nothing. The active reporter travels in a scoped value,
+# The line is drawn on an interactive terminal (or when the `progress` setting says so).
+# Elsewhere the same text goes to the logger as ProgressLogging.jl records, from which a Pluto
+# notebook draws a bar. A logger that shows no progress, such as Julia's default one, does not
+# take them, so logs and CI get nothing. The active reporter travels in a scoped value,
 # so the code that splits a query (chunk counts) and the code that follows pages
 # (page, row and rate-limit counts) update the same line without knowing of each other.
 # Ported from python-dataretrieval's `progress.py`.
@@ -18,6 +20,10 @@ const _STAC_KEY_HINT_SHOWN = Ref(false)
 # Whether `io` is an interactive terminal. A function so a test can stand in a terminal.
 _is_tty(io::IO) = io isa Base.TTY
 
+# Whether `io` is the output of a notebook cell, which IJulia and VS Code's Julia kernel mark
+# with this property.
+_is_jupyter(io::IO) = get(io, :jupyter_stream, nothing) !== nothing
+
 # `1234567` as `1,234,567`; anything that is not a plain integer passes through.
 function _group_int(value::AbstractString)
     all(isdigit, value) && !isempty(value) || return String(value)
@@ -28,16 +34,19 @@ end
 """
     ProgressReporter(; service=nothing, stream=stderr, enabled=nothing, target_url=nothing)
 
-Accumulates the progress of one query and rewrites one status line. Every update is a
-no-op when the reporter is disabled. `enabled=nothing` decides from the `progress`
-setting and then from whether `stream` is a terminal. A failure writing to `stream`
-(a closed pipe) disables the reporter and never reaches the query.
+Accumulates the progress of one query and rewrites one status line on `stream`, or sends the
+same text to `logger` as progress records with one `id`. `enabled` is whether the line is
+drawn. With `enabled=nothing` the `progress` setting decides, and without one `stream` and the
+current logger do. Every update is a no-op when neither is in use. A failure writing to
+`stream` (a closed pipe) or in the logger never reaches the query.
 
 Updates may arrive from several tasks; they are serialized by a lock.
 """
 mutable struct ProgressReporter
     stream::IO
     enabled::Bool
+    logger::Union{Nothing,AbstractLogger}
+    id::UUID
     key_helps::Bool
     target_url::Union{Nothing,String}
     service::Union{Nothing,String}
@@ -56,18 +65,25 @@ end
 
 function ProgressReporter(; service=nothing, stream::IO=stderr, enabled=nothing,
                           target_url=nothing)
-    on = enabled === nothing ? _progress_default(stream) : Bool(enabled)
-    return ProgressReporter(stream, on, _key_hint_applies(target_url),
+    on = enabled === nothing ? _progress() : Bool(enabled)
+    drawn, logger = on === nothing ? _automatic_output(stream) : (on, nothing)
+    return ProgressReporter(stream, drawn, logger, uuid4(),
+                            _key_hint_applies(target_url),
                             target_url === nothing ? nothing : String(target_url),
                             service === nothing ? nothing : String(service),
                             1, 0, 0, 0, nothing, nothing, nothing, 0, false, false,
                             ReentrantLock())
 end
 
-function _progress_default(stream::IO)
-    configured = _progress()
-    configured === nothing || return configured
-    return _is_tty(stream)
+# Where progress goes without a setting: whether to draw the status line on `stream`, and the
+# logger to send records to instead. It is read here, in the task that starts the query, and
+# not where a page arrives. A script's logger takes no progress records. A Jupyter kernel's
+# does not either, but the output of its cells can show the status line.
+function _automatic_output(stream::IO)
+    _is_tty(stream) && return true, nothing
+    logger = current_logger()
+    min_enabled_level(logger) <= ProgressLevel && return false, logger
+    return _is_jupyter(stream), nothing
 end
 
 # Whether asking for an API key is advice this caller can act on: only the host that
@@ -94,14 +110,30 @@ function _guarded(f, r::ProgressReporter)
     end
 end
 
-"Record how many chunks the query was split into."
-set_chunks!(r::ProgressReporter, total::Integer) =
-    lock(() -> (r.total_chunks = max(Int(total), 1); nothing), r.lock)
+"""
+    set_chunks!(r, total, done=0)
 
-"Mark chunk `index` (1-based) as the latest and redraw. Draws only when chunked."
+Record how many chunks the query was split into, and how many of them are done. This sends the
+first record to a logger; the status line starts with the first page.
+"""
+function set_chunks!(r::ProgressReporter, total::Integer, done::Integer=0)
+    lock(r.lock) do
+        r.total_chunks = max(Int(total), 1)
+        r.current_chunk = Int(done)
+        r.logger === nothing || _render!(r)
+    end
+    return nothing
+end
+
+"""
+    start_chunk!(r, index)
+
+Mark chunk `index` (1-based) as the latest and redraw. Draws only when chunked. When two chunks
+finish together, the lower index can arrive last, and is ignored.
+"""
 function start_chunk!(r::ProgressReporter, index::Integer)
     lock(r.lock) do
-        r.current_chunk = Int(index)
+        r.current_chunk = max(r.current_chunk, Int(index))
         r.retry_note = nothing
         r.total_chunks > 1 && _render!(r)
     end
@@ -160,8 +192,34 @@ function _format(r::ProgressReporter)
            "Retrieving: $(r.service) · " * body
 end
 
+# The fraction of the query that is done, or `nothing` when it is not known: a single chunk
+# has no known number of pages.
+_fraction(r::ProgressReporter) =
+    r.total_chunks > 1 ? r.current_chunk / r.total_chunks : nothing
+
+# Send the state to the logger, with `progress` as ProgressLogging.jl defines it: a fraction,
+# `nothing` for an unknown one, or "done". An error in the logger loses that record only: the
+# later ones are still sent, because the last one closes the bar.
+function _log!(r::ProgressReporter, progress)
+    r.rendered = true
+    try
+        with_logger(r.logger) do
+            @logprogress _format(r) progress _id=r.id
+        end
+    catch e
+        e isa InterruptException && rethrow()
+    end
+    return nothing
+end
+
 function _render!(r::ProgressReporter)
-    (!r.enabled || r.closed) && return nothing
+    r.closed && return nothing
+    if r.logger !== nothing
+        fraction = _fraction(r)
+        # A fraction of 1 ends the bar, and a query that has run its chunks may add more.
+        return something(fraction, 0) < 1 ? _log!(r, fraction) : nothing
+    end
+    r.enabled || return nothing
     _guarded(r) do
         line = _format(r)
         pad = max(r.last_len - length(line), 0)
@@ -178,16 +236,17 @@ end
 
 Finish the line with a newline so it stays on screen, clearing a retry note first. If
 the query went to the API-key host and no key is set, add a one-time hint to get one.
-Closing twice does nothing.
+For a logger, send the record that closes the bar. Closing twice does nothing.
 """
 function close!(r::ProgressReporter)
     lock(r.lock) do
         r.closed && return nothing
-        if r.enabled && r.rendered && r.retry_note !== nothing
+        if r.rendered && r.retry_note !== nothing
             r.retry_note = nothing
             _render!(r)
         end
         r.closed = true
+        r.rendered && r.logger !== nothing && _log!(r, "done")
         (r.enabled && r.rendered) || return nothing
         _guarded(r) do
             write(r.stream, "\n")

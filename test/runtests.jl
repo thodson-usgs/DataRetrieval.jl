@@ -64,6 +64,7 @@ if GROUP in ("offline", "all")
                 isolated_environment() do
                     include("chunking_tests.jl")
                     include("fanout_tests.jl")
+                    include("progress_tests.jl")
                 end
                 include("manifest_tests.jl")
                 include("architecture_tests.jl")
