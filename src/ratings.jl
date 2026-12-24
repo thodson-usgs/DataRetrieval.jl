@@ -86,7 +86,7 @@ function _fetch_rating(feature, file_path, ssl_check)
                             "$(sprint(showerror, e)). Retrying will not help."))
     end
     metadata!(df, "comment", _extract_rdb_comment(text); style=:note)
-    metadata!(df, "url", href; style=:note)
+    metadata!(df, "url", reply.url; style=:note)
     path === nothing || write(path, reply.body)  # the bytes the service sent
     return df, reply
 end

@@ -185,6 +185,13 @@ end
             @test metadata(df, "comment") == ["# header line one", "# header line two"]
             @test metadata(df, "url") == GOOD_ASSET
         end
+        # A signed address shows no signature.
+        with_fake() do fake
+            queue_search!(fake, search_body(feature("USGS-01104475.exsa.rdb", GOOD_ASSET * "?sig=secret")))
+            queue!(fake, reply(BASIC_RDB); match=GOOD_ASSET)
+            out, _ = ratings(monitoring_location_id="USGS-01104475")
+            @test metadata(out["USGS-01104475.exsa.rdb"], "url") == GOOD_ASSET * "?sig=***"
+        end
     end
 
     @testset "saved files hold the bytes the service sent" begin
