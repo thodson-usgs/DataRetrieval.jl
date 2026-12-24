@@ -41,8 +41,10 @@ import ScopedValues: ScopedValue, with
 const ADAPTERS = (:waterdata, :ngwmn, :nwdc, :wqp, :nldi, :streamstats)
 
 # The package-wide settings, in the order `show_configuration` reports them.
-const SETTINGS = (:api_key, :concurrency, :retries, :progress, :target_chunks,
-                  :stall_timeout)
+const SETTINGS = (:api_key, :stac_api_key, :concurrency, :retries, :progress,
+                  :target_chunks, :stall_timeout)
+# The settings that hold a credential: never printed, and never scoped to a service.
+const KEY_SETTINGS = (:api_key, :stac_api_key)
 # Settings that name one service, so they have no package-wide value.
 const ADAPTER_ONLY_SETTINGS = (:base_url, :api_version)
 # Adapter-only settings that only a block can set: a file that redirects the package
@@ -69,6 +71,7 @@ const _ADAPTER_SETTINGS = Dict{Symbol,Tuple{Vararg{Symbol}}}(
 # rate-limit quota, so it is deliberately a file or block setting.
 const _ENV_VARS = Dict{Symbol,String}(
     :api_key => "API_USGS_PAT",
+    :stac_api_key => "STAC_USGS_PAT",
     :concurrency => "API_USGS_CONCURRENT",
     :retries => "API_USGS_RETRIES",
     :progress => "API_USGS_PROGRESS",
@@ -160,7 +163,8 @@ function _coerce_count(value, label, optional)
 end
 
 const _TYPES = Dict{Symbol,Function}(
-    :api_key => _coerce_string, :api_version => _coerce_string,
+    :api_key => _coerce_string, :stac_api_key => _coerce_string,
+    :api_version => _coerce_string,
     :base_url => _coerce_string, :progress => _coerce_progress,
     :concurrency => _coerce_concurrency, :retries => _coerce_count,
     :target_chunks => _coerce_count, :stall_timeout => _coerce_seconds)
@@ -271,7 +275,8 @@ end
 # ── Configuration objects ────────────────────────────────────────────────────
 
 """
-    Configuration(; api_key, concurrency, retries, progress, target_chunks, stall_timeout)
+    Configuration(; api_key, stac_api_key, concurrency, retries, progress, target_chunks,
+                  stall_timeout)
     Configuration(adapter::Symbol; concurrency, retries, stall_timeout, target_chunks,
                   base_url, api_version)
 
@@ -281,12 +286,13 @@ A set of settings, for the whole package or for one service. Pass it to
 `adapter` is one of `:waterdata`, `:ngwmn`, `:nwdc`, `:wqp`, `:nldi` and
 `:streamstats`. A service accepts only the settings it reads: `concurrency` and
 `target_chunks` mean nothing to a service that makes one request per call, and
-`api_key` is never scoped to a service because one key serves a host. A setting
+`api_key` and `stac_api_key` are never scoped to a service because one key serves a host. A setting
 left out inherits from the sources below the block; `nothing` ignores them.
 
 | Setting | Meaning |
 |:--- |:--- |
 | `api_key::String` | Water Data API key, sent as `X-Api-Key` to `api.waterdata.usgs.gov` over HTTPS only. |
+| `stac_api_key::String` | A second Water Data key, sent in place of `api_key` on the catalog and file requests (`/stac/` and `/stac-files/`). The service counts requests per key, so this keeps catalog searches and file downloads from using the quota of `api_key`. Without it, both use `api_key`. |
 | `concurrency::Integer` or `"unbounded"` | Most requests in flight at once. |
 | `retries::Integer` | Retries after a transient failure; `0` turns retrying off. |
 | `progress::Bool` | Whether to show progress; unset means automatic. |
@@ -346,8 +352,8 @@ function _unaccepted_setting(adapter, name, accepted)
             "'$name' names one service and has no package-wide value. Pass it on a " *
             "service's configuration, such as Configuration(:waterdata; $name=...).")
     elseif name in _ALL_SETTINGS
-        reason = name === :api_key ?
-            " The API key belongs to a host, not to a service, so set it package-wide." : ""
+        reason = name in KEY_SETTINGS ?
+            " An API key belongs to a host, not to a service, so set it package-wide." : ""
         return ConfigurationError(
             "'$name' is not a setting $(_who(adapter)) accepts.$reason " *
             "It accepts: $(join(accepted, ", ")).")
@@ -371,7 +377,7 @@ function Base.show(io::IO, c::Configuration)
     for (i, (name, value)) in enumerate(shown)
         i > 1 && print(io, ", ")
         # The key is never written out, so a log line or a REPL echo cannot leak it.
-        print(io, name, "=", name === :api_key && value !== nothing ? "<set>" : repr(value))
+        print(io, name, "=", name in KEY_SETTINGS && value !== nothing ? "<set>" : repr(value))
     end
     print(io, ")")
 end
@@ -602,10 +608,11 @@ end
 # Whether the file names an API key anywhere, unselected profiles included: a key in a
 # profile nobody selected is as readable to another user on the machine.
 function _holds_api_key(parsed::_ParsedFile)
-    haskey(parsed.base, :api_key) && return true
+    any(name -> haskey(parsed.base, name), KEY_SETTINGS) && return true
+    names = string.(KEY_SETTINGS)
     return any(values(parsed.adapters)) do table
-        haskey(table, "api_key") ||
-            any(p -> p isa AbstractDict && haskey(p, "api_key"), values(table))
+        any(name -> haskey(table, name), names) ||
+            any(p -> p isa AbstractDict && any(name -> haskey(p, name), names), values(table))
     end
 end
 
@@ -880,14 +887,21 @@ end
 
 _origin_label(name::Symbol, adapter=nothing) = _resolve(name, adapter)[2]
 
-# The API key, or `nothing`. Surrounding whitespace is stripped, so a key read from a
-# file with a trailing newline works, and a blank one is no key.
-function _api_key()
-    raw = _resolve(:api_key)[1]
+# The key `name` (`:api_key` or `:stac_api_key`) resolves to, or `nothing`. Surrounding
+# whitespace is stripped, so a key read from a file with a trailing newline works, and a
+# blank one is no key.
+function _resolved_key(name::Symbol)
+    raw = _resolve(name)[1]
     raw === nothing && return nothing
     key = strip(raw)
     return isempty(key) ? nothing : String(key)
 end
+
+_api_key() = _resolved_key(:api_key)
+
+# The key for the catalog and its files, or `nothing`. A request for either is sent this
+# in place of `_api_key()` when it is set (see `_key_for`).
+_stac_api_key() = _resolved_key(:stac_api_key)
 
 # Most requests in flight at once, or `nothing` for no limit. `default` is the read
 # site's own preference for when nothing is configured: a service stress-tested only to
@@ -951,7 +965,7 @@ end
 
 _fmt_seconds(x::Real) = string(isinteger(x) ? Int(x) : x, "s")
 
-_display_api_key(adapter) = _api_key() === nothing ? "<not set>" : "<set>"
+_display_key(name::Symbol) = adapter -> _resolved_key(name) === nothing ? "<not set>" : "<set>"
 _display_concurrency(adapter) =
     (c = _concurrency(; adapter); c === nothing ? CONCURRENCY_UNBOUNDED : string(c))
 _display_progress(adapter) =
@@ -961,9 +975,10 @@ _display_api_version(adapter) = something(_api_version(; adapter), "<service def
 
 # How each setting renders in the report. Every renderer takes the adapter to resolve
 # for, so the adapter-override rows use this same table. `api_key` and `progress`
-# ignore it: neither is scoped to an adapter.
+# ignore it: neither is scoped to an adapter, and neither are the keys.
 const _DISPLAYS = Dict{Symbol,Function}(
-    :api_key => _display_api_key,
+    :api_key => _display_key(:api_key),
+    :stac_api_key => _display_key(:stac_api_key),
     :concurrency => _display_concurrency,
     :retries => adapter -> string(_retries(; adapter)),
     :progress => _display_progress,
@@ -1048,12 +1063,13 @@ julia> with_config(load_profile(:waterdata, "bulk")) do
            show_configuration()
        end
 config file  /home/u/.dataretrieval/config.toml (found)
-api_key        <set>  /home/u/.dataretrieval/config.toml
-concurrency    16     /home/u/.dataretrieval/config.toml
-retries        8      \$API_USGS_RETRIES
-progress       auto   built-in default
-target_chunks  1      built-in default
-stall_timeout  60s    built-in default
+api_key        <set>      /home/u/.dataretrieval/config.toml
+stac_api_key   <not set>  built-in default
+concurrency    16         /home/u/.dataretrieval/config.toml
+retries        8          \$API_USGS_RETRIES
+progress       auto       built-in default
+target_chunks  1          built-in default
+stall_timeout  60s        built-in default
 
 A built-in default is package-wide. An adapter may use its own default for
 its own calls; a value from any source above overrides both.

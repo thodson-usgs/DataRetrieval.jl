@@ -27,6 +27,7 @@ environment that sets only `API_USGS_PAT` leaves a `concurrency` in the file in 
 | Setting | Environment variable | Default |
 |:--- |:--- |:--- |
 | `api_key` | `API_USGS_PAT` | none |
+| `stac_api_key` | `STAC_USGS_PAT` | none (the catalog and files use `api_key`) |
 | `concurrency` | `API_USGS_CONCURRENT` | 32 (`"unbounded"` for no limit) |
 | `retries` | `API_USGS_RETRIES` | 4 |
 | `stall_timeout` | `API_USGS_STALL_TIMEOUT` | 60 seconds (`0` for no limit) |
@@ -108,7 +109,7 @@ reads it.
 ## What is in effect
 
 [`show_configuration`](@ref) prints each setting, the value in effect, and where it
-came from. It never prints the API key, only whether one is set, and it reports a broken
+came from. It never prints an API key, only whether one is set, and it reports a broken
 file or a bad value in the row it affects instead of raising.
 
 ```
@@ -116,12 +117,13 @@ julia> with_config(load_profile(:waterdata, "bulk")) do
            show_configuration()
        end
 config file  /home/u/.dataretrieval/config.toml (found)
-api_key        <set>  /home/u/.dataretrieval/config.toml
-concurrency    16     /home/u/.dataretrieval/config.toml
-retries        8      $API_USGS_RETRIES
-progress       auto   built-in default
-target_chunks  1      built-in default
-stall_timeout  60s    built-in default
+api_key        <set>      /home/u/.dataretrieval/config.toml
+stac_api_key   <not set>  built-in default
+concurrency    16         /home/u/.dataretrieval/config.toml
+retries        8          $API_USGS_RETRIES
+progress       auto       built-in default
+target_chunks  1          built-in default
+stall_timeout  60s        built-in default
 
 A built-in default is package-wide. An adapter may use its own default for
 its own calls; a value from any source above overrides both.
@@ -134,6 +136,14 @@ profiles in the file: [waterdata.bulk]
   A profile applies only where a row above names it; select one in
   code with load_profile(:<adapter>, "<name>").
 ```
+
+## A second key for the catalog and its files
+
+The service counts requests per key. A catalog search (`/stac/`) and a file download
+(`/stac-files/`) therefore use up the quota the OGC API needs. Set `stac_api_key`, or
+`STAC_USGS_PAT`, to a second key and these requests are sent it in place of `api_key`.
+Without it, they use `api_key`. A key is sent only to `api.waterdata.usgs.gov` over HTTPS.
+When a progress line closes after a catalog request that used `api_key`, it says so once.
 
 ## Pinning the Water Data API version
 

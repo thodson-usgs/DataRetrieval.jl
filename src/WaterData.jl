@@ -278,6 +278,8 @@ end
 include("waterdata_query.jl")
 include("samples.jl")
 include("statistics.jl")
+include("catalog.jl")
+include("bulk_urls.jl")
 include("ratings.jl")
 
 end

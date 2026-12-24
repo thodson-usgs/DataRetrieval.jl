@@ -47,7 +47,7 @@
 # scope. Run `with_fake` scopes one after another, not in parallel with each other.
 #
 # Environment: `isolated_environment` (applied by runtests.jl to the offline
-# group) removes API_USGS_PAT, clears any `set_token!` token, pins the planned
+# group) removes API_USGS_PAT and STAC_USGS_PAT, clears any `set_token!` token, pins the planned
 # concurrency/retry/stall variables, and points DATARETRIEVAL_CONFIG at a missing
 # file. Change a variable inside a test with `withenv`.
 #
@@ -273,6 +273,7 @@ function isolated_environment(f::Function)
     DataRetrieval._USGS_API_TOKEN_OVERRIDE[] = nothing
     try
         withenv("API_USGS_PAT" => nothing,
+                "STAC_USGS_PAT" => nothing,
                 "API_USGS_CONCURRENT" => "1",
                 "API_USGS_RETRIES" => "0",
                 "API_USGS_STALL_TIMEOUT" => "0",

@@ -42,13 +42,46 @@ end
 const _USER_AGENT = string("julia-dataretrieval/",
                            something(pkgversion(@__MODULE__), "version-unknown"))
 
+# Path prefixes of the published files and their catalog on the token host. The service
+# counts requests per key, so these get their own key when one is set (`stac_api_key`),
+# and a download does not use up the quota the OGC API needs.
+const _STAC_PATHS = ("/stac-files/", "/stac/")
+
+_has_stac_path(url) = any(p -> startswith(HTTP.URI(url).path, p), _STAC_PATHS)
+
+# Whether `url` is a catalog or file request on the host that takes the key.
+_is_stac_url(url) = _is_token_host(url) && _has_stac_path(url)
+
+# The key to send to `url`, or `nothing`. The host check comes first: resolving a key reads
+# the configuration file, and a broken file must not fail a request to a host that is
+# never sent the key.
+function _key_for(url)
+    _is_token_host(url) || return nothing
+    _has_stac_path(url) || return _api_key()
+    stac = _stac_api_key()
+    return stac === nothing ? _api_key() : stac
+end
+
+# The environment variables behind the key that `_key_for(url)` reads, for a message that
+# names the key to set or check.
+_key_variables(url) = _is_stac_url(url) ?
+    "$(_ENV_VARS[:stac_api_key]), or $(_ENV_VARS[:api_key]) when it is not set" :
+    _ENV_VARS[:api_key]
+
+# Whether to suggest a second key to a caller of `url`: a catalog or file request that is
+# sent `api_key` because no `stac_api_key` is set, so it spends the quota of the OGC API.
+# False with no `api_key` (the no-key hint covers that), with a catalog key, and for any
+# other destination.
+_stac_key_would_help(url) = url !== nothing && _is_stac_url(url) &&
+                            _stac_api_key() === nothing && _api_key() !== nothing
+
 function _default_headers(url)
     headers = ["User-Agent" => _USER_AGENT]
     _is_token_host(url) || return headers
 
     # Water Data requests also carry the headers python-dataretrieval sends.
     push!(headers, "Accept" => "application/json", "lang" => "en-US")
-    token = _api_key()
+    token = _key_for(url)
     if token !== nothing
         push!(headers, "X-Api-Key" => token)
     end

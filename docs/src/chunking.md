@@ -73,6 +73,11 @@ end
   transient ones, so it does not depend on which failed first.
 - [`WaterData.ratings`](@ref) works the same way: its search and its downloads are
   pieces, and a 429 on a download is resumable and never skipped.
+- [`WaterData.search_items`](@ref) and [`WaterData.bulk_urls`](@ref) search the STAC catalog
+  once for each collection. The catalog refuses a URL over 2,094 characters, so a long list
+  of `monitoring_location_id` values is split into searches that each fit, and the searches
+  are the pieces. A search that cannot be split to fit raises [`Unchunkable`](@ref) before
+  any request.
 
 ## Progress
 

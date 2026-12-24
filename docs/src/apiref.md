@@ -138,6 +138,8 @@ reference_table
 stats_por
 stats_date_range
 ratings
+search_items
+bulk_urls
 ```
 
 ## NLDI Functions

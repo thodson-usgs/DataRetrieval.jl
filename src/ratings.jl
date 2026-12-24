@@ -2,176 +2,28 @@
 # python-dataretrieval's `waterdata.ratings` (`get_ratings`).
 #
 # The catalog's `/search` endpoint lists one feature per rating file; each feature's
-# `data` asset is an RDB file (see rdb.jl). This file is included into `WaterData`.
+# `data` asset is an RDB file (see rdb.jl). This file is included into `WaterData`, after
+# catalog.jl, whose search it uses (the one `search_items` and `bulk_urls` use too).
 #
-# Ticket 18 replaces `_search_ratings_catalog` with the shared catalog search, and
-# ticket 05 supplies the shared date and location-ID checks that `_rating_time` and
-# `_rating_location_ids` stand in for until then. The search and the downloads run through
-# the shared fan-out (fanout.jl): downloads run concurrently, and a 429 or a 5xx raises a
-# resumable `FanOutInterrupted` instead of being skipped.
+# The search and the downloads run through the shared fan-out (fanout.jl): downloads run
+# concurrently, and a 429 or a 5xx raises a resumable `FanOutInterrupted` instead of being
+# skipped.
 
 import ..Metadata, ..HTTPStatusError, ..LinkError, ..RequestTooLarge
-import .._read_rdb, .._extract_rdb_comment, .._require_one_of, .._stac_url
+import .._read_rdb, .._extract_rdb_comment
 import DataFrames: metadata!
 import ..FanOut, ..resume!
 
 const RATING_FILE_TYPES = ("exsa", "base", "corr")
-const _RATINGS_PAGE_LIMIT = 10_000
 
 # ── Arguments ────────────────────────────────────────────────────────────────
-
-const _MONITORING_LOCATION_ID = r"^[^-\s]+-\S+$"
-
-# `monitoring_location_id` as a vector of `AGENCY-ID` strings, or `nothing`.
-function _rating_location_ids(ids)
-    ids === nothing && return nothing
-    list = ids isa AbstractString ? [String(ids)] : collect(ids)
-    all(i -> i isa AbstractString, list) || throw(ArgumentError(
-        "monitoring_location_id must be a string or a collection of strings, got " *
-        "$(repr(ids)). Expected 'AGENCY-ID' format, e.g., 'USGS-01646500'."))
-    for id in list
-        occursin(_MONITORING_LOCATION_ID, id) || throw(ArgumentError(
-            "Invalid monitoring_location_id: $(repr(id)). " *
-            "Expected 'AGENCY-ID' format, e.g., 'USGS-01646500'."))
-    end
-    return String.(list)
-end
 
 _rating_file_types(file_type) =
     file_type isa AbstractString ? [String(file_type)] : String.(collect(file_type))
 
-const _RATING_DURATION = r"^[Pp]T?\d"
-const _RATING_INSTANT =
-    r"^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?)?(Z|[+-]\d{2}:?\d{2})?$"
-
-_rating_blank(x) = x === nothing || x === missing || x == "" || x == ".."
-
-# `2026-04-29T00:00:00Z`, from an instant given as a string, `Date` or `DateTime`.
-# A value with an offset is converted to UTC and a naive one is read as UTC, so the same
-# call sends the same range on every machine. Fractional seconds are kept as given.
-function _rating_instant(x::AbstractString)
-    unreadable() = ArgumentError(
-        "time could not be read as a date or datetime: $(repr(x)). Pass an ISO 8601 " *
-        "date or datetime such as '2024-01-01' or '2024-01-01T12:00:00Z' (a Date or " *
-        "DateTime also works), and nothing for an open end of a range " *
-        "(['2024-01-01', nothing]).")
-    m = match(_RATING_INSTANT, strip(x))
-    m === nothing && throw(unreadable())
-    date, hm, ss, fraction, zone = m.captures
-    (hm === nothing && zone !== nothing) && throw(unreadable())
-    dt = try
-        h, mi = hm === nothing ? (0, 0) : parse.(Int, split(hm, ':'))
-        DateTime(Date(date), Time(h, mi, ss === nothing ? 0 : parse(Int, ss)))
-    catch e
-        e isa ArgumentError || rethrow()
-        throw(unreadable())
-    end
-    if zone !== nothing && zone != "Z"
-        digits = replace(zone[2:end], ":" => "")
-        offset = Minute(parse(Int, digits[1:2]) * 60 + parse(Int, digits[3:4]))
-        dt = zone[1] == '+' ? dt - offset : dt + offset
-    end
-    return _rating_stamp(dt, fraction === nothing ? "" : rstrip(fraction, '0'))
-end
-_rating_instant(x::Date) = _rating_instant(DateTime(x))
-function _rating_instant(x::DateTime)
-    ms = Dates.value(Millisecond(x))
-    return _rating_stamp(x - Millisecond(ms), rstrip(lpad(ms, 3, '0'), '0'))
-end
-_rating_instant(x) = throw(ArgumentError(
-    "time could not be read as a date or datetime: $(repr(x)). Pass an ISO 8601 date " *
-    "or datetime string, a Date or a DateTime, and nothing for an open end."))
-
-_rating_stamp(dt::DateTime, fraction::AbstractString) =
-    string(Dates.format(dt, dateformat"yyyy-mm-ddTHH:MM:SS"),
-           isempty(fraction) ? "" : "." * fraction, "Z")
-
-# The STAC `datetime` parameter for `time`, or `nothing` for no time filter. A single
-# instant, an interval string (`"start/end"`, `".."` for an open side) or one or two
-# values with `nothing` for an open side. The STAC firewall rejects `datetime=../2026-01-01`
-# with HTTP 403, and STAC reads an empty start (`/2026-01-01`) as open, so that is sent.
-# ISO 8601 durations are not supported by the rating service.
-function _rating_time(time)
-    time === nothing && return nothing
-    items = time isa Union{AbstractString,Date,DateTime} ? Any[time] : collect(Any, time)
-    any(i -> i isa AbstractString && occursin(_RATING_DURATION, i), items) &&
-        throw(ArgumentError(
-            "ISO 8601 durations (e.g. 'P7D') are not supported in `time` for the " *
-            "rating-curve service. Provide a date or interval instead."))
-    if length(items) == 1 && items[1] isa AbstractString && occursin('/', items[1])
-        sides = strip.(split(items[1], '/'))
-        (length(sides) == 2 && !any(s -> occursin(_RATING_DURATION, s), sides)) ||
-            throw(ArgumentError(
-                "time is not a valid interval: $(repr(items[1])). Pass a start and an " *
-                "end separated by '/', such as '2024-01-01/2024-12-31', with '..' for " *
-                "an open end ('2024-01-01/..'). Neither side can be a duration."))
-        items = Any[s for s in sides]
-    end
-    all(_rating_blank, items) && return nothing
-    length(items) > 2 && throw(ArgumentError(
-        "time takes at most 2 values, got $(length(items)): $(repr(items)). Pass one " *
-        "value for an instant, or two for a closed interval ('2020-01-01', '2020-12-31')."))
-    stamps = [_rating_blank(i) ? ".." : _rating_instant(i) for i in items]
-    length(stamps) == 2 && stamps[1] == ".." && (stamps[1] = "")
-    return join(stamps, '/')
-end
-
-# ── Catalog search ───────────────────────────────────────────────────────────
-
-# A CQL-text string literal. The Water Data parser rejects the `''` escape with HTTP
-# 400, so a value holding `'` is double-quoted instead.
-function _rating_cql_literal(value::AbstractString)
-    occursin('\'', value) || return string('\'', value, '\'')
-    occursin('"', value) || return string('"', value, '"')
-    throw(ArgumentError("$(repr(value)) contains both ' and \", which a CQL-text " *
-                        "filter cannot express. Pass an 'AGENCY-ID' id, e.g., 'USGS-01646500'."))
-end
-
-# The CQL filter for `/search`, or `nothing` when nothing constrains it.
-function _rating_filter(ids, file_type)
-    parts = String[]
-    ids === nothing ||
-        push!(parts, string("monitoring_location_id IN (",
-                            join(_rating_cql_literal.(ids), ", "), ")"))
-    file_type === nothing || push!(parts, "file_type = '$file_type'")
-    return isempty(parts) ? nothing : join(parts, " AND ")
-end
-
-# The `next` link of a STAC page, resolved and checked (same host, https, no embedded
-# credentials), or `nothing`. It is response data that becomes the next request's URL.
-function _stac_next_link(parsed, page_url)
-    for link in get(parsed, "links", Any[])
-        link isa AbstractDict && get(link, "rel", nothing) == "next" || continue
-        return _resolve_next_url(get(link, "href", nothing), page_url; service="ratings")
-    end
-    return nothing
-end
-
-function _parse_stac_page(reply)
-    parsed = JSON.parse(String(copy(reply.body)))
-    parsed isa AbstractDict || throw(ArgumentError(
-        "expected a JSON object from the ratings catalog, got $(typeof(parsed))"))
-    features = get(parsed, "features", Any[])
-    # A page frame holds the raw feature objects in one column.
-    return DataFrame(feature=Any[f for f in features]), _stac_next_link(parsed, reply.url)
-end
-
-# The catalog's ratings features as a one-column frame, and the request's metadata.
-# `/search` spans every catalog collection, so it is limited to `ratings`: a search for
-# one location would otherwise also return its `daily` and `continuous` items. `limit`
-# is the page size; the `next` link is followed so a larger result is not cut short.
-function _search_ratings_catalog(filter, datetime, bbox, limit, ssl_check)
-    query = Pair{String,Any}["collections" => "ratings",
-                             "limit" => min(limit, _RATINGS_PAGE_LIMIT)]
-    filter === nothing || push!(query, "filter" => filter)
-    datetime === nothing || push!(query, "datetime" => datetime)
-    bbox === nothing || push!(query, "bbox" => bbox)
-    return _paginate(
-        () -> _request("GET", string(_stac_url(), "/search"); query=query,
-                       ssl_check=ssl_check),
-        _parse_stac_page,
-        cursor -> _request("GET", cursor; ssl_check=ssl_check, warn=false))
-end
+# The CQL condition the catalog applies beside the ids, or `nothing`. The file types are
+# checked against `RATING_FILE_TYPES`, none of which holds a quote.
+_rating_condition(file_type) = file_type === nothing ? nothing : "file_type = '$file_type'"
 
 # ── Download ─────────────────────────────────────────────────────────────────
 
@@ -309,21 +161,21 @@ julia> features, _ = WaterData.ratings(bbox=[-95.0, 40.0, -92.0, 42.0],
 function ratings(; monitoring_location_id=nothing, file_type="exsa", file_path=nothing,
                  time=nothing, bbox=nothing, limit::Integer=10_000,
                  download_and_parse::Bool=true, ssl_check::Bool=true)
-    ids = _rating_location_ids(monitoring_location_id)
+    ids = _catalog_ids(monitoring_location_id)
     file_types = _rating_file_types(file_type)
     foreach(t -> _require_one_of(t, RATING_FILE_TYPES; name="file_type"), file_types)
-    datetime = _rating_time(time)
+    datetime = _catalog_datetime(time; service="rating-curve")
 
     # The server filters by file type only when one is asked for, as the R package does.
     server_type = length(file_types) == 1 ? only(file_types) : nothing
-    # One chunk: the search. Its result, and every download after it, is resumable.
-    search_call = FanOut([nothing],
-        _ -> _search_ratings_catalog(
-            _rating_filter(ids, server_type), datetime,
-            bbox === nothing ? nothing : join(string.(bbox), ","), limit, ssl_check);
-        finalize=function (results)
-            frame, search = only(results)
-            features = Any[f for f in frame.feature]
+    # One chunk per id chunk: the search. Its result, and every download after it, is
+    # resumable.
+    search_call = _catalog_fanout(["ratings"], ids, _rating_condition(server_type),
+                                  _catalog_limit(limit), datetime, _catalog_bbox(bbox),
+                                  ssl_check; service="ratings",
+                                  remedy="Shorten `time` or `bbox`, or split the call " *
+                                         "into several calls.",
+                                  finalize=function (features, search)
             download_and_parse || return features, search
             wanted = filter(features) do f
                 props = get(f, "properties", nothing)
@@ -331,8 +183,7 @@ function ratings(; monitoring_location_id=nothing, file_type="exsa", file_path=n
             end
             file_path === nothing || mkpath(file_path)
             return _download_ratings(wanted, file_path, ssl_check, search)
-        end,
-        adapter=:waterdata, service="ratings")
+        end)
     return resume!(search_call)
 end
 

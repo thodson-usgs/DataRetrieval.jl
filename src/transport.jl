@@ -304,8 +304,9 @@ end
 function _error_message(status::Integer, body::AbstractVector{UInt8}, url::AbstractString,
                         reason::AbstractString=""; detail::Union{Nothing,AbstractString}=nothing)
     if status == 429
-        advice = _is_token_host(url) ? "Please obtain an API token or try again later." :
-                                       "Please try again later."
+        advice = _is_token_host(url) ?
+                 "Please obtain an API token ($(_key_variables(url))) or try again later." :
+                 "Please try again later."
         return "429: Too many requests made. $advice"
     end
     # A reason the adapter read from the response (`detail_from`) outranks the generic ones.
