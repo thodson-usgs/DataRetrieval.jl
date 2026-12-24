@@ -4,6 +4,7 @@
 # pickling and httpx-pool tests do not apply: Julia runs plain tasks under a semaphore.
 
 const FO = DataRetrieval
+const plan_chunks = FO.plan_chunks
 
 # Reply a thunk-style fetch returns: (frame, metadata) for one chunk.
 chunk_result(id; remaining=nothing) = (DataFrame(id=[id]),
@@ -758,5 +759,109 @@ end
         end
         @test FO._transient_cause(HTTPStatusError("404"; status=404)) === nothing
         @test FO._transient_cause(CertificateError("untrusted")) === nothing
+    end
+end
+
+# A stand-in terminal, and Jupyter-free defaults: only a terminal draws by default.
+struct FakeTTY <: IO
+    buf::IOBuffer
+end
+FO._is_tty(::FakeTTY) = true
+Base.write(io::FakeTTY, x::UInt8) = write(io.buf, x)
+Base.unsafe_write(io::FakeTTY, p::Ptr{UInt8}, n::UInt) = unsafe_write(io.buf, p, n)
+Base.flush(::FakeTTY) = nothing
+
+@testset "Progress and the terminal" begin
+    @testset "a terminal draws by default" begin
+        tty = FakeTTY(IOBuffer())
+        r = FO.ProgressReporter(; stream=tty)
+        @test r.enabled
+        FO.add_page!(r, 3)
+        @test occursin("1 page", String(take!(tty.buf)))
+    end
+
+    @testset "the setting forces it off on a terminal and on off one" begin
+        withenv("API_USGS_PROGRESS" => "0") do
+            @test !FO.ProgressReporter(; stream=FakeTTY(IOBuffer())).enabled
+        end
+        with_config(Configuration(; progress=false)) do
+            @test !FO.ProgressReporter(; stream=FakeTTY(IOBuffer())).enabled
+        end
+        withenv("API_USGS_PROGRESS" => "yes") do
+            @test FO.ProgressReporter(; stream=IOBuffer()).enabled
+        end
+    end
+
+    @testset "the grouping of digits" begin
+        @test FO._group_int("0") == "0" && FO._group_int("999") == "999"
+        @test FO._group_int("1000") == "1,000" && FO._group_int("1234567") == "1,234,567"
+        @test FO._group_int("n/a") == "n/a" && FO._group_int("") == ""
+    end
+end
+
+@testset "A split query end to end" begin
+    sites = ["USGS-$(lpad(i, 8, '0'))" for i in 1:40]
+    page(site) = JSON.json(Dict("numberReturned" => 1, "features" =>
+        [Dict("id" => site, "properties" => Dict("v" => site))], "links" => []))
+    base = FO.WATERDATA_ROOT * "/ogcapi/v1"
+    build(a) = FO._ogc_request("daily", "daily_id", a; base_url=base)
+    size_of(a) = FO._request_bytes(build(a))
+    # Each chunk's request carries its sites in `monitoring_location_id`; answer with them.
+    function fetch_chunk(args)
+        req = build(args)
+        reply_ = FO._request(req.method, req.url; query=req.query, body=req.body)
+        sites_here = split(FO._lookup(args, "monitoring_location_id") |> x -> join(x, ","), ",")
+        frame = DataFrame(id=String.(sites_here), v=String.(sites_here))
+        return frame, FO._metadata(reply_)
+    end
+
+    @testset "the combined result equals the unsplit one, with no duplicates" begin
+        args = FO._ogc_args((; monitoring_location_id=sites, parameter_code="00060"))
+        limit = 400                                      # forces several chunks
+        plan = plan_chunks(args, size_of; limit)
+        @test length(plan) > 2 && all(size_of(a) <= limit for a in plan)
+        with_fake() do fake
+            queue!(fake, reply("{}"; headers=["x-ratelimit-remaining" => "99"]); repeat=true)
+            call = FO.FanOut(plan, fetch_chunk; adapter=:waterdata,
+                             finalize=rs -> FO._combine_chunks(rs, "https://x.example/whole"))
+            with_config(Configuration(; concurrency=4)) do
+                df, meta = FO.resume!(call)
+                @test df.id == sites                       # same rows, same order, once each
+                @test meta.url == "https://x.example/whole"
+            end
+            @test length(requests(fake)) == length(plan)
+        end
+    end
+
+    @testset "target_chunks splits a fitting query into n requests, covering every value" begin
+        args = FO._ogc_args((; monitoring_location_id=sites[1:8]))
+        for n in (1, 3, 8)
+            plan = plan_chunks(args, size_of; max_chunks=n)
+            @test length(plan) == n
+            @test sort(vcat((FO._lookup(a, "monitoring_location_id") for a in plan)...)) == sites[1:8]
+        end
+    end
+
+    @testset "an interrupted split query resumes to the same table as an uninterrupted one" begin
+        args = FO._ogc_args((; monitoring_location_id=sites))
+        plan = plan_chunks(args, size_of; limit=400)
+        fresh() = FO.FanOut(plan, fetch_chunk; adapter=:waterdata,
+                            finalize=rs -> FO._combine_chunks(rs))
+        expected = with_fake() do fake
+            queue!(fake, reply("{}"); repeat=true)
+            first(FO.resume!(fresh()))
+        end
+        with_fake() do fake
+            # A rule that matches goes first; the chunk holding this site fails once.
+            queue!(fake, reply("busy"; status=503); match="USGS-00000009")
+            queue!(fake, reply("{}"); repeat=true)
+            call = fresh()
+            err = try FO.resume!(call) catch e e end
+            @test err isa ServiceInterrupted
+            sent_before = length(requests(fake))
+            df, _ = FO.resume!(err.call)
+            @test df == expected
+            @test length(requests(fake)) - sent_before == length(plan) - err.completed
+        end
     end
 end
