@@ -352,6 +352,11 @@ const SMOKE_QUERIES = SmokeQuery[
         () -> WaterData.channel_measurements(monitoring_location_id="USGS-02238500",
                                              skip_geometry=true, limit=10, no_paging=true),
         frame("monitoring_location_id", "channel_measurements_id")),
+    SmokeQuery(WaterData.peaks,
+        () -> WaterData.peaks(monitoring_location_id="USGS-02238500", parameter_code="00060",
+                              skip_geometry=true, limit=10, no_paging=true),
+        typed_frame("monitoring_location_id", "parameter_code", "value", "water_year", "peak_id";
+                    types=("value" => Float64,))),
     SmokeQuery(WaterData.field_metadata,
         () -> WaterData.field_metadata(monitoring_location_id="USGS-02238500",
                                        skip_geometry=true, limit=10, no_paging=true),

@@ -279,5 +279,6 @@ include("waterdata_query.jl")
 include("samples.jl")
 include("statistics.jl")
 include("ratings.jl")
+include("waterdata_measurements.jl")
 
 end

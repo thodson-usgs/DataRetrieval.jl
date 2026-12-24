@@ -387,7 +387,14 @@ end
 """
     field_measurements(; ssl_check=true, kwargs...)
 
-Get field-measurement observations from `field-measurements`.
+Get field-measurement observations from `field-measurements`: gage height and discharge
+measured, and groundwater levels read, during a site visit. They calibrate the sensors
+behind the continuous record, are collected at a low frequency and reach the service
+after a delay.
+
+`time` is the date of the measurement, a `Date`. The time of day is the separate text
+column `time_of_day` (`"16:00:27+00:00"`), which is missing when it is not known, and
+`time_of_day` filters on that text. The record's id is `field_measurement_id`.
 
 $_GETTER_ARGUMENTS
 """
@@ -396,7 +403,9 @@ field_measurements(; kwargs...) = _collection_get("field-measurements"; kwargs..
 """
     channel_measurements(; ssl_check=true, kwargs...)
 
-Get channel-measurement observations from `channel-measurements`.
+Get channel-geometry measurements recorded during streamflow field visits, from
+`channel-measurements`: width, area, velocity and material of the channel. The record's id
+is `channel_measurements_id`.
 
 $_GETTER_ARGUMENTS
 """
