@@ -35,8 +35,12 @@
         installed = new_session("installed")
         without = new_session("without"; load_path=["@", joinpath(dir, "off"), "@stdlib"])
 
-        @testset "the first queries of a session are compiled already" begin
-            @test installed.seconds < without.seconds / 2
+        # Without package images the cache has no machine code. A run of the tests that measures
+        # coverage on Julia 1.10 has none.
+        if Base.JLOptions().use_pkgimages == 1
+            @testset "the first queries of a session are compiled already" begin
+                @test installed.seconds < without.seconds / 2
+            end
         end
 
         @testset "a session starts in the state it would have without the workload" begin
