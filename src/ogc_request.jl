@@ -35,7 +35,7 @@ How an OGC API differs from a plain one, as the request builder needs to know.
   `""` (`"/2024-01-01"`). OGC API Features allows both, but each service takes one.
 - `durations`: whether a time argument can be a duration (`"P7D"`, `Day(7)`).
 - `start_excluded`: whether the service leaves a value at the exact start of an interval out
-  of it. A range of days is then sent from a microsecond before its first day.
+  of it. An interval is then sent from a microsecond before its start.
 """
 Base.@kwdef struct OgcDialect
     lists_as_cql2::Bool = false

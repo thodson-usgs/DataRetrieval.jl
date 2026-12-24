@@ -209,18 +209,26 @@ ng_items(fake, collection=nothing) = [r for r in requests(fake) if occursin("/it
             NGWMN.water_level(monitoring_location_id=NG_SITE,
                               datetime=["2022-01-01T00:00:00Z", "2024-01-01T00:00:00Z"])
             @test query_params(only(ng_items(fake)))["datetime"] ==
-                  "2022-01-01T00:00:00Z/2024-01-01T00:00:00Z"
+                  "2021-12-31T23:59:59.999999Z/2024-01-01T00:00:00Z"
         end
     end
 
-    @testset "a range of dates is sent with the whole of its first and last days" begin
-        # NGWMN leaves out a value at the exact start of an interval.
-        with_fake() do fake
-            ng_serve!(fake, "waterLevelObs", ng_collection(NG_WATER_LEVELS))
-            NGWMN.water_level(; monitoring_location_id=NG_SITE,
-                              datetime=Date(2022, 1, 1):Day(1):Date(2022, 1, 2))
-            @test query_params(only(ng_items(fake)))["datetime"] ==
-                "2021-12-31T23:59:59.999999Z/2022-01-02T23:59:59.999999Z"
+    @testset "an interval is sent from a microsecond before its start" begin
+        # NGWMN leaves out a value at the exact start of an interval, and every value for a
+        # single instant, which it reads as an interval of no length.
+        before = "2021-12-31T23:59:59.999999Z"
+        for (datetime, sent) in (
+                ("2022-01-01/2022-01-10", "$before/2022-01-10T00:00:00Z"),
+                (Date(2022, 1, 1) => nothing, "$before/.."),
+                (Date(2022, 1, 1):Day(1):Date(2022, 1, 2), "$before/2022-01-02T23:59:59.999999Z"),
+                ("2022-01-01", "$before/2022-01-01T00:00:00Z"),
+                (DateTime(2022, 1, 1, 0, 0, 0, 250),
+                 "2022-01-01T00:00:00.249999Z/2022-01-01T00:00:00.25Z"))
+            with_fake() do fake
+                ng_serve!(fake, "waterLevelObs", ng_collection(NG_WATER_LEVELS))
+                NGWMN.water_level(; monitoring_location_id=NG_SITE, datetime)
+                @test query_params(only(ng_items(fake)))["datetime"] == sent
+            end
         end
     end
 
