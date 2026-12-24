@@ -5,7 +5,9 @@
 # window `(time >= t-window AND time <= t+window)` is built for each target and the
 # windows are joined by `OR` into one CQL filter, so a list of targets is one query that
 # `continuous` splits and fans out like any other (a long list is many requests). The
-# observation closest to each target is then picked, for each location.
+# observation closest to each target is then picked, for each time series. Python's main
+# 40407228 picks it for each location, which drops all but one of the series there and
+# averages values of different parameters.
 #
 # Python wraps an interrupted call in a `_NearestCall` so that a resume returns the
 # nearest-shaped result. `NearestCall` does the same for `resume!`. Python names the
@@ -19,8 +21,8 @@ import ..resume!, ..partial_results, ..completed_chunks, ..FanOutInterrupted,
 """
     NearestResponseError(message)
 
-The service's answer to a [`nearest_continuous`](@ref) query lacks the `time` or
-`monitoring_location_id` column the match needs. A [`DataRetrievalError`](@ref); retrying
+The service's answer to a [`nearest_continuous`](@ref) query lacks the `time`,
+`monitoring_location_id` or `time_series_id` column. A [`DataRetrievalError`](@ref); retrying
 the request may help, and a repeat should be reported.
 """
 struct NearestResponseError <: DataRetrievalError
@@ -168,14 +170,16 @@ function _nearest_filter(targets::AbstractVector{DateTime}, window::Millisecond)
     return join((clause(t) for t in targets), " OR ")
 end
 
-# A caller's `properties` gains `time`, which the match is computed against, and
-# `monitoring_location_id`, which it groups by. Without them a list such as
-# `["time", "value"]` would return no site, and every site but one would be dropped
-# with no error.
+# The match is computed against `time` for each `time_series_id`, and the location says where
+# a row is from.
+const _NEAREST_COLUMNS = ("time", "monitoring_location_id", "time_series_id")
+
+# A caller's `properties` gains the columns of `_NEAREST_COLUMNS` it lacks. Without them a
+# list such as `["time", "value"]` would return rows that cannot be told apart.
 function _nearest_properties(properties)
     properties === nothing && return nothing
     names = properties isa AbstractString ? [String(properties)] : collect(String, properties)
-    absent = [c for c in ("time", "monitoring_location_id") if c ∉ names]
+    absent = [c for c in _NEAREST_COLUMNS if c ∉ names]
     return isempty(absent) ? properties : vcat(names, absent)
 end
 
@@ -208,7 +212,7 @@ end
     NearestSelector(targets, window, on_tie)
 
 The rule that turns continuous rows into the result of [`nearest_continuous`](@ref):
-for each location and each target, the row nearest in time that lies within `window` of
+for each time series and each target, the row nearest in time that lies within `window` of
 it. A tie, two rows equally near, is settled by `on_tie`.
 """
 struct NearestSelector
@@ -217,28 +221,28 @@ struct NearestSelector
     on_tie::Symbol
 end
 
-# The rows of `df` nearest each target, one location after another in the order they first
-# appear, and each location's targets in the order given. The rows of a location are sorted
-# by time once, so a target finds its window by bisection.
+# The rows of `df` nearest each target, one time series after another in the order they first
+# appear, and each series' targets in the order given. The rows of a series are sorted by
+# time once, so a target finds its window by bisection.
 function (sel::NearestSelector)(df::AbstractDataFrame)
     nrow(df) == 0 && return _empty_nearest(df)
-    absent = [c for c in ("time", "monitoring_location_id") if c ∉ names(df)]
+    absent = [c for c in _NEAREST_COLUMNS if c ∉ names(df)]
     isempty(absent) || throw(NearestResponseError(string(
         "The service response omitted columns required by nearest_continuous: ",
         join(("'$c'" for c in absent), ", "), ". Retry the request; report the response ",
         "if the problem persists.")))
     times = _nearest_times(df.time)
-    by_site = Dict{Any,Vector{Int}}()
-    site_order = Any[]
+    by_series = Dict{Any,Vector{Int}}()
+    series_order = Any[]
     for i in 1:nrow(df)
         ismissing(times[i]) && continue
-        site = df.monitoring_location_id[i]
-        haskey(by_site, site) || (by_site[site] = Int[]; push!(site_order, site))
-        push!(by_site[site], i)
+        series = df.time_series_id[i]
+        haskey(by_series, series) || (by_series[series] = Int[]; push!(series_order, series))
+        push!(by_series[series], i)
     end
     picks, ties, matched = Int[], Vector{Int}[], DateTime[]
-    for site in site_order
-        rows = sort!(by_site[site]; by=i -> times[i])
+    for series in series_order
+        rows = sort!(by_series[series]; by=i -> times[i])
         sorted = times[rows]
         for target in sel.targets
             from = searchsortedfirst(sorted, target - sel.window)
@@ -272,10 +276,9 @@ function (sel::NearestSelector)(df::AbstractDataFrame)
 end
 
 # The nearest rows of a continuous result. Their unit is found again, because the rows that
-# were not chosen can be in another. Not for `:mean`: a mean can be of values in two units, and
-# its row names only one. Its column keeps the unit that all the values of `df` have, if any.
+# were not chosen can be in another.
 _nearest_result(selector::NearestSelector, df, meta) =
-    _annotated(selector(df), meta, selector.on_tie == :mean ? () : OGC_COLUMNS.unit_cols)
+    _annotated(selector(df), meta, OGC_COLUMNS.unit_cols)
 
 # ── An interrupted query ─────────────────────────────────────────────────────
 
@@ -337,7 +340,9 @@ Get the continuous observation nearest each of the times in `targets`.
 The continuous service matches `time` exactly, with no tolerance, and cannot sort or
 limit by distance. This function asks for every observation within `window` of any target
 in one query (a long list of targets is split and fetched concurrently, like any other
-query, and resumes the same way), then picks the nearest for each location and target.
+query, and resumes the same way), then picks the nearest for each time series and target.
+Each parameter at a location is a time series of its own, and one parameter can have
+several, such as the gage height at two points on a stream.
 
 - `targets`: a `DateTime`, `Date`, ISO 8601 string, or a list of them. Times without a
   zone are UTC and an offset is applied. A number is refused because it has no unit
@@ -354,20 +359,21 @@ query, and resumes the same way), then picks the nearest for each location and t
   observation exists at the midpoint.
 - `monitoring_location_id`, `parameter_code` and every other keyword argument are those
   of [`continuous`](@ref), except `time`, `filter` and `filter_lang`, which this function
-  sets and which throw an `ArgumentError`. A `properties` list gains `time` and
-  `monitoring_location_id` when it lacks them, because the match needs them. `max_rows`
+  sets and which throw an `ArgumentError`. To keep one of several time series, pass its
+  `time_series_id`. A `properties` list gains `time`, `monitoring_location_id` and
+  `time_series_id` when it lacks them, because the match needs them. `max_rows`
   and `no_paging` limit the observations fetched, not the rows returned, so a result
   chosen from them can lack a target's nearest observation; leave them unset.
 
 The result is a `DataFrame` of the columns of `continuous` and a `target_time` column,
-with a row for each location and target that has an observation in its window, locations
+with a row for each time series and target that has an observation in its window, series
 in the order they appear and targets in the order given. A target with none is left out,
 with no warning. The `Metadata` is that of the `continuous` query.
 
 A transient failure partway raises a [`FanOutInterrupted`](@ref) as `continuous` does.
 `resume!(e.call)` returns the nearest rows, and `e.partial` and `partial_results(e.call)`
-hold the nearest rows of the finished pieces. A response without the `time` or
-`monitoring_location_id` column raises a [`NearestResponseError`](@ref).
+hold the nearest rows of the finished pieces. A response without the `time`,
+`monitoring_location_id` or `time_series_id` column raises a [`NearestResponseError`](@ref).
 
 ```julia
 targets = [DateTime(2023, 6, 15, 10, 30, 31), DateTime(2023, 6, 15, 14, 7, 12)]

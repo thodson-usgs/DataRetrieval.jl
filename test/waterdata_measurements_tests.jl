@@ -99,13 +99,15 @@ end
 const _NEAREST_SITE = "USGS-02238500"
 
 # A page of continuous observations: `(time, value)` rows for a site, `(time, value, site)`
-# for several, and `(time, value, site, unit)` for several units.
+# for several, and `(time, value, site, unit, series)` for several time series at a site.
 function _nearest_page(rows; site=_NEAREST_SITE)
     # an id of its own for every row, as the service gives, or joining the pieces of a
     # split query would take the rows for repeats
-    features = [Dict("type" => "Feature", "id" => string(r[1], "/", length(r) > 2 ? r[3] : site),
+    series(r) = length(r) > 4 ? r[5] : string("series-", length(r) > 2 ? r[3] : site)
+    features = [Dict("type" => "Feature", "id" => string(r[1], "/", series(r)),
                      "geometry" => nothing,
                      "properties" => Dict("monitoring_location_id" => length(r) > 2 ? r[3] : site,
+                                          "time_series_id" => series(r),
                                           "parameter_code" => "00060", "time" => r[1],
                                           "value" => string(r[2]),
                                           "unit_of_measure" => length(r) > 3 ? r[4] : "ft^3/s"))
@@ -216,6 +218,7 @@ end
             body = JSON.json(Dict("type" => "FeatureCollection", "links" => [], "features" => [
                 Dict("type" => "Feature", "id" => string("m", i), "geometry" => nothing,
                      "properties" => Dict("monitoring_location_id" => _NEAREST_SITE,
+                                          "time_series_id" => "a",
                                           "time" => t, "value" => "1.0", "qualifier" => nothing,
                                           "approval_status" => "Approved"))
                 for (i, t) in enumerate(("2023-06-15T10:15:00Z", "2023-06-15T10:30:00Z"))]))
@@ -257,6 +260,29 @@ end
         df = _nearest([june(10, 33, 30)], rows; site=["USGS-A", "USGS-B"])
         @test Dict(zip(df.monitoring_location_id, df.value)) ==
               Dict("USGS-A" => 2.0, "USGS-B" => 3.0)
+    end
+
+    @testset "each time series at a location is matched on its own observations" begin
+        # Discharge and gage height at USGS-06904500 on 2024-06-01. Matched by location, one
+        # of them was dropped, and `:mean` gave 589.4575, the average of all four values.
+        site, times = "USGS-06904500", ("2024-06-01T12:00:00Z", "2024-06-01T12:15:00Z")
+        rows = [(t, value, site, unit, unit) for (t, values) in zip(times, ((1180, 3.92), (1170, 3.91)))
+                                             for (value, unit) in zip(values, ("ft^3/s", "ft"))]
+        for (on_tie, values) in ((:first, [1180, 3.92]), (:last, [1170, 3.91]), (:mean, [1175, 3.915]))
+            df = _nearest([DateTime(2024, 6, 1, 12, 7, 30)], rows; site=site, on_tie=on_tie)
+            @test df.unit_of_measure == ["ft^3/s", "ft"]
+            @test df.value ≈ values
+        end
+        # Two gage heights at USGS-06891080, in one unit. The second has nothing near the
+        # second target.
+        site = "USGS-06891080"
+        rows = [("2026-12-20T12:00:00Z", -9.40, site, "ft", "a"),
+                ("2026-12-20T12:00:00Z", 13.62, site, "ft", "b"),
+                ("2026-12-20T12:15:00Z", -9.41, site, "ft", "a")]
+        df = _nearest([DateTime(2026, 12, 20, 12, 1), DateTime(2026, 12, 20, 12, 14)], rows;
+                      site=site, window="PT5M")
+        @test df.time_series_id == ["a", "a", "b"]
+        @test df.value == [-9.40, -9.41, 13.62]
     end
 
     @testset "the match is made on the instant, whatever order the rows come in" begin
@@ -498,7 +524,7 @@ end
             df, _ = WaterData.nearest_continuous([june(10, 30, 31)];
                 monitoring_location_id=["USGS-A", "USGS-B"], properties=["time", "value"])
             @test split(query_params(only(requests(fake)))["properties"], ",") ==
-                  ["time", "value", "monitoring_location_id"]
+                  ["time", "value", "monitoring_location_id", "time_series_id"]
             @test nrow(df) == 2
             @test "monitoring_location_id" in names(df)
         end
@@ -509,19 +535,20 @@ end
         with_fake() do fake
             _nearest_serve!(fake, [("2023-06-15T10:30:00Z", 1.0)])
             WaterData.nearest_continuous([june(10, 30, 31)]; monitoring_location_id="USGS-A",
-                properties=["time", "monitoring_location_id"])
-            @test query_params(only(requests(fake)))["properties"] == "time,monitoring_location_id"
+                properties=["time", "time_series_id", "monitoring_location_id"])
+            @test query_params(only(requests(fake)))["properties"] ==
+                  "time,time_series_id,monitoring_location_id"
         end
     end
 
     @testset "a response without the matching columns is an error" begin
         # (Python test_nonempty_response_requires_matching_columns)
-        for (properties, missing_column) in (("monitoring_location_id", "time"),
-                                             ("time", "monitoring_location_id"))
+        columns = Dict("time" => "2023-06-15T10:30:00Z", "monitoring_location_id" => "USGS-A",
+                       "time_series_id" => "a")
+        for missing_column in keys(columns)
             body = JSON.json(Dict("type" => "FeatureCollection", "links" => [],
                 "features" => [Dict("type" => "Feature", "id" => "x", "geometry" => nothing,
-                    "properties" => Dict(properties => properties == "time" ?
-                                         "2023-06-15T10:30:00Z" : "USGS-A"))]))
+                    "properties" => filter(p -> first(p) != missing_column, columns))]))
             with_fake() do fake
                 queue!(fake, reply(body); repeat=true)
                 e = try WaterData.nearest_continuous(["2023-06-15T10:30:31Z"];
@@ -550,19 +577,16 @@ end
         end
     end
 
-    @testset "a mean of values in two units has none" begin
-        tied = ("2023-06-15T10:15:00Z", "2023-06-15T10:30:00Z")
-        site, ft, m = _NEAREST_SITE, "ft^3/s", "m^3/s"
-        for (values, units, mean, unit) in (((1, 3), (ft, ft), 2.0, ft),
-                                            ((1, 3), (ft, m), 2.0, nothing),
-                                            # The first row has no value, so its unit does not count.
-                                            (("", 3), (m, ft), 3.0, ft))
+    @testset "a mean has the unit of its time series" begin
+        site, tied = _NEAREST_SITE, ("2023-06-15T10:15:00Z", "2023-06-15T10:30:00Z")
+        for (units, unit) in ((("ft", "ft"), "ft"), (("ft", "ft^3/s"), nothing))
             with_fake() do fake
-                _nearest_serve!(fake, [(tied[i], values[i], site, units[i]) for i in 1:2])
+                _nearest_serve!(fake, [(t, v, site, u, string("series-", v))
+                                       for t in tied for (v, u) in zip((1, 3), units)])
                 df, _ = WaterData.nearest_continuous([DateTime(2023, 6, 15, 10, 22, 30)];
                                                      monitoring_location_id=site, on_tie=:mean)
-                @test df.value == [mean]
-                @test df.unit_of_measure == [units[1]]      # the row is the first of the two
+                @test df.value == [1.0, 3.0]
+                @test df.unit_of_measure == collect(units)
                 @test colmetadata(df, :value, "unit", nothing) == unit
             end
         end

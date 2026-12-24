@@ -196,7 +196,8 @@ Water Data:
   `window` is an ISO 8601 duration, a clock (`"00:07:30"`) or a `Dates` period rather than
   anything pandas parses, targets are `DateTime`s, `Date`s or ISO 8601 strings, and the
   positions in an error message count from 1. A failure raises `ArgumentError`, where Python
-  raises `ValueError` or `TypeError`.
+  raises `ValueError` or `TypeError`. It also gives a row for each time series and target, where
+  Python gives one for each location and target and leaves out the other series there.
 - **`qualifier` has the element type `Vector{String}`**, or `missing`, in every collection that
   returns it. It was `Any`. A column of lists that are not all text is still `Any`.
 - **`data` follows the same path as the getters**: it takes `state`, refuses unknown
