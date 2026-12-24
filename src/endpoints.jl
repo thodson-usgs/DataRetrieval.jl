@@ -31,3 +31,11 @@ end
 _samples_url() = _waterdata_endpoint(_SAMPLES_PATH)
 _statistics_api_url() = _waterdata_endpoint(_STATISTICS_API_PATH)
 _stac_url() = _waterdata_endpoint(_STAC_API_PATH)
+
+# The NWDC (National Water Availability Assessment Data Companion) water-use service is a
+# plain CSV service on its own host, not part of the Water Data root. It is the configured
+# `base_url` for the `:nwdc` adapter (a block can redirect it; the file and the environment
+# cannot).
+const NWDC_URL = "https://api.water.usgs.gov/nwaa-data/data"
+
+_nwdc_url() = _base_url(; adapter=:nwdc, default=NWDC_URL)

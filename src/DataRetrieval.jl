@@ -51,7 +51,8 @@ include("NWIS.jl")
 include("WQP.jl")
 include("NLDI.jl")
 include("StreamStats.jl")
+include("NWDC.jl")
 
-export WaterData, NWIS, WQP, NLDI, StreamStats
+export WaterData, NWIS, WQP, NLDI, StreamStats, NWDC
 
 end
