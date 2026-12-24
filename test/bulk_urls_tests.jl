@@ -32,6 +32,25 @@ end
 @testset "Bulk file URLs" begin
     bulk_urls = WaterData.bulk_urls
 
+    @testset "the bulk surface is stable, and bulk_urls takes one argument by position" begin
+        # (Python test_bulk_exports_are_stable and test_bulk_getters_take_one_argument_by_position)
+        # Every other parameter is keyword-only, so one added later cannot shift a positional
+        # call. The bulk getters of ticket 19 add their names to the first list.
+        bulk = sort([n for n in names(WaterData; all=true)
+                     if isdefined(WaterData, n) && getfield(WaterData, n) isa Function &&
+                        occursin("bulk", string(n)) && !startswith(string(n), "_") &&
+                        !startswith(string(n), "#")])
+        @test bulk == [:bulk_urls]
+        method = only(methods(bulk_urls))
+        @test method.nargs == 2   # the function and `collection`
+        @test Base.kwarg_decl(method) ⊇ [:monitoring_location_id, :agency_code, :state,
+                                         :state_code, :state_name, :county_code, :county_name,
+                                         :site_type_code, :site_type, :hydrologic_unit_code,
+                                         :time, :bbox, :filter, :limit, :ssl_check]
+        @test_throws MethodError bulk_urls()
+        @test_throws MethodError bulk_urls("daily", "USGS-01646500")
+    end
+
     @testset "daily files, one row per location, sorted" begin
         with_fake() do fake
             queue!(fake, reply(cat_body(bu_daily_item("USGS-02"), bu_daily_item("USGS-01")));
