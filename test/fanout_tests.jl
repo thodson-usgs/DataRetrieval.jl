@@ -261,3 +261,400 @@ end
         @test FO._combine_chunk_metadata([metas[3], chunk_result("d")[2]]).url == metas[3].url
     end
 end
+
+# Items "S1S1S1..." as the Python tests use; `fetch` returns a (frame, metadata) pair.
+sites4 = ["S$(i)"^10 for i in 1:4]
+
+@testset "Executor and gate" begin
+    @testset "the gate's in-flight high-water mark is the cap" begin
+        for (limit, expected) in ((2, 2), (nothing, 8), (1, 1))
+            now = Threads.Atomic{Int}(0); peak = Threads.Atomic{Int}(0)
+            gate = FO.Gate(limit)
+            ex = FO.Executor(gate)
+            for _ in 1:8
+                FO.submit!(ex) do
+                    n = Threads.atomic_add!(now, 1) + 1
+                    Threads.atomic_max!(peak, n)
+                    # Hold the permit until enough peers have arrived (or give up), so
+                    # overlap is observable without a real delay.
+                    t0 = time()
+                    while now[] < expected && time() - t0 < 2.0
+                        yield()
+                    end
+                    Threads.atomic_sub!(now, 1)
+                    nothing
+                end
+            end
+            FO.wait_all!(ex)
+            @test peak[] == expected
+        end
+    end
+
+    @testset "a thunk can add dependent requests, which also run under the cap" begin
+        order = Int[]; lk = ReentrantLock()
+        ex = FO.Executor(FO.Gate(1))
+        FO.submit!(ex) do
+            lock(() -> push!(order, 1), lk)
+            FO.submit!(ex) do
+                lock(() -> push!(order, 2), lk)
+                FO.submit!(ex) do
+                    lock(() -> push!(order, 3), lk)
+                end
+            end
+        end
+        FO.wait_all!(ex)
+        @test order == [1, 2, 3]
+    end
+
+    @testset "one gate is shared across executors" begin
+        gate = FO.Gate(2)
+        now = Threads.Atomic{Int}(0); peak = Threads.Atomic{Int}(0)
+        work() = begin
+            n = Threads.atomic_add!(now, 1) + 1
+            Threads.atomic_max!(peak, n)
+            t0 = time()
+            while now[] < 2 && time() - t0 < 0.2
+                yield()
+            end
+            Threads.atomic_sub!(now, 1)
+        end
+        a, b = FO.Executor(gate), FO.Executor(gate)
+        for _ in 1:6
+            FO.submit!(work, a); FO.submit!(work, b)
+        end
+        FO.wait_all!(a); FO.wait_all!(b)
+        @test peak[] <= 2
+    end
+
+    @testset "a thunk's error does not stop the others" begin
+        ex = FO.Executor(FO.Gate(2))
+        tasks = [FO.submit!(() -> i == 2 ? error("boom") : i, ex) for i in 1:4]
+        FO.wait_all!(ex)
+        @test [fetch(t) isa FO._Failed for t in tasks] == [false, true, false, false]
+        @test fetch(tasks[4]) == 4
+    end
+
+    @testset "stop! skips what has not started" begin
+        ex = FO.Executor(FO.Gate(1))
+        ran = Threads.Atomic{Int}(0)
+        for i in 1:5
+            FO.submit!(ex) do
+                Threads.atomic_add!(ran, 1)
+                i == 1 && FO.stop!(ex)
+                nothing
+            end
+        end
+        FO.wait_all!(ex)
+        @test ran[] == 1
+    end
+
+    @testset "a gate needs a positive limit" begin
+        @test_throws ArgumentError FO.Gate(0)
+        @test FO.Gate(nothing).semaphore === nothing
+    end
+
+    @testset "the cap follows the concurrency setting, and unbounded removes it" begin
+        @test FO._configured_gate().limit == 1                      # pinned by isolated_environment
+        withenv("API_USGS_CONCURRENT" => "5") do
+            @test FO._configured_gate().limit == 5
+        end
+        withenv("API_USGS_CONCURRENT" => "unbounded") do
+            @test FO._configured_gate().limit === nothing
+        end
+        with_config(Configuration(:waterdata; concurrency=3)) do
+            @test FO._configured_gate(; adapter=:waterdata).limit == 3
+        end
+    end
+end
+
+@testset "Fan-out" begin
+    plan(n) = [i for i in 1:n]
+    ok_fetch(item) = chunk_result("c$item")
+
+    @testset "every chunk runs once and the results come back in order" begin
+        fetched = Int[]; lk = ReentrantLock()
+        call = FO.FanOut(plan(6), item -> (lock(() -> push!(fetched, item), lk); chunk_result("c$item"));
+                         finalize=rs -> FO._combine_chunks(rs, "https://x.example/all"))
+        with_config(Configuration(; concurrency=3)) do
+            df, meta = FO.resume!(call)
+            @test df.id == ["c$i" for i in 1:6]
+            @test meta.url == "https://x.example/all"
+        end
+        @test sort(fetched) == 1:6
+    end
+
+    @testset "the concurrency setting caps the chunks in flight" begin
+        for (cap, expected) in ((2, 2), ("unbounded", 8))
+            now = Threads.Atomic{Int}(0); peak = Threads.Atomic{Int}(0)
+            fetch_one = item -> begin
+                n = Threads.atomic_add!(now, 1) + 1
+                Threads.atomic_max!(peak, n)
+                t0 = time()
+                while now[] < expected && time() - t0 < 2.0
+                    yield()
+                end
+                Threads.atomic_sub!(now, 1)
+                chunk_result("c$item")
+            end
+            with_config(Configuration(; concurrency=cap)) do
+                FO.resume!(FO.FanOut(plan(8), fetch_one))
+            end
+            @test peak[] == expected
+        end
+    end
+
+    @testset "calls under one with_gate share its cap" begin
+        now = Threads.Atomic{Int}(0); peak = Threads.Atomic{Int}(0)
+        fetch_one = item -> begin
+            n = Threads.atomic_add!(now, 1) + 1
+            Threads.atomic_max!(peak, n)
+            t0 = time()
+            while now[] < 2 && time() - t0 < 0.2
+                yield()
+            end
+            Threads.atomic_sub!(now, 1)
+            item
+        end
+        FO.with_gate(FO.Gate(2)) do
+            tasks = [Threads.@spawn FO.resume!(FO.FanOut(plan(4), fetch_one)) for _ in 1:3]
+            foreach(wait, tasks)
+        end
+        @test peak[] <= 2
+    end
+
+    @testset "an interruption holds the completed chunks, and resume sends only the rest" begin
+        failing = Ref(true); calls = Int[]; lk = ReentrantLock()
+        fetch_one = item -> begin
+            lock(() -> push!(calls, item), lk)
+            failing[] && item >= 3 && throw(ServiceUnavailable("503: simulated"))
+            chunk_result("c$item"; remaining=99)
+        end
+        call = FO.FanOut(plan(5), fetch_one; finalize=rs -> FO._combine_chunks(rs))
+        err = try FO.resume!(call) catch e e end
+        @test err isa ServiceInterrupted && err isa FanOutInterrupted && err isa DataRetrievalError
+        @test err.call === call
+        @test err.completed == 2 && err.total == 5
+        @test length(err.partial) == 2 && isretryable(err) && status_code(err) == 503
+        @test occursin("resume!", err.message)
+        empty!(calls); failing[] = false
+        df, _ = FO.resume!(call)
+        @test sort(calls) == [3, 4, 5]                 # only the unfinished chunks
+        @test df.id == ["c$i" for i in 1:5]             # the full table, in order
+    end
+
+    @testset "a 429 is QuotaExhausted and carries Retry-After" begin
+        call = FO.FanOut(plan(3), item -> item == 2 ? throw(RateLimited("429"; retry_after=7)) :
+                                                    chunk_result("c$item"))
+        err = try FO.resume!(call) catch e e end
+        @test err isa QuotaExhausted && err isa FanOutInterrupted
+        @test status_code(err) == 429 && retry_after(err) == 7.0
+        @test occursin("429", err.message) && occursin("resume!", err.message)
+        buf = IOBuffer(); showerror(buf, err)
+        @test occursin("QuotaExhausted", String(take!(buf)))
+    end
+
+    @testset "an interruption before any chunk finished has no partial results" begin
+        call = FO.FanOut(plan(2), item -> throw(RateLimited("429")))
+        err = try FO.resume!(call) catch e e end
+        @test err isa QuotaExhausted && err.completed == 0 && isempty(err.partial)
+    end
+
+    @testset "a resume that is interrupted again keeps what it has" begin
+        state = Ref(0)
+        call = FO.FanOut(plan(4), item -> begin
+            item == 4 && state[] < 2 && (state[] += 1; throw(ServiceUnavailable("503")))
+            chunk_result("c$item")
+        end)
+        e1 = try FO.resume!(call) catch e e end
+        @test e1 isa ServiceInterrupted && e1.completed == 3
+        e2 = try FO.resume!(call) catch e e end
+        @test e2 isa ServiceInterrupted && e2.call === call
+        @test length(FO.resume!(call)) == 4
+    end
+
+    @testset "a connection failure is resumable; a permanent one is not" begin
+        flaky = FO.FanOut(plan(2), item -> item == 2 ? throw(ConnectionError("down")) : item)
+        @test (try FO.resume!(flaky) catch e e end) isa ServiceInterrupted
+        permanent = FO.FanOut(plan(2), item -> item == 2 ?
+            throw(ConnectionError("no such host"; permanent=true)) : item)
+        @test (try FO.resume!(permanent) catch e e end) isa ConnectionError
+    end
+
+    @testset "a transient failure mid-pagination is resumable" begin
+        wrapped = PaginationError("page 3 failed", 2, RateLimited("429"; retry_after=3))
+        call = FO.FanOut(plan(2), item -> item == 2 ? throw(wrapped) : item)
+        err = try FO.resume!(call) catch e e end
+        @test err isa QuotaExhausted && err.cause isa RateLimited && retry_after(err) == 3.0
+        permanent = PaginationError("page 2 unreadable", 1, ErrorException("bad body"))
+        @test (try FO.resume!(FO.FanOut(plan(2), item -> throw(permanent))) catch e e end) isa PaginationError
+    end
+
+    @testset "a failure that is not transient wins over a transient sibling" begin
+        call = FO.FanOut(plan(4), item -> item == 3 ? error("deterministic bug") :
+                                          throw(ServiceUnavailable("503: transient")))
+        err = try FO.resume!(call) catch e e end
+        @test err isa ErrorException && occursin("deterministic bug", err.msg)
+    end
+
+    @testset "when several fail, the error is the lowest chunk's, whatever the timing" begin
+        for order in ((1, 2, 3, 4), (4, 3, 2, 1), (3, 1, 4, 2))
+            gate_open = Threads.Atomic{Int}(0)
+            # Chunks fail in `order`: each waits until all earlier ones in the order failed.
+            fetch_one = item -> begin
+                pos = findfirst(==(item), order)
+                t0 = time()
+                while gate_open[] < pos - 1 && time() - t0 < 2.0
+                    yield()
+                end
+                Threads.atomic_add!(gate_open, 1)
+                throw(ServiceUnavailable("503 from chunk $item"))
+            end
+            with_config(Configuration(; concurrency="unbounded")) do
+                err = try FO.resume!(FO.FanOut(plan(4), fetch_one)) catch e e end
+                @test err isa ServiceInterrupted && occursin("chunk 1", err.cause.message)
+            end
+        end
+        # the same among permanent failures
+        with_config(Configuration(; concurrency="unbounded")) do
+            err = try FO.resume!(FO.FanOut(plan(4), i -> error("bug $i"))) catch e e end
+            @test err isa ErrorException && err.msg == "bug 1"
+        end
+    end
+
+    @testset "max_rows stops early and never passes more than asked" begin
+        fetched = Int[]; lk = ReentrantLock()
+        fetch_one = item -> (lock(() -> push!(fetched, item), lk);
+                             DataFrame(id=["$item-$k" for k in 1:10]))
+        call = FO.FanOut(plan(20), fetch_one; max_rows=25, rows=nrow,
+                         finalize=rs -> first(reduce(vcat, rs), 25))
+        df = FO.resume!(call)                       # concurrency is 1 in the test environment
+        @test nrow(df) == 25
+        @test fetched == [1, 2, 3]                  # chunks after the third never ran
+        @test df.id[1] == "1-1" && df.id[end] == "3-5"
+        @test_throws ArgumentError FO.FanOut(plan(2), identity; max_rows=0)
+    end
+
+    @testset "max_rows needs the chunks before it, not just any chunks" begin
+        # With room to run everything at once, the answer is still the first rows in order.
+        fetch_one = item -> DataFrame(id=["$item-$k" for k in 1:10])
+        with_config(Configuration(; concurrency="unbounded")) do
+            call = FO.FanOut(plan(6), fetch_one; max_rows=15, rows=nrow,
+                             finalize=rs -> first(reduce(vcat, rs), 15))
+            df = FO.resume!(call)
+            @test nrow(df) == 15 && df.id[1] == "1-1" && df.id[end] == "2-5"
+        end
+    end
+
+    @testset "an interruption raised in finalize resumes through the call" begin
+        fetched = Int[]; finalized = Int[]; lk = ReentrantLock()
+        finalize = rs -> begin
+            push!(finalized, length(rs))
+            length(finalized) == 1 && throw(FO._interruption(ServiceUnavailable("503")))
+            rs
+        end
+        call = FO.FanOut(plan(2), item -> (lock(() -> push!(fetched, item), lk); item); finalize)
+        err = try FO.resume!(call) catch e e end
+        @test err isa ServiceInterrupted && err.call === call
+        @test sort(FO.resume!(err.call)) == [1, 2]
+        @test finalized == [2, 2]
+        @test sort(fetched) == [1, 2]               # the chunks were not fetched again
+    end
+
+    @testset "the finalized result comes back on resume; partials stay raw" begin
+        finalized = Ref(0)
+        failing = Ref(true)
+        call = FO.FanOut(plan(4), item -> (failing[] && item == 2 && throw(ServiceUnavailable("503"));
+                                           chunk_result("c$item"));
+                         finalize=rs -> (finalized[] += 1; (FO._combine_chunks(rs)..., :finished)))
+        err = try FO.resume!(call) catch e e end
+        @test finalized[] == 0                      # building the error did not finalize
+        @test all(r -> r isa Tuple, err.partial) && !any(r -> r isa Tuple && length(r) == 3, err.partial)
+        failing[] = false
+        df, meta, tag = FO.resume!(call)
+        @test tag == :finished && nrow(df) == 4 && finalized[] == 1
+    end
+
+    @testset "the partial results are a snapshot" begin
+        failing = Ref(true)
+        call = FO.FanOut(plan(3), item -> (failing[] && item == 3 && throw(ServiceUnavailable("503")); item))
+        err = try FO.resume!(call) catch e e end
+        @test err.partial == [1, 2]
+        failing[] = false
+        FO.resume!(call)
+        @test err.partial == [1, 2] && FO.partial_results(call) == [1, 2, 3]
+        @test FO.completed_chunks(call) == 3
+    end
+
+    @testset "an interrupt (Ctrl-C) in a chunk is rethrown unchanged" begin
+        call = FO.FanOut(plan(2), item -> item == 2 ? throw(InterruptException()) : item)
+        @test_throws InterruptException FO.resume!(call)
+    end
+
+    @testset "requests go through the transport and its waits through _sleep" begin
+        with_fake() do fake
+            queue!(fake, reply("one"; status=503), reply("one"))
+            queue!(fake, reply("two"))
+            call = FO.FanOut(["https://x.example/1", "https://x.example/2"],
+                url -> String(copy(FO._request("GET", url; policy=FO.RetryPolicy(;
+                    max_retries=2, base_backoff=0.5, max_backoff=0.5)).body)))
+            @test FO.resume!(call) == ["one", "two"]
+            @test length(sleeps(fake)) == 1                  # the retry waited via _sleep
+            @test length(requests(fake)) == 3
+        end
+    end
+
+    @testset "progress runs through a fan-out and is silent when not interactive" begin
+        buf = IOBuffer()
+        call = FO.FanOut(plan(3), ok_fetch; service="daily")
+        FO.with_progress(; service="daily", stream=buf, enabled=true) do _
+            FO.resume!(call)
+        end
+        @test occursin("chunk 3/3", String(take!(buf)))
+        # Nothing is written when stderr is not a terminal and nothing forces it on.
+        mktemp() do path, io
+            redirect_stderr(io) do
+                FO.resume!(FO.FanOut(plan(3), ok_fetch; service="daily"))
+            end
+            flush(io)
+            @test isempty(read(path))
+        end
+        # And `progress=false` turns it off even where it would be drawn.
+        buf = IOBuffer()
+        with_config(Configuration(; progress=false)) do
+            FO.with_progress(; stream=buf) do _
+                FO.resume!(FO.FanOut(plan(3), ok_fetch))
+            end
+        end
+        @test isempty(take!(buf))
+    end
+
+    @testset "a resume reads the concurrency in effect now, not the one at creation" begin
+        now = Threads.Atomic{Int}(0); peak = Threads.Atomic{Int}(0)
+        fetch_one = item -> begin
+            n = Threads.atomic_add!(now, 1) + 1
+            Threads.atomic_max!(peak, n)
+            t0 = time()
+            while now[] < 3 && time() - t0 < 0.2
+                yield()
+            end
+            Threads.atomic_sub!(now, 1)
+            item
+        end
+        call = FO.FanOut(plan(6), fetch_one)
+        with_config(Configuration(; concurrency=1)) do
+            @test_throws Exception FO.resume!(FO.FanOut(plan(1), _ -> error("x")))
+        end
+        with_config(Configuration(; concurrency=3)) do
+            FO.resume!(call)
+        end
+        @test peak[] == 3
+    end
+
+    @testset "a call with a Water Data default concurrency yields to the setting" begin
+        @test FO._configured_gate(; default=7).limit == 1          # the test environment pins 1
+        withenv("API_USGS_CONCURRENT" => nothing) do
+            @test FO._configured_gate(; default=7).limit == 7
+            @test FO._configured_gate().limit == FO.DEFAULT_CONCURRENCY
+        end
+    end
+end

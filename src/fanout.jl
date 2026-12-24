@@ -104,6 +104,9 @@ function submit!(ex::Executor, thunk)
     return task
 end
 
+# `submit!(ex) do ... end` puts the function first.
+submit!(thunk::Function, ex::Executor) = submit!(ex, thunk)
+
 """
     stop!(ex::Executor)
 
