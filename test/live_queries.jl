@@ -447,6 +447,8 @@ const LIVE_DAYS = Date(2025, 6, 1):Day(1):Date(2025, 6, 2)
 live_days_ok(r) = unique(Date.(r.times)) != LIVE_DAYS ? "values on $(unique(Date.(r.times)))" :
     last(r.times) < DateTime(2025, 6, 2, 23) ? "the last value is at $(last(r.times))" : nothing
 
+const NGWMN_DAYS = Date(2022, 1, 2):Day(1):Date(2022, 1, 3)
+
 # The layout of the published files, which USGS has not documented: the types the reader
 # relies on, and rows sorted by time in groups of 50,000 (shorter at the ends), from which a
 # filter on time skips the rest of a file. Nothing fails if the layout changes, but reads slow.
@@ -852,6 +854,13 @@ const SMOKE_QUERIES = SmokeQuery[
         () -> NGWMN.water_level(monitoring_location_id="USGS-272838082142201",
                                 datetime=[nothing, "2000-01-01"], limit=5),
         frame("monitoring_location_id", "sample_time"); label="an open start"),
+    # This well has one value a day, at midnight, which the service leaves out at the exact
+    # start of an interval.
+    SmokeQuery(NGWMN.water_level,
+        () -> (times=NGWMN.water_level(monitoring_location_id="USGS-272838082142201",
+                                       datetime=NGWMN_DAYS)[1].sample_time,),
+        summary_check(r -> isequal(r.times, DateTime.(NGWMN_DAYS)) ? nothing : "got $(r.times)");
+        label="a range of dates holds its first and last days"),
     SmokeQuery(NGWMN.water_level, ngwmn_offsets_to_utc,
         typed_frame("monitoring_location_id", "sample_time"; types=Dict("sample_time" => DateTime));
         label="CODWR-1 across a daylight-saving change"),

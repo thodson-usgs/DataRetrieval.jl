@@ -123,6 +123,9 @@ df, _ = WaterData.continuous(monitoring_location_id=gage,
                              time=Date(2024, 1, 1):Day(1):Date(2024, 1, 31))
 ```
 
+The bulk getters, `search_items`, `bulk_urls`, `ratings` and `NGWMN.water_level` take the
+range but no period, as they take no duration such as `"P7D"`.
+
 The collections without geometry, `time-series-methods` and `time-series-revisions`,
 refuse `bbox` and `skip_geometry`.
 
