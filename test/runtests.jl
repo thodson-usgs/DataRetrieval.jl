@@ -75,6 +75,7 @@ if GROUP in ("offline", "all")
                 isolated_environment() do
                     include("parquet_tests.jl")
                     include("bulk_tests.jl")
+                    include("routing_tests.jl")
                 end
             end
         end

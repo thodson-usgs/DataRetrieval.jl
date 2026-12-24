@@ -377,6 +377,22 @@ end
 const BULK_SITE = "USGS-01435000"
 const BULK_COUNTY = (state_code="10", county_code="005", site_type_code="ST")
 
+# What `auto_routing` changes besides the path: a query from `start` is large enough for the
+# files, and one that also ends at `stop` is not.
+function routing_problems(getter, start, stop)
+    query(time) = with_duckdb() do _
+        with_config(Configuration(:waterdata; auto_routing=true)) do
+            getter(; monitoring_location_id=BULK_SITE, time, skip_geometry=true)
+        end
+    end
+    (large, by_files), (small, by_api) = query([start, nothing]), query([start, stop])
+    problems = String[]
+    occursin("/stac/", by_files.url) || push!(problems, "the large query went to $(by_files.url)")
+    occursin("/ogcapi/", by_api.url) || push!(problems, "the small query went to $(by_api.url)")
+    names(large) == names(small) || push!(problems, "columns: $(names(large)) and $(names(small))")
+    return problems
+end
+
 # What is wrong with the error for a location whose rows are over the size limit.
 function bulk_size_problems()
     query() = WaterData.bulk_daily(monitoring_location_id=BULK_SITE)
@@ -606,6 +622,12 @@ const SMOKE_QUERIES = SmokeQuery[
         () -> bulk_against_api(WaterData.bulk_continuous, WaterData.continuous, "continuous_id",
                                string(Dates.today() - Day(9)), BULK_COUNTY),
         no_problems; label="the bulk continuous rows of a county match the API's"),
+    SmokeQuery(WaterData.daily, () -> routing_problems(WaterData.daily, "2010-01-01", "2010-06-30"),
+        no_problems; label="auto_routing sends a large query to the files"),
+    SmokeQuery(WaterData.continuous,
+        () -> routing_problems(WaterData.continuous, string(Dates.today() - Day(100)),
+                               string(Dates.today() - Day(97))),
+        no_problems; label="auto_routing sends a large query to the files"),
     SmokeQuery(WaterData.bulk_daily, bulk_size_problems, no_problems;
         label="rows over the size limit raise"),
     SmokeQuery(WaterData.bulk_urls, bulk_layout_problems, no_problems;

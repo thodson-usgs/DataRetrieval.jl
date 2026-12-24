@@ -188,6 +188,18 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
             end
         end
 
+        @testset "an empty filter list filters nothing" begin
+            # As on the API path, which drops an empty list from the request.
+            for name in (:parameter_code, :approval_status)
+                with_fake() do fake
+                    bk_daily!(fake, [bp_row(time=Date(2020, 1, 1), value="1")])
+                    bk_api!(fake)
+                    df, _ = daily(; monitoring_location_id="USGS-01", skip_geometry=true, name => String[])
+                    @test nrow(df) == 1
+                end
+            end
+        end
+
         @testset "a text column null in the changed rows keeps its type" begin
             with_fake() do fake
                 bk_daily!(fake, [bp_row(time=Date(2020, 1, 1), value="1")])
@@ -637,6 +649,20 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
             @test BK._change_windows(q, Dict{String,DateTime}()) == [newest]
         end
 
+        @testset "a time that ends in the future is windowed from now" begin
+            # Else the newest window, the only one that names a location of unknown first
+            # record, would hold no record.
+            q = bk_query("continuous", ["USGS-01", "UNKNOWN-1"]; time=["2020-01-01", "2100-01-01"])
+            starts = Dict("USGS-01" => DateTime(2007))
+            windows = BK._change_windows(q, starts)
+            @test first(windows) == (q.now + Day(1) - Day(1100), q.now + Day(1))
+            @test first(last(windows)) == DateTime(2020) && length(windows) == 3
+            whole = BK._change_requests(q, Dict{String,DataRetrieval._Instant}(), starts; without_file=["UNKNOWN-1"])
+            @test [last(last(args)) for args in whole] == [collect(first(windows))]
+            # One that also starts there still has a window, which holds no record.
+            @test length(BK._change_windows(bk_query("continuous", "USGS-01"; time=["2030-01-01", "2100-01-01"]), starts)) == 1
+        end
+
         @testset "a time before every record still sends a request" begin
             with_fake() do fake
                 from_2010!(fake); first_2010!(fake)
@@ -1016,10 +1042,22 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
             with_fake() do fake
                 queue!(fake, reply("bad"; status=400); match="/search")
                 e = try daily(state="OH") catch e e end
-                @test e isa HTTPStatusError && occursin("but state_code instead of state", e.message)
+                @test e isa HTTPStatusError && occursin("but with state_code instead of state.", e.message)
                 queue!(fake, reply("bad"; status=400); match="/search")
                 e = try daily(county_code="005") catch e e end
                 @test e isa HTTPStatusError && endswith(e.message, "WaterData.daily with the same arguments.")
+            end
+        end
+
+        @testset "one string of comma-joined values raises before any request" begin
+            # The API splits it and the files would match nothing.
+            with_fake() do fake
+                for joined in ((; parameter_code="00060,00065"), (; parameter_code=["00060,00065"]),
+                               (; monitoring_location_id="USGS-01,USGS-02"), (; approval_status="Approved,Provisional"))
+                    e = try daily(; monitoring_location_id="USGS-01", joined...) catch e e end
+                    @test e isa ArgumentError && occursin("Pass a vector", e.msg)
+                end
+                @test isempty(requests(fake))
             end
         end
 

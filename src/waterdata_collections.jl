@@ -186,18 +186,19 @@ function _warn_v0_routing(names, state_given::Bool)
 end
 
 """
-    _collection_get(collection; kwargs...) -> (DataFrame, Metadata)
+    _collection_get(collection, include_id=true; kwargs...) -> (DataFrame, Metadata)
 
 Query `collection` with the keyword arguments of a getter: refuse an argument the
 collection does not take, prepare the filters, fetch every page and shape the result. The
 arguments that shape the result, rather than filter it, are taken out of the request:
-`max_rows`, `convert_type`, `ssl_check` and `no_paging`.
+`max_rows`, `convert_type`, `ssl_check` and `no_paging`. `include_id=false` leaves out the
+collection's id column, unless `properties` names it.
 
 A `time-series-metadata` call that names a field v1 dropped goes to v0 (see
 `_V0_ONLY_FILTERS`). Every other call keeps the caller's version.
 """
-function _collection_get(collection::AbstractString; ssl_check=true, no_paging=false,
-                         max_rows=nothing, convert_type=true, kwargs...)
+function _collection_get(collection::AbstractString, include_id::Bool=true; ssl_check=true,
+                         no_paging=false, max_rows=nothing, convert_type=true, kwargs...)
     _refuse_credential_keywords(keys(kwargs))
     _check_collection_arguments(collection, kwargs)
     max_rows = _validated_max_rows(max_rows)
@@ -207,7 +208,7 @@ function _collection_get(collection::AbstractString; ssl_check=true, no_paging=f
                      state_rule=state_rule)
     legacy = collection == "time-series-metadata" ? _v0_only_names(args) : String[]
     isempty(legacy) || _warn_v0_routing(legacy, get(kwargs, :state, nothing) !== nothing)
-    finish = _finish_arguments(args, convert_type, max_rows)
+    finish = (; _finish_arguments(args, convert_type, max_rows)..., include_id)
     base = isempty(legacy) ? _ogc_api_url() : _ogc_api_url(api_version="v0")
     return _ogc_fetch(String(collection), output_id, args; ssl_check=ssl_check,
                       no_paging=no_paging, finish=finish, base)
@@ -244,6 +245,11 @@ sends only the rest.
 Returns a `DataFrame` and a `Metadata`.
 """
 
+const _ROUTING_NOTE = """
+With the `auto_routing` setting, a large query is read from the published files when that is
+likely to be faster, and the result has no id column unless `properties` names it (see the
+[bulk guide](bulk.md)). It is off by default."""
+
 # ── Time series ──────────────────────────────────────────────────────────────
 
 """
@@ -252,9 +258,11 @@ Returns a `DataFrame` and a `Metadata`.
 Get daily values from the `daily` collection. The result's last column is `daily_id`,
 the service's id for the value.
 
+$_ROUTING_NOTE
+
 $_GETTER_ARGUMENTS
 """
-daily(; kwargs...) = _collection_get("daily"; kwargs...)
+daily(; kwargs...) = _routed_get("daily"; kwargs...)
 
 """
     continuous(; ssl_check=true, kwargs...)
@@ -262,9 +270,11 @@ daily(; kwargs...) = _collection_get("daily"; kwargs...)
 Get continuous (instantaneous) values from the `continuous` collection. `time` is a UTC
 `DateTime`.
 
+$_ROUTING_NOTE
+
 $_GETTER_ARGUMENTS
 """
-continuous(; kwargs...) = _collection_get("continuous"; kwargs...)
+continuous(; kwargs...) = _routed_get("continuous"; kwargs...)
 
 """
     latest_daily(; ssl_check=true, kwargs...)

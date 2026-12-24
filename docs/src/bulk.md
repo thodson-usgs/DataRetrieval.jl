@@ -55,6 +55,35 @@ would otherwise read as an empty result.
   save memory.
 - `time` takes a date or an interval, not a duration such as `"P7D"`.
 
+## Let the package choose
+
+With the `auto_routing` setting, [`WaterData.daily`](@ref) and [`WaterData.continuous`](@ref)
+read the files themselves when that is likely to be faster:
+
+```julia
+with_config(Configuration(:waterdata; auto_routing=true)) do
+    WaterData.daily(monitoring_location_id=sites, parameter_code="00060")
+end
+```
+
+It can also be set in the `[waterdata]` table of the configuration file. It is off by default,
+because the files can return a record that has been deleted from the API.
+
+- The choice is made from the arguments, without a request: the package estimates how many
+  rows the API would page through. At one location the files are faster from about 500 daily or
+  1,700 continuous rows, and more rows are needed with more locations. A `continuous` query
+  whose `time` the API rejects (more than 1,100 days, or an open start) is always read from the
+  files.
+- A query that only the API can answer goes there: one without `monitoring_location_id`, or
+  with an argument that the bulk getters do not take, such as `filter`, `properties` or
+  `max_rows`. So does a `continuous` query without a `time`, for which the API returns the last
+  year and the files hold the whole record.
+- The result has no `daily_id` or `continuous_id`, whichever path answered, unless
+  `properties` names it.
+- Without DuckDB loaded, the API is used, with a warning. A `time` that only the files can
+  answer throws a [`ConfigurationError`](@ref).
+- `meta.url` shows which path answered: the files path has the URL of the catalog search.
+
 ## The size limit
 
 A bulk getter adds up the memory that the rows of its files take, and throws a

@@ -45,9 +45,9 @@ const SETTINGS = (:api_key, :stac_api_key, :concurrency, :retries, :progress,
                   :target_chunks, :stall_timeout)
 # The settings that hold a credential: never printed, and never scoped to a service.
 const KEY_SETTINGS = (:api_key, :stac_api_key)
-# Settings that name one service, so they have no package-wide value. `max_result_size` is
-# one because only Water Data has getters that read whole files.
-const ADAPTER_ONLY_SETTINGS = (:base_url, :api_version, :max_result_size)
+# Settings that name one service, so they have no package-wide value. The last two are here
+# because only Water Data publishes files that its getters can read.
+const ADAPTER_ONLY_SETTINGS = (:base_url, :api_version, :max_result_size, :auto_routing)
 # Adapter-only settings that only a block can set: a file that redirects the package
 # to another host is a supply-chain hazard, while a block keeps the redirect where a
 # reader of the script sees it.
@@ -61,7 +61,7 @@ const _ALL_SETTINGS = (SETTINGS..., ADAPTER_ONLY_SETTINGS...)
 const _RETRYING = (:retries, :stall_timeout)
 const _ADAPTER_SETTINGS = Dict{Symbol,Tuple{Vararg{Symbol}}}(
     :waterdata => (:concurrency, _RETRYING..., :target_chunks, :base_url, :api_version,
-                   :max_result_size),
+                   :max_result_size, :auto_routing),
     :ngwmn => (:concurrency, _RETRYING..., :target_chunks, :base_url),
     :nwdc => (:concurrency, _RETRYING..., :base_url),
     :wqp => (_RETRYING..., :base_url),
@@ -147,6 +147,11 @@ function _coerce_progress(value, label, optional)
     throw(_type_error(label, "a bool or recognized string" * optional, value))
 end
 
+function _coerce_flag(value, label, optional)
+    value isa Bool || throw(_type_error(label, "a bool" * optional, value))
+    return string(value)
+end
+
 function _coerce_concurrency(value, label, optional)
     _is_count(value) && return string(value)
     if value isa AbstractString
@@ -179,7 +184,7 @@ const _TYPES = Dict{Symbol,Function}(
     :base_url => _coerce_string, :progress => _coerce_progress,
     :concurrency => _coerce_concurrency, :retries => _coerce_count,
     :target_chunks => _coerce_count, :stall_timeout => _coerce_seconds,
-    :max_result_size => _coerce_size)
+    :max_result_size => _coerce_size, :auto_routing => _coerce_flag)
 
 _coerce_typed(name::Symbol, value, label::AbstractString; optional::AbstractString="") =
     _TYPES[name](value, label, optional)
@@ -315,7 +320,7 @@ end
     Configuration(; api_key, stac_api_key, concurrency, retries, progress, target_chunks,
                   stall_timeout)
     Configuration(adapter::Symbol; concurrency, retries, stall_timeout, target_chunks,
-                  base_url, api_version, max_result_size)
+                  base_url, api_version, max_result_size, auto_routing)
 
 A set of settings, for the whole package or for one service. Pass it to
 [`with_config`](@ref) to apply it to a block of code.
@@ -338,6 +343,7 @@ left out inherits from the sources below the block; `nothing` ignores them.
 | `base_url::String` | A service's root URL. Code only: neither the file nor the environment may set it. |
 | `api_version::String` | The version segment of a service's paths, such as `"v1"`. File or code. |
 | `max_result_size::Integer` or `String` | `:waterdata` only: the most memory the rows that a bulk getter reads from files may take, in bytes or as a size such as `"4 GB"`, or `"unbounded"`. The default is 1 GB. Past it the getter raises [`ResultTooLarge`](@ref). File or code. |
+| `auto_routing::Bool` | `:waterdata` only: whether `daily` and `continuous` read a large query from the published files when that is likely to be faster. The default is `false`. File or code. |
 
 Values are checked when the configuration is built, so a mistake raises where it was
 written, as a [`ConfigurationError`](@ref) that names the setting. `show` never
@@ -992,6 +998,13 @@ function _max_result_size(; adapter)
     return raw === nothing ? DEFAULT_MAX_RESULT_SIZE : _parse_max_result_size(raw, label)
 end
 
+# Whether an adapter's getters may answer a query from published files. Only code or the
+# adapter's table can set it, both as a `Bool`, so any value resolved here parses.
+function _auto_routing(; adapter)
+    raw, _, _ = _resolve(:auto_routing, adapter)
+    return raw !== nothing && parse(Bool, raw)
+end
+
 # A name a caller guesses a credential goes in, such as `api_key=`, is refused where a
 # function forwards unknown keywords to a service as query parameters, because a URL is
 # retained by proxies, logs and metadata. A usability check, not a security control: it
@@ -1034,6 +1047,7 @@ const _DISPLAYS = Dict{Symbol,Function}(
     :base_url => _display_base_url,
     :api_version => _display_api_version,
     :max_result_size => _display_max_result_size,
+    :auto_routing => adapter -> string(_auto_routing(; adapter)),
 )
 
 # Renders a value, and prints a configuration error once: the broken configurations are

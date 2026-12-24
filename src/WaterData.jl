@@ -90,7 +90,7 @@ function data(service; cql=nothing, ssl_check=true, kwargs...)
   svc = lowercase(String(service))
   svc in OGC_COLLECTIONS || throw(ArgumentError(
     "Invalid Waterdata service: '$svc'. Valid options are: $(sort(collect(OGC_COLLECTIONS)))"))
-  cql === nothing && return _collection_get(svc; ssl_check=ssl_check, kwargs...)
+  cql === nothing && return _routed_get(svc; ssl_check=ssl_check, kwargs...)
   return _cql_get(svc, cql; ssl_check=ssl_check, kwargs...)
 end
 
@@ -215,6 +215,7 @@ include("bulk_query.jl")
 include("bulk_files.jl")
 include("bulk_changes.jl")
 include("bulk.jl")
+include("routing.jl")
 include("ratings.jl")
 include("waterdata_measurements.jl")
 include("waterdata_nearest.jl")
