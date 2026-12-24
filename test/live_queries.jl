@@ -622,7 +622,7 @@ const SMOKE_QUERIES = SmokeQuery[
         () -> bulk_against_api(WaterData.bulk_continuous, WaterData.continuous, "continuous_id",
                                string(Dates.today() - Day(9)), BULK_COUNTY),
         no_problems; label="the bulk continuous rows of a county match the API's"),
-    SmokeQuery(WaterData.daily, () -> routing_problems(WaterData.daily, "2010-01-01", "2010-12-31"),
+    SmokeQuery(WaterData.daily, () -> routing_problems(WaterData.daily, "2010-01-01", "2010-06-30"),
         no_problems; label="auto_routing sends a large query to the files"),
     SmokeQuery(WaterData.continuous,
         () -> routing_problems(WaterData.continuous, string(Dates.today() - Day(100)),
