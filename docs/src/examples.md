@@ -189,7 +189,7 @@ In this example we identify sites with chloride measurements in New Jersey (stat
 ```@example NJchloride
 using DataRetrieval, DataFrames
 # Find locations with Chloride measurements
-njcl, response = WaterData.locations(state_fips="US:34",
+njcl, response = WaterData.locations(state_code="US:34",
                                     characteristic="Chloride");
 # print the number of sites found
 nrow(njcl)
@@ -202,7 +202,7 @@ We can also retrieve the actual measurements for a specific location.
 ```@example NJchloride
 # Get narrow profile results for a specific monitoring location
 results, response = WaterData.results(
-    monitoring_location_identifier="USGS-01408029",
+    monitoring_location_id="USGS-01408029",
     characteristic="Chloride",
     activity_start_date_lower="2020-01-01"
 );

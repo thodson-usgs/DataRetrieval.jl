@@ -145,7 +145,7 @@ julia> latest_dv, _ = WaterData.latest_daily(
 julia> samples, samples_response = WaterData.samples(
            service="results",
            profile="narrow",
-           monitoring_location_identifier="USGS-05288705",
+           monitoring_location_id="USGS-05288705",
            activity_start_date_lower="2024-10-01",
            activity_start_date_upper="2025-04-24",
        )

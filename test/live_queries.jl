@@ -186,7 +186,7 @@ nonmissing(T) = Base.nonmissingtype(T)
 # the samples and WQP functions, so the checks are filed under `WaterData.samples`.
 function pacific_samples_resolve(location, zone)
     df, _ = WaterData.samples(service="results", profile="fullphyschem",
-                              monitoring_location_identifier=location)
+                              monitoring_location_id=location)
     out = DataRetrieval._attach_datetime_columns(df)
     timed = out[.!ismissing.(out.Activity_StartTime), :]
     zone in timed.Activity_StartTimeZone || return "no row has zone $zone"
@@ -452,27 +452,30 @@ const SMOKE_QUERIES = SmokeQuery[
         frame("stateAbbrev", "stateName"; min_rows=50)),
     SmokeQuery(WaterData.samples,
         () -> WaterData.samples(service="locations", profile="count",
-                                monitoring_location_identifier=SAMPLES_SITE),
+                                monitoring_location_id=SAMPLES_SITE),
         frame("recordCount")),
+    SmokeQuery(WaterData.samples_summary,
+        () -> WaterData.samples_summary(monitoring_location_id=SAMPLES_SITE),
+        frame("monitoringLocationIdentifier", "characteristic", "resultCount", "firstActivity")),
     SmokeQuery(WaterData.results,
         () -> WaterData.results(profile="narrow",
-                                monitoring_location_identifier=SAMPLES_SITE,
+                                monitoring_location_id=SAMPLES_SITE,
                                 activity_start_date_lower="2024-10-01",
                                 activity_start_date_upper="2024-10-31"),
         frame("Location_Identifier", "Activity_ActivityIdentifier")),
     SmokeQuery(WaterData.locations,
-        () -> WaterData.locations(monitoring_location_identifier=SAMPLES_SITE),
+        () -> WaterData.locations(monitoring_location_id=SAMPLES_SITE),
         frame("Location_Identifier", "Location_Latitude")),
     SmokeQuery(WaterData.activities,
-        () -> WaterData.activities(monitoring_location_identifier=SAMPLES_SITE,
+        () -> WaterData.activities(monitoring_location_id=SAMPLES_SITE,
                                    activity_start_date_lower="2024-10-01",
                                    activity_start_date_upper="2024-12-31"),
         frame("Location_Identifier", "Activity_ActivityIdentifier")),
     SmokeQuery(WaterData.projects,
-        () -> WaterData.projects(monitoring_location_identifier=SAMPLES_SITE),
+        () -> WaterData.projects(monitoring_location_id=SAMPLES_SITE),
         frame("Project_Identifier")),
     SmokeQuery(WaterData.organizations,
-        () -> WaterData.organizations(profile="count", state_fips="US:01"),
+        () -> WaterData.organizations(profile="count", state_code="US:01"),
         frame("recordCount")),
 
     SmokeQuery(WaterData.samples,

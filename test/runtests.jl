@@ -33,6 +33,8 @@ if GROUP in ("offline", "all")
                 include("wqp_tests.jl")
                 include("waterdata_tests.jl")
                 include("waterdata_collections_tests.jl")
+                include("samples_tests.jl")
+                include("statistics_tests.jl")
                 include("states_tests.jl")
                 include("ogc_dates_tests.jl")
                 include("ogc_filters_tests.jl")
@@ -54,6 +56,7 @@ if GROUP in ("offline", "all")
                 # Last: loading GeoDataFrames switches on its extensions for later tests.
                 include("nldi_geo_tests.jl")
                 include("ogc_geo_tests.jl")
+                include("statistics_geo_tests.jl")
             end
         end
     end

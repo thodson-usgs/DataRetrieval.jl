@@ -42,7 +42,7 @@ Use this quick guide to select the right DataRetrieval.jl function family:
 2. Daily USGS data: `WaterData.daily` / `WaterData.latest_daily` (see [Examples](examples.md#Examining-Site-01491000))
 3. Discrete USGS groundwater field measurements: `WaterData.field_measurements`
 4. Water Quality Portal data: `WQP.data` / `WQP.results` (see [Examples](examples.md#Water-Quality-Portal-(WQP)-/-Samples-API-Examples))
-5. USGS discrete samples-data: `WaterData.samples` (see [Examples](examples.md#Retrieving-Water-Quality-Results))
+5. USGS discrete samples-data: `WaterData.samples` and `WaterData.samples_summary` (see [Examples](examples.md#Retrieving-Water-Quality-Results))
 6. USGS time-series metadata: `WaterData.series_metadata`
 7. NLDI discovery and hydrography: `NLDI.search`, `NLDI.features`, `NLDI.flowlines`, `NLDI.basin`
 8. Daily statistics: `WaterData.stats_por`, `WaterData.stats_date_range`
