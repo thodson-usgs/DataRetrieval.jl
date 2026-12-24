@@ -9,6 +9,7 @@
 # Parquet reader until a file is read.
 
 import ..HTTPStatusError, ..ResultTooLarge, .._max_result_size, .._format_size,
+       .._auto_routing,
        .._parse_http_datetime, .._report_page, .._published_files_url
 
 """
@@ -168,10 +169,12 @@ function _with_remedy(fetch, remedy::AbstractString)
     end
 end
 
-# The call that does without the files. The API getters have no `state` argument.
-_api_remedy(q::BulkQuery) =
-    "To page the API instead, call WaterData.$(q.collection) with the same arguments" *
-    (_by_location(q) ? ", but state_code instead of state." : ".")
+# The call that does without the files. The API getters have no `state` argument, and with
+# `auto_routing` they could read the files again.
+_api_remedy(q::BulkQuery) = string(
+    "To page the API instead, call WaterData.$(q.collection) with the same arguments",
+    _by_location(q) ? ", but state_code instead of state" : "",
+    _auto_routing(adapter=:waterdata) ? ", and with the auto_routing setting off." : ".")
 
 # ── What the files lack ──────────────────────────────────────────────────────
 

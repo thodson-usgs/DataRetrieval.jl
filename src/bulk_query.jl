@@ -122,8 +122,8 @@ end
 _needs_historical(q::BulkQuery) =
     q.layout.has_historical && (q.start === nothing || q.start < q.now - _CURRENT_WINDOW)
 
-# Whether one API request cannot cover the query's `time`. The limit has a day's margin,
-# because the API measures an open end from its own clock.
+# Whether one API request cannot cover the query's `time`. An open end is a day from now,
+# because the API measures it from its own clock.
 _needs_windows(q::BulkQuery) =
     q.layout.max_days !== nothing &&
-    (q.start === nothing || something(q.stop, q.now) - q.start > Day(q.layout.max_days - 1))
+    (q.start === nothing || something(q.stop, q.now + Day(1)) - q.start > Day(q.layout.max_days))

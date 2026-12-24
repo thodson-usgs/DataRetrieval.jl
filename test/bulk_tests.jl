@@ -179,6 +179,18 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
             end
         end
 
+        @testset "an empty filter list filters nothing" begin
+            # As on the API path, which drops an empty list from the request.
+            for name in (:parameter_code, :approval_status)
+                with_fake() do fake
+                    bk_daily!(fake, [bp_row(time=Date(2020, 1, 1), value="1")])
+                    bk_api!(fake)
+                    df, _ = daily(; monitoring_location_id="USGS-01", skip_geometry=true, name => String[])
+                    @test nrow(df) == 1
+                end
+            end
+        end
+
         @testset "a text column null in the changed rows keeps its type" begin
             with_fake() do fake
                 bk_daily!(fake, [bp_row(time=Date(2020, 1, 1), value="1")])

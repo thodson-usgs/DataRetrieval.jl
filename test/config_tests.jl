@@ -53,6 +53,7 @@ function resolved_settings()
             snapshot[(adapter, :base_url)] = CFG._base_url(; adapter)
             snapshot[(adapter, :api_version)] = CFG._api_version(; adapter)
             snapshot[(adapter, :max_result_size)] = CFG._max_result_size(; adapter)
+            snapshot[(adapter, :auto_routing)] = CFG._auto_routing(; adapter)
         end
     end
     return snapshot
@@ -995,6 +996,43 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         with_file("", "API_USGS_API_VERSION" => "v0") do _
             msg = config_error(() -> CFG._api_version(adapter=:waterdata))
             @test msg !== nothing && occursin("table of the file", msg)
+        end
+    end
+
+    @testset "auto_routing is false unless code or the adapter's table sets it" begin
+        without_file() do
+            @test CFG._auto_routing(adapter=:waterdata) === false
+        end
+        with_file("[waterdata]\nauto_routing = true\n") do _
+            @test CFG._auto_routing(adapter=:waterdata) === true
+            with_config(Configuration(:waterdata; auto_routing=false)) do
+                @test CFG._auto_routing(adapter=:waterdata) === false
+            end
+            @test CFG._auto_routing(adapter=:waterdata) === true
+        end
+    end
+
+    @testset "show_configuration reports auto_routing" begin
+        with_file("[waterdata]\nauto_routing = true\n") do _
+            @test occursin(r"auto_routing\s+true", split(report(), "adapter overrides"; limit=2)[2])
+        end
+    end
+
+    @testset "auto_routing must be a bool" begin
+        for value in ("auto", "true", 1)
+            msg = config_error(() -> Configuration(:waterdata; auto_routing=value))
+            @test msg !== nothing && occursin("a bool", msg)
+        end
+        with_file("[waterdata]\nauto_routing = \"true\"\n") do _
+            msg = config_error(() -> CFG._auto_routing(adapter=:waterdata))
+            @test msg !== nothing && occursin("a bool", msg)
+        end
+    end
+
+    @testset "auto_routing is refused from the environment" begin
+        with_file("", "API_USGS_AUTO_ROUTING" => "true") do _
+            msg = config_error(() -> CFG._auto_routing(adapter=:waterdata))
+            @test msg !== nothing && occursin("API_USGS_AUTO_ROUTING", msg)
         end
     end
 

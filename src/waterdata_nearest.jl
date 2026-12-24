@@ -397,8 +397,8 @@ function nearest_continuous(targets; window="PT7M30S", on_tie=:first, kwargs...)
     properties = _nearest_properties(get(kwargs, :properties, nothing))
     properties === nothing || push!(args, :properties => properties)
     df, meta = try
-        continuous(; args..., filter=_nearest_filter(selector.targets, selector.window),
-                   filter_lang="cql-text")
+        _collection_get("continuous"; args..., filter_lang="cql-text",
+                        filter=_nearest_filter(selector.targets, selector.window))
     catch e
         e isa FanOutInterrupted && e.call isa FanOut && throw(_shaped_interruption(e, selector))
         rethrow()
