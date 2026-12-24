@@ -249,5 +249,5 @@ function _expand_percentiles(df::DataFrame)
     return select(out, order; copycols=false)
 end
 
-_computation_note(df, i) = "id" in names(df) || !("computation_id" in names(df)) ? "" :
-                           string(" (computation_id ", df.computation_id[i], ")")
+_computation_note(df, i) = "computation_id" in names(df) ?
+                           string(" (computation_id ", df.computation_id[i], ")") : ""

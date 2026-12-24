@@ -218,6 +218,18 @@ _stats_data(; values, parameter_code="00060", series="ts-1", statistic=("00003",
         end
     end
 
+    @testset "a location with no data is one row of its properties" begin
+        # Python raises AttributeError for a body in which no feature has any values
+        # (python-bugs.md, ticket 10).
+        with_fake() do fake
+            queue!(fake, _stats_reply(_stats_body(_stats_feature("USGS-01"; data=[]))))
+            df, _ = WaterData.stats_por(monitoring_location_id="USGS-01")
+            @test df.monitoring_location_id == ["USGS-01"]
+            @test all(ismissing, df.parameter_code)
+            @test "computation" ∉ names(df)
+        end
+    end
+
     @testset "the geometry is the coordinate list, and a feature without one has none" begin
         data = [_stats_data(; values=[Dict("computation" => "median", "value" => "1.0")])]
         with_fake() do fake
