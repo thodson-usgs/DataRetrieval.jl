@@ -85,8 +85,20 @@ function _progress_output(stream::IO, shown::Union{Nothing,Bool})
     shown === false && return false, nothing
     _is_tty(stream) && return true, nothing
     logger = current_logger()
-    min_enabled_level(logger) <= ProgressLevel && return false, logger
+    _takes_progress(logger) && return false, logger
     return something(shown, _is_jupyter(stream)), nothing
+end
+
+# Whether `logger` takes the progress records of this file. One that filters by module can take
+# their level and still refuse them. A filter that throws refuses them too.
+function _takes_progress(logger::AbstractLogger)
+    try
+        return min_enabled_level(logger) <= ProgressLevel &&
+               shouldlog(logger, ProgressLevel, @__MODULE__, :progress, uuid4())
+    catch e
+        e isa InterruptException && rethrow()
+        return false
+    end
 end
 
 # Whether asking for an API key is advice this caller can act on: only the host that

@@ -6,7 +6,7 @@ import DataFrames
 import DataFrames: DataFrame, nrow
 import CSV
 using Dates
-using Logging: AbstractLogger, current_logger, min_enabled_level, with_logger
+using Logging: AbstractLogger, current_logger, min_enabled_level, shouldlog, with_logger
 using ProgressLogging: ProgressLevel, @logprogress
 using UUIDs: UUID, uuid4
 

@@ -25,6 +25,15 @@ function Logging.handle_message(l::PgBrokenLogger, args...; progress, _...)
     error("the logger is broken")
 end
 
+# A logger that takes the level of progress records, and asks `filter` which modules it logs.
+struct PgFilteredLogger <: AbstractLogger
+    filter::Any
+end
+Logging.min_enabled_level(::PgFilteredLogger) = ProgressLevel
+Logging.shouldlog(l::PgFilteredLogger, _level, _module, _...) = l.filter(_module)
+Logging.catch_exceptions(::PgFilteredLogger) = false
+Logging.handle_message(::PgFilteredLogger, args...; _...) = error("no record was expected")
+
 const PG_SITES = ["USGS-$(lpad(i, 8, '0'))" for i in 1:3]
 # A page with one record; `next` links it to another page.
 pg_page(; next=nothing) = reply(JSON.json(Dict("type" => "FeatureCollection",
@@ -200,6 +209,15 @@ end
         logger = PgLogger()
         @test occursin(drawn, pg_shown(FakeTTY, logger; progress=true))
         @test isempty(logger.logs)
+    end
+
+    @testset "a logger that filters the records out leaves the status line" begin
+        for filter in (!=(DataRetrieval), _ -> error("the filter is broken"))
+            logger = PgFilteredLogger(filter)
+            @test occursin(drawn, pg_shown(identity, logger; progress=true))
+            @test occursin(drawn, pg_shown(pg_notebook, logger))
+            @test isempty(pg_shown(identity, logger))
+        end
     end
 
     @testset "a Jupyter notebook draws the status line when its logger takes no records" begin

@@ -96,19 +96,14 @@ the same text under the cell:
 
 - Pluto shows it with a progress bar. The bar gives the fraction of the pieces that are done.
   For a query of one piece it stays at 0% until the end, because the number of pages is not
-  known.
+  known. A `bulk_*` query adds pieces as it finds what to read, so its bar can move back.
 - Jupyter and VS Code notebooks show the status line.
 
+A script or a CI log shows nothing.
+
 Pluto draws the bar from [ProgressLogging.jl](https://github.com/JuliaLogging/ProgressLogging.jl)
-records, which have the level `LogLevel(-1)`. When `stderr` is not a terminal, they go to any
-current logger that takes this level. To see bars in Jupyter, set such a logger:
-
-```julia
-using Logging, TerminalLoggers      # add TerminalLoggers first
-global_logger(TerminalLogger())
-```
-
-Julia's default logger ignores this level, so a script or a CI log shows nothing.
+records, which have the level `LogLevel(-1)`. Without a terminal, any current logger that takes
+this level gets them in place of the status line. Julia's default logger does not take it.
 
 `with_config(Configuration(progress=false))` or `API_USGS_PROGRESS=0` turns all of this off.
 `progress=true` or `API_USGS_PROGRESS=1` also turns the status line on for a script or a log.

@@ -459,7 +459,7 @@ ticket,file,test,live,source,changed_by,status,julia_test,reason
 07,waterdata_progress_test.py,test_enabled_in_jupyter_kernel,,main,,ported,progress_tests.jl::a Jupyter notebook draws the status line when its logger takes no records,
 07,waterdata_progress_test.py,test_env_var_forces_off_even_on_tty,,main,,ported,fanout_tests.jl::the setting forces it off on a terminal and on off one,
 07,waterdata_progress_test.py,test_env_var_forces_on,,main,,ported,fanout_tests.jl::the setting forces it off on a terminal and on off one,
-07,waterdata_progress_test.py,test_env_var_off_overrides_jupyter_kernel,,main,,ported,"progress_tests.jl::the progress setting turns the records off, or draws the status line instead",
+07,waterdata_progress_test.py,test_env_var_off_overrides_jupyter_kernel,,main,,ported,progress_tests.jl::progress=false turns the records and the status line off,
 07,waterdata_progress_test.py,test_hint_fires_even_when_rate_limit_was_seen,,main,,ported,fanout_tests.jl::the API-key hint,
 07,waterdata_progress_test.py,test_missing_rate_limit_does_not_blank_last_known_value,,main,,ported,fanout_tests.jl::a missing rate limit does not blank the last value,
 07,waterdata_progress_test.py,test_nested_context_reuses_outer_reporter,,main,,ported,fanout_tests.jl::a nested context reuses the outer reporter,
