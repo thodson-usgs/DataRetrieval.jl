@@ -430,6 +430,25 @@ function bulk_against_api(bulk, api, id_column, start, locations=(; monitoring_l
     return problems
 end
 
+# The times of the continuous values that `time` selects at a gage with one every 15 minutes.
+function continuous_times(time)
+    df, _ = WaterData.continuous(; monitoring_location_id=BULK_SITE, parameter_code="00060",
+                                 time, skip_geometry=true)
+    return (times=sort!(collect(DateTime, skipmissing(df.time))), now=Dates.now(Dates.UTC))
+end
+
+# The service measures the day from its own clock, so the check allows an hour more.
+last_day_ok(r) = isempty(r.times) ? "no value in the last day" :
+    first(r.times) < r.now - Day(1) - Hour(1) ? "a value at $(first(r.times)), over a day ago" :
+    nothing
+
+# Both days of the range, up to the end of the second, and no value of the day after.
+const LIVE_DAYS = Date(2025, 6, 1):Day(1):Date(2025, 6, 2)
+live_days_ok(r) = unique(Date.(r.times)) != LIVE_DAYS ? "values on $(unique(Date.(r.times)))" :
+    last(r.times) < DateTime(2025, 6, 2, 23) ? "the last value is at $(last(r.times))" : nothing
+
+const NGWMN_DAYS = Date(2022, 1, 2):Day(1):Date(2022, 1, 3)
+
 # The layout of the published files, which USGS has not documented: the types the reader
 # relies on, and rows sorted by time in groups of 50,000 (shorter at the ends), from which a
 # filter on time skips the rest of a file. Nothing fails if the layout changes, but reads slow.
@@ -579,7 +598,8 @@ const SMOKE_QUERIES = SmokeQuery[
                             ["Delaware", "District of Columbia"]; skip_geometry=true),
         summary_check(union_ok); label="a list of states returns the union of its states"),
     SmokeQuery(WaterData.monitoring_locations,
-        () -> WaterData.monitoring_locations(state="DC", skip_geometry=true, limit=5),
+        () -> WaterData.monitoring_locations(state="DC", skip_geometry=true, limit=5,
+                                             no_paging=true),
         frame("monitoring_location_id", "state_name"); label="state as a postal code"),
     SmokeQuery(WaterData.daily,
         () -> union_of_rows(WaterData.daily, :approval_status, ["Approved", "Provisional"];
@@ -599,14 +619,19 @@ const SMOKE_QUERIES = SmokeQuery[
         label="a list value with an apostrophe folds into a text filter"),
     SmokeQuery(WaterData.daily,
         () -> WaterData.daily(monitoring_location_id=GAGE, parameter_code="00060",
-                              time=["2025-01-01", nothing], limit=5, skip_geometry=true),
+                              time=["2025-01-01", nothing], limit=5, skip_geometry=true,
+                              no_paging=true),
         frame(OGC_MONITORING_COLUMNS...); label="an open end of a time range"),
     SmokeQuery(WaterData.continuous,
         () -> WaterData.continuous(monitoring_location_id="USGS-06904500",
                                    parameter_code="00065",
                                    time=["2025-01-01T00:00:00-06:00", "2025-01-01T06:00:00-06:00"],
-                                   limit=5, skip_geometry=true),
+                                   skip_geometry=true),
         frame(OGC_MONITORING_COLUMNS...); label="a time with an offset"),
+    SmokeQuery(WaterData.continuous, () -> continuous_times(Day(1)), summary_check(last_day_ok);
+        label="a period that ends now"),
+    SmokeQuery(WaterData.continuous, () -> continuous_times(LIVE_DAYS), summary_check(live_days_ok);
+        label="a range of dates holds its whole last day"),
     SmokeQuery(WaterData.bulk_daily,
         () -> bulk_against_api(WaterData.bulk_daily, WaterData.daily, "daily_id", "2015-01-01"),
         no_problems; label="the bulk daily rows match the API's"),
@@ -635,7 +660,7 @@ const SMOKE_QUERIES = SmokeQuery[
     SmokeQuery(WaterData.data,
         () -> WaterData.data("monitoring-locations";
                 cql="{\"op\":\"=\",\"args\":[{\"property\":\"state_name\"},\"Delaware\"]}",
-                limit=5, skip_geometry=true),
+                limit=5, skip_geometry=true, no_paging=true),
         frame("monitoring_location_id", "state_name"); label="a CQL2 body"),
 
     # ── WaterData: statistics ─────────────────────────────────────────────────
@@ -816,8 +841,10 @@ const SMOKE_QUERIES = SmokeQuery[
         () -> NGWMN.sites(monitoring_location_id=["USGS-272838082142201", "MBMG-102486"],
                           skip_geometry=true),
         frame("monitoring_location_id", "state_name", "agency_code"; min_rows=2)),
+    # No `limit` on a query of NGWMN: it answers HTTP 500 in place of a last page that is full,
+    # such as the 35th page of 5 of the 175 sites in Wisconsin (seen 2026-12-24).
     SmokeQuery(NGWMN.sites,
-        () -> NGWMN.sites(state="55", limit=5),
+        () -> NGWMN.sites(state="55"),
         frame("monitoring_location_id", "state_name", "geometry"); label="a FIPS state"),
     SmokeQuery(NGWMN.sites, ngwmn_state_queryables, ngwmn_state_queryables_check;
         label="state queryables still diverge"),
@@ -829,8 +856,15 @@ const SMOKE_QUERIES = SmokeQuery[
                                "water_level_above_navd88_ft" => Float64))),
     SmokeQuery(NGWMN.water_level,
         () -> NGWMN.water_level(monitoring_location_id="USGS-272838082142201",
-                                datetime=[nothing, "2000-01-01"], limit=5),
+                                datetime=[nothing, "2000-01-01"]),
         frame("monitoring_location_id", "sample_time"); label="an open start"),
+    # This well has one value a day, at midnight, which the service leaves out at the exact
+    # start of an interval.
+    SmokeQuery(NGWMN.water_level,
+        () -> (times=NGWMN.water_level(monitoring_location_id="USGS-272838082142201",
+                                       datetime=NGWMN_DAYS)[1].sample_time,),
+        summary_check(r -> isequal(r.times, DateTime.(NGWMN_DAYS)) ? nothing : "got $(r.times)");
+        label="a range of dates holds its first and last days"),
     SmokeQuery(NGWMN.water_level, ngwmn_offsets_to_utc,
         typed_frame("monitoring_location_id", "sample_time"; types=Dict("sample_time" => DateTime));
         label="CODWR-1 across a daylight-saving change"),

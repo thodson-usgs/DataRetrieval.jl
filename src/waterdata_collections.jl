@@ -220,8 +220,11 @@ Every filter is a keyword argument named as in the service, and a list of values
 the rows of each value (it is sent as a CQL2 `in` predicate). `WaterData.queryables(collection)`
 lists the filters of a collection; an argument the collection does not take throws an
 `ArgumentError`. A time filter (`time`, `last_modified`, `begin`, `end`) takes a `Date`, a
-`DateTime`, an ISO 8601 string, a start and an end (`["2024-01-01", nothing]`) or a duration
-(`"P7D"`). `begin` and `end` are Julia keywords, so write them `var"begin"="2024-01-01"`.
+`DateTime`, an ISO 8601 string, a start and an end (`["2024-01-01", nothing]`), a range of
+days (`Date(2024, 1, 1):Day(1):Date(2024, 1, 31)`) or a period that ends now (`Day(7)`, or
+the ISO 8601 duration `"P7D"`). Times are UTC. A `Date` is midnight, except that a range of
+days includes the whole of its last one. `begin` and `end` are Julia keywords, so write them
+`var"begin"="2024-01-01"`.
 
 Arguments that shape the query rather than filter it:
 

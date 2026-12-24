@@ -354,7 +354,7 @@ function run_together!(calls::FanOut...; whole, gate::Union{Nothing,Gate}=nothin
 end
 
 function _run_chunks!(calls, whole, gate::Gate, reporter::ProgressReporter)
-    set_chunks!(reporter, length(whole))
+    set_chunks!(reporter, length(whole), completed_chunks(whole))
     report() = start_chunk!(reporter, completed_chunks(whole))
     ex, tasks = Executor(gate), Tuple{FanOut,Task}[]
     # The place, in order, of the first chunk whose failure a resume cannot fix.

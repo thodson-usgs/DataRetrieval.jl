@@ -182,8 +182,21 @@ julia> df, _ = WaterData.monitoring_locations(state_name=["Delaware", "District 
 argument that a collection does not take throws before any request is sent;
 `WaterData.queryables("daily")` lists the filters of a collection.
 A date argument takes a `Date`, a `DateTime`, an ISO 8601 string, a start and an end
-(`["2024-01-01", nothing]`) or a duration (`"P7D"`); an unreadable one raises before
-any request is sent.
+(`["2024-01-01", nothing]`), a range of days or a period that ends now. An unreadable one
+raises before any request is sent.
+
+```julia
+julia> using Dates
+
+julia> gage = "USGS-06904500";
+
+# The last seven days, as time="P7D" gives them
+julia> df, _ = WaterData.continuous(monitoring_location_id=gage, time=Day(7))
+
+# Every value of January, the 31st included, in UTC
+julia> df, _ = WaterData.continuous(monitoring_location_id=gage,
+                                    time=Date(2024, 1, 1):Day(1):Date(2024, 1, 31))
+```
 
 Each function returns a `DataFrame` and a `Metadata` with the request URL, the
 elapsed time in seconds and the response headers:
