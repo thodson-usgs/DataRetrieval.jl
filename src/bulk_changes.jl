@@ -128,11 +128,13 @@ function _change_requests(q::BulkQuery, cutoffs, starts; without_file=String[], 
 end
 
 # The query's `time` in windows that one request can cover, newest first. An open end is a day
-# from now, for a record newer than this clock, and an open start is the earliest of `starts`.
-# There is always one window, so the answer has the API's columns when no record is in it.
+# from now, for a record newer than this clock. An open start is the earliest of `starts`, or
+# one full window before the end if that is earlier, because the newest window is all that is
+# asked of a location whose first record is not known. There is always one window, so the
+# answer has the API's columns when no record is in it.
 function _change_windows(q::BulkQuery, starts)
     stop = something(q.stop, q.now + Day(1))
-    start = something(q.start, minimum(values(starts); init=stop))
+    start = something(q.start, minimum(values(starts); init=stop - Day(q.layout.max_days)))
     windows = Tuple{DateTime,DateTime}[]
     while isempty(windows) || stop > start
         from = max(min(start, stop), stop - Day(q.layout.max_days))
@@ -164,12 +166,13 @@ function _changes_call(q::BulkQuery, requests, request)
 end
 
 # The call for the first `time` of each series the query asks for (see `_first_records`), or
-# `nothing` when one request can cover the query's `time`.
+# `nothing` when one request can cover the query's `time`. A caller's `statistic_id` takes the
+# place of the collection's usual one, whose series can begin later.
 function _first_records_call(q::BulkQuery)
     _needs_windows(q) || return nothing
     columns = ["monitoring_location_id", "begin"]
     args = Pair{String,Any}["monitoring_location_id" => q.locations,
-                            "statistic_id" => q.layout.metadata_statistic,
+                            "statistic_id" => _lookup(q.fixed, "statistic_id", q.layout.metadata_statistic),
                             "properties" => columns, "skip_geometry" => true]
     append!(args, (f for f in q.fixed if first(f) == "parameter_code"))
     return _planned_call("time-series-metadata", "time_series_id", args; ssl_check=q.ssl_check,

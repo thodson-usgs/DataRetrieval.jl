@@ -316,6 +316,20 @@ end
         end
     end
 
+    @testset "resuming an interrupted batch keeps the finished downloads" begin
+        with_fake() do fake
+            links = ["https://x.example/A", "https://x.example/B"]
+            queue_search!(fake, search_body((feature("$(last(l)).exsa.rdb", l) for l in links)...))
+            queue!(fake, reply(BASIC_RDB); match=links[1], repeat=true)
+            queue!(fake, reply("down"; status=503), reply(BASIC_RDB); match=links[2])
+            err = try ratings(monitoring_location_id="USGS-1") catch e e end
+            @test err isa ServiceInterrupted && (err.completed, err.total) == (1, 2)
+            out, _ = resume!(err.call)
+            @test sort!(collect(keys(out))) == ["A.exsa.rdb", "B.exsa.rdb"]
+            @test count(r -> r.url == links[1], requests(fake)) == 1
+        end
+    end
+
     @testset "a rate-limited search is resumable" begin
         # (Python test_get_ratings_search_429_is_resumable)
         with_fake() do fake

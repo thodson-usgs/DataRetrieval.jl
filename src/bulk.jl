@@ -13,8 +13,8 @@
 #      records changes: a revision that an older `historical` lacks would be missed.
 #   4. Ask the API for what step 1 left out: older changes, a gap between a location's two
 #      files, and the whole query at locations without a usable file.
-#   5. Merge, keeping the API's copy of a record in both, then apply the filters on columns a
-#      revision can change.
+#   5. Merge the rows of the usable files with the API's, keeping the API's copy of a record
+#      in both, then apply the filters on columns a revision can change.
 #
 # Limits: the files hold no record id, so the result has none, and a record deleted from the
 # API is returned until its file is next written.
@@ -142,7 +142,13 @@ end
 # held twice. The last part is the API's answer.
 function _join_rows!(parts::Vector{DataFrame}, keeps, columns)
     length(parts) == 1 && return _sort_rows(parts[1][keeps[1], :], OGC_COLUMNS)
-    column(name) = reduce(vcat, [_kept(part, keep, name) for (part, keep) in zip(parts, keeps)])
+    # A part without rows is left out, because its type would widen the column: `time` of an
+    # empty answer is a `DateTime`, and of a daily file a `Date`.
+    function column(name)
+        pieces = [_kept(part, keep, name) for (part, keep) in zip(parts, keeps)]
+        filled = filter(!isempty, pieces)
+        return isempty(filled) ? last(pieces) : reduce(vcat, filled)
+    end
     order = _sort_order(DataFrame([n => column(n) for n in OGC_COLUMNS.sort_cols if n in columns];
                                   copycols=false), OGC_COLUMNS)
     merged = DataFrame()
@@ -249,11 +255,14 @@ function _run_bulk!(call::BulkCall)
     counted = Set(listed)
     reads = _FileRead[r for r in result(call.files) if r.file in counted]
 
+    usable = _complete_locations(reads)
     if !call.complete
-        append!(call.changes, _divided(q, _second_round(q, _complete_locations(reads), starts),
-                                       call.request))
+        append!(call.changes, _divided(q, _second_round(q, usable, starts), call.request))
         call.complete = true
     end
+    # The API answers the whole query at the other locations. It leaves out a record that no
+    # longer passes a filter, so the merge could not tell that a file's copy is stale.
+    filter!(r -> haskey(usable, r.file.monitoring_location_id), reads)
     run!(call.changes)
     api, changes = result(call.changes)
     append!(others, (r.metadata for r in result(call.files)))

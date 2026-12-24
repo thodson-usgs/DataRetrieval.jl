@@ -107,6 +107,27 @@ end
         @test nrow(read.rows) == 0 && read.stats === nothing
     end
 
+    @testset "a file damaged partway raises instead of losing the rows after it" begin
+        mktempdir() do dir
+            path = joinpath(dir, "file.parquet")
+            con = DUCKDB.DBInterface.connect(DUCKDB.DB)
+            DUCKDB.DBInterface.execute(con, """
+                COPY (SELECT 'a' AS time_series_id, DATE '1990-01-01' + (i // 10)::INT AS time,
+                             (random() * 100)::VARCHAR AS value, ['x'] AS qualifier,
+                             TIMESTAMPTZ '2026-11-21 04:00:00+00' AS last_modified
+                      FROM range(300000) t(i))
+                TO '$(escape_string(path))' (FORMAT parquet, ROW_GROUP_SIZE 50000, COMPRESSION zstd)""")
+            DUCKDB.DBInterface.close!(con)
+            all_rows() = nrow(WaterData._read_parquet_file(path, WaterData.ParquetFilter(dated=true)).rows)
+            @test all_rows() == 300_000
+            body = read(path)
+            at = round(Int, 0.7 * length(body))
+            body[at:at+2000] .= 0x55
+            write(path, body)
+            @test_throws ErrorException all_rows()
+        end
+    end
+
     @testset "a column name that is not an identifier is refused" begin
         @test_throws ArgumentError bp_read([bp_row(time=Date(2020, 1, 1), value="1")];
                                            equals=["x\" OR 1=1 --" => ["a"]])

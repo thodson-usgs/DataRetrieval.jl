@@ -512,6 +512,23 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
             end
         end
 
+        @testset "a location with one of its files missing is read from the API alone" begin
+            # The API leaves out a record that no longer passes the filter, so the copy in the
+            # file that is there would be returned as if it still did.
+            with_fake() do fake
+                bk_catalog!(fake, bk_item("USGS-01", "continuous"))
+                bk_absent!(fake, bk_url("USGS-01", "continuous"))
+                bk_file!(fake, bk_url("USGS-01", "continuous", "-hot"),
+                         [bp_row(time=DateTime(2026, 6, 27), value="1", approval="Provisional")]; dated=false)
+                queue!(fake, bk_page(bk_feature(time="2026-06-28T00:00:00+00:00", approval="Provisional"));
+                       match=r"continuous/items.*approval_status=Provisional")
+                bk_api!(fake; collection="continuous")
+                df, _ = continuous(monitoring_location_id="USGS-01", approval_status="Provisional",
+                                   time="2026-01-01/2026-08-01", skip_geometry=true)
+                @test df.time == [DateTime(2026, 6, 28)]
+            end
+        end
+
         @testset "a location whose file is empty gets the whole query" begin
             with_fake() do fake
                 bk_daily!(fake, NamedTuple[])
@@ -585,12 +602,30 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
             end
         end
 
+        @testset "the first records asked for are those of the caller's statistic" begin
+            for (given, asked) in ((nothing, "00011"), ("00001", "00001"))
+                with_fake() do fake
+                    from_2010!(fake); first_2010!(fake)
+                    continuous(monitoring_location_id="USGS-01", statistic_id=given, skip_geometry=true)
+                    first_records = only(filter(r -> occursin("time-series-metadata", r.url), requests(fake)))
+                    @test query_params(first_records)["statistic_id"] == asked
+                end
+            end
+        end
+
         @testset "a window names only the locations whose records reach it" begin
             q = bk_query("continuous", ["OLD-1", "NEW-1"]; time="../2026-12-20")
             starts = Dict("OLD-1" => DateTime(2019), "NEW-1" => DateTime(2026))
             cutoffs = Dict(id => bk_instant(DateTime(2026, 12, 20)) for id in keys(starts))
             sent = BK._change_requests(q, cutoffs, starts)
             @test [last(first(args)) for args in sent] == [["NEW-1", "OLD-1"], ["OLD-1"], ["OLD-1"]]
+        end
+
+        @testset "an open start gives a location of unknown first record a full window" begin
+            q = bk_query("continuous", ["NEW-1", "UNKNOWN-1"])
+            newest = (q.now + Day(1) - Day(1100), q.now + Day(1))
+            @test BK._change_windows(q, Dict("NEW-1" => q.now - Day(10))) == [newest]
+            @test BK._change_windows(q, Dict{String,DateTime}()) == [newest]
         end
 
         @testset "a time before every record still sends a request" begin
