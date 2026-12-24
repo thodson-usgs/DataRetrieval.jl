@@ -119,7 +119,7 @@ nldi_requests(fake) = [r.full_url for r in requests(fake)]
             @test df isa DataFrame
             @test nrow(df) == length(JSON.parsefile(joinpath(@__DIR__, "fixtures", fixture))["features"])
             @test meta isa Metadata
-            @test meta.url == NLDI_URL * path
+            @test metadata(df, "url") == meta.url == NLDI_URL * path
         end
     end
     end
@@ -223,7 +223,7 @@ nldi_requests(fake) = [r.full_url for r in requests(fake)]
                 @test df isa DataFrame
                 @test nrow(df) == 0
                 @test "geometry" in names(df)
-                @test meta.url == NLDI_URL * "/WQP"
+                @test metadata(df, "url") == meta.url == NLDI_URL * "/WQP"
                 json, _ = NLDI.features_by_data_source("WQP"; as_json=true)
                 @test isempty(json)
             end

@@ -108,7 +108,7 @@ end
                                   "mimeType" => "csv"]
         @test size(df) == (5, 65)
         @test meta isa Metadata
-        @test meta.url == req.full_url
+        @test metadata(df, "url") == meta.url == req.full_url
         @test meta.elapsed >= 0
         @test meta["mock_header"] == "value"
         @test meta.comment === nothing
@@ -166,7 +166,7 @@ end
             # Only results get UTC columns and a sort: the rest are returned as parsed.
             @test isequal(df, DataRetrieval._read_code_csv(read_fixture(fixture)))
             @test !any(endswith("DateTime"), names(df))
-            @test meta.url == req.full_url
+            @test metadata(df, "url") == meta.url == req.full_url
         end
     end
 

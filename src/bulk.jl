@@ -289,7 +289,8 @@ function _run_bulk!(call::BulkCall)
     # Nothing after this sends a request, so nothing can interrupt it. Let the merge release
     # the files' rows as it goes.
     empty!(call.files.completed)
-    return _merge_bulk!(q, reads, api, items), _bulk_metadata(searched, others, changes)
+    return _annotated(_merge_bulk!(q, reads, api, items), _bulk_metadata(searched, others, changes),
+                      OGC_COLUMNS.unit_cols)
 end
 
 # The requests for what the first round left out, once the files are read.
@@ -327,6 +328,9 @@ const _BULK_ARGUMENTS = """
 - `ssl_check`: verify the server's TLS certificate."""
 
 const _BULK_NOTES = """
+As on the API's results, `metadata(df, "url")` is the URL in `metadata`, and
+`colmetadata(df, :value, "unit")` is the unit of the values when they all have the same.
+
 When a record has changed since its file was written, for example from `"Provisional"` to
 `"Approved"`, the API's version is returned. A record deleted from the API is still returned
 until its file is next written, which can take weeks. A `value` that is not a number is

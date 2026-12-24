@@ -29,6 +29,7 @@
             @test names(df) == ["huc12_id", "year_month", "pswdgw_mgd", "pswdsw_mgd", "pswdtot_mgd"]
             @test nrow(df) == 3
             @test startswith(only(requests(fake)).url, base)
+            @test metadata(df, "url") == md.url == only(requests(fake)).full_url
         end
     end
 

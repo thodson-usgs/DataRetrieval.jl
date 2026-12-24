@@ -8,7 +8,7 @@ activities, detection limits, habitat metrics, project weights, and activity met
 module WQP
 
 # Import internal utilities from the parent module
-import .._header, .._metadata, .._read_code_csv, .._require_one_of
+import .._header, .._metadata, .._annotated, .._read_code_csv, .._require_one_of
 import .._GATEWAY_STATUSES, .._refuse_credential_keywords, .._base_url
 import .._attach_datetime_columns
 import .._custom_get as _transport_get
@@ -333,7 +333,7 @@ function _generic_call(service, query_params; legacy=true, ssl_check=true)
     df = _read_code_csv(reply.body)
     # Only results document the appended UTC columns and the activity-start sort.
     svc == "Result" && (df = _attach_datetime_columns(df))
-    return df, _metadata(reply)
+    return _annotated(df, _metadata(reply))
 end
 
 const LEGACY_WARNING_SHOWN = Ref(false)

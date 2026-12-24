@@ -13,7 +13,7 @@ _plan_ogc(args, request; adapter::Symbol) =
 function _canonical_url(request, args)
     try
         req = request(args)
-        return _url_with_query(req.url, req.query)
+        return _safe_url(_url_with_query(req.url, req.query))
     catch e
         e isa URLTooLong || rethrow()
         return nothing

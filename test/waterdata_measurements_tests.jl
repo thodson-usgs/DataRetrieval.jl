@@ -98,8 +98,8 @@ end
 
 const _NEAREST_SITE = "USGS-02238500"
 
-# A page of continuous observations: `(time, value)` rows for a site, or
-# `(time, value, site)` for several.
+# A page of continuous observations: `(time, value)` rows for a site, `(time, value, site)`
+# for several, and `(time, value, site, unit)` for several units.
 function _nearest_page(rows; site=_NEAREST_SITE)
     # an id of its own for every row, as the service gives, or joining the pieces of a
     # split query would take the rows for repeats
@@ -107,7 +107,8 @@ function _nearest_page(rows; site=_NEAREST_SITE)
                      "geometry" => nothing,
                      "properties" => Dict("monitoring_location_id" => length(r) > 2 ? r[3] : site,
                                           "parameter_code" => "00060", "time" => r[1],
-                                          "value" => string(r[2])))
+                                          "value" => string(r[2]),
+                                          "unit_of_measure" => length(r) > 3 ? r[4] : "ft^3/s"))
                 for (i, r) in enumerate(rows)]
     return JSON.json(Dict("type" => "FeatureCollection", "features" => features, "links" => []))
 end
@@ -531,6 +532,21 @@ end
                 @test occursin("report the response", e.message)
                 @test !isretryable(e)
             end
+        end
+    end
+
+    @testset "the table carries its URL, and the unit of the rows it has" begin
+        # The row between the targets is in another unit, and is not in the result.
+        site, other = _NEAREST_SITE, "m^3/s"
+        rows = [("2023-06-15T10:30:00Z", 1, site), ("2023-06-15T10:36:00Z", 2, site, other),
+                ("2023-06-15T10:45:00Z", 3, site)]
+        with_fake() do fake
+            _nearest_serve!(fake, rows)
+            df, meta = WaterData.nearest_continuous(["2023-06-15T10:30:00Z", "2023-06-15T10:45:00Z"];
+                                                    monitoring_location_id=site)
+            @test df.value == [1.0, 3.0]
+            @test metadata(df, "url") == meta.url
+            @test colmetadata(df, :value, "unit") == "ft^3/s"
         end
     end
 

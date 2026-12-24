@@ -15,7 +15,7 @@ import CSV
 using Dates
 
 # Import internal utilities from the parent module
-import .._query_value, .._header, .._metadata,
+import .._query_value, .._header, .._metadata, .._annotated,
        .._paginate, .._resolve_next_url, .._read_code_csv,
        ..OgcDialect, .._ogc_args, .._ogc_request, .._ogc_cql_request, .._send_ogc,
        .._send_ogc_next, .._feature_page, .._finalize_ogc, .._result_mode, ..OgcColumns
@@ -57,7 +57,7 @@ const _JSON_ARRAYS = ("qualifier",)
 # take it, as the API parameter it filters on.
 const _STATE_NAME = (to="name", into="state_name", reject=("state_code", "state_name"))
 
-# Which result columns are times and numbers, and how rows are sorted. `construction_date`
+# Which result columns are times, numbers and units, and how rows are sorted. `construction_date`
 # is deliberately not a time: the service sends it at day, month or year precision
 # (`19950812`, `199508`, `2005`), which no one time parse keeps, so it stays as sent.
 const OGC_COLUMNS = OgcColumns(
@@ -65,7 +65,8 @@ const OGC_COLUMNS = OgcColumns(
   numerical_cols=Set(["altitude", "altitude_accuracy", "contributing_drainage_area",
                       "drainage_area", "hole_constructed_depth", "value",
                       "well_constructed_depth"]),
-  sort_cols=["time", "monitoring_location_id"])
+  sort_cols=["time", "monitoring_location_id"],
+  unit_cols=Dict("value" => "unit_of_measure"))
 
 const METADATA_COLLECTIONS = Set(keys(_OUTPUT_ID_BY_REFERENCE))
 

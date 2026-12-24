@@ -15,7 +15,7 @@ import JSON
 import DataFrames: DataFrame
 
 # Import internal utilities from the parent module
-import .._metadata, .._GATEWAY_STATUSES, .._base_url
+import .._metadata, .._annotated, .._GATEWAY_STATUSES, .._base_url
 import .._custom_get as _transport_get
 
 _custom_get(url; kwargs...) = _transport_get(url; adapter=:nldi, kwargs...)
@@ -339,7 +339,8 @@ end
 
 function _query_features(url, query, as_json, what)
     feature_collection, meta = _query_nldi(url, query, what)
-    return (as_json ? feature_collection : _features_to_df(feature_collection)), meta
+    as_json && return feature_collection, meta
+    return _annotated(_features_to_df(feature_collection), meta)
 end
 
 function _features_to_df(feature_collection)

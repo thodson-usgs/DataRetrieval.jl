@@ -20,7 +20,7 @@ import HTTP
 import JSON
 
 import .._request as _transport_request, .._resolve_next_url, .._read_code_csv,
-       .._paginate, .._combine_chunks, .._nwdc_url, .._render_options,
+       .._paginate, .._combine_chunks, .._annotated, .._nwdc_url, .._render_options,
        .._require_exactly_one, .._UNVERIFIED_TLS_WARNING, ..NWDC_URL
 import ..to_state, ..FanOut, ..resume!, ..DataRetrievalError, ..LinkError, ..PaginationError
 
@@ -276,8 +276,8 @@ function wateruse(; model::AbstractString, variable=nothing, state=nothing, coun
     ssl_check || @warn _UNVERIFIED_TLS_WARNING
     call = FanOut(locations,
                   location -> _fetch_location(url, query, location, host, ssl_check);
-                  finalize=_combine_chunks, adapter=:nwdc, service="nwdc",
-                  default_concurrency=DEFAULT_CONCURRENT_REQUESTS)
+                  finalize=results -> _annotated(_combine_chunks(results)...),
+                  adapter=:nwdc, service="nwdc", default_concurrency=DEFAULT_CONCURRENT_REQUESTS)
     return resume!(call)
 end
 

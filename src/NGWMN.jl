@@ -142,7 +142,8 @@ target_chunks=8))` splits one that would fit.
 - `convert_type`: `false` returns the times and numbers as the service sent them.
 - `ssl_check`: `false` skips certificate checks (it warns).
 
-Returns a `DataFrame` and a `Metadata`.
+Returns a `DataFrame` and a `Metadata`. The request URL is on the table too, as
+`metadata(df, "url")`.
 """
 
 """

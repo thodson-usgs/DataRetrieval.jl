@@ -30,17 +30,19 @@
 import DataFrames: AbstractDataFrame, rename!, select, Not
 
 """
-    OgcColumns(; time_cols, numerical_cols, sort_cols)
+    OgcColumns(; time_cols, numerical_cols, sort_cols, unit_cols)
 
 What a service says about the columns of its results: `time_cols` are read as times,
 `numerical_cols` as numbers (always floating point), and rows are sorted by `sort_cols`
-in order of priority, when the first of them is a column of the result. Column names
-are snake_case (see `_to_snake_case`), which is how a result names them.
+in order of priority, when the first of them is a column of the result. `unit_cols` maps a
+column of values to the column with the unit of each. Column names are snake_case (see
+`_to_snake_case`), which is how a result names them.
 """
 Base.@kwdef struct OgcColumns
     time_cols::Set{String} = Set{String}()
     numerical_cols::Set{String} = Set{String}()
     sort_cols::Vector{String} = String[]
+    unit_cols::Dict{String,String} = Dict{String,String}()
 end
 
 # ── The kind of result ───────────────────────────────────────────────────────
@@ -404,7 +406,8 @@ The one place the result of an OGC call is shaped, from the joined pages `frame`
 5. rows are sorted by `columns.sort_cols`, and cut to `max_rows` if that is given;
 6. `geometry` is dropped, or kept as the GeoJSON coordinate lists, or (with GeoDataFrames
    loaded) GeoInterface geometries with `id` and `geometry` first and the CRS EPSG:4326 on
-   the frame.
+   the frame;
+7. the frame gets its URL and the units of `columns.unit_cols` ([`_annotated`](@ref)).
 
 `mode` is the [`OgcResultMode`](@ref) the pages were parsed with. `max_rows` applies to
 the combined frame, so it bounds the total however the result was paged.
@@ -425,5 +428,6 @@ function _finalize_ogc(frame::DataFrame, meta::Metadata; mode::OgcResultMode,
     df = _arrange_cols(_shape_geometry(df, mode), properties, output_id; extra_id_cols, include_id)
     df = _sort_rows(df, columns)
     max_rows === nothing || (df = first(df, max_rows))
-    return (mode.geo ? Base.invokelatest(_with_crs, df) : df), meta
+    mode.geo && (df = Base.invokelatest(_with_crs, df))
+    return _annotated(df, meta, columns.unit_cols)
 end

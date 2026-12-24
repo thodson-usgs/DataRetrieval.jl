@@ -103,7 +103,7 @@ function codes(code_service; ssl_check=true)
                         query_params=["mimeType" => "application/json"],
                         ssl_check=ssl_check)
     parsed = JSON.parse(String(copy(reply.body)))
-    return DataFrame(get(parsed, "data", Any[])), _metadata(reply)
+    return _annotated(DataFrame(get(parsed, "data", Any[])), _metadata(reply))
 end
 
 # The CSV a Samples endpoint sends, as a table with identifier columns kept as text.
@@ -113,7 +113,7 @@ function _samples_csv(url::AbstractString, query; ssl_check::Bool)
     occursin("text/html", content_type) && throw(ArgumentError(
         "Received an HTML page instead of CSV data from the Samples service. " *
         "This usually means an error page or a service outage; retry later."))
-    return _read_code_csv(reply.body), _metadata(reply)
+    return _annotated(_read_code_csv(reply.body), _metadata(reply))
 end
 
 """

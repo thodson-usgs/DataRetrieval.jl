@@ -1104,6 +1104,25 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
             end
         end
 
+        @testset "the table carries its URL and unit, also after a resume" begin
+            # A changed record in another unit leaves the `value` column without one. A query
+            # that the API alone answers has the same URL as the others.
+            for (unit, from_file) in (("ft^3/s", true), ("m^3/s", true), ("ft^3/s", false))
+                with_fake() do fake
+                    bk_catalog!(fake, bk_item("USGS-01"))
+                    queue!(fake, reply("down"; status=503); match=bk_url("USGS-01"))
+                    from_file ? bk_file!(fake, bk_url("USGS-01"), [bp_row(time=Date(2020, 1, 1), value="1")]) :
+                                bk_absent!(fake, bk_url("USGS-01"))
+                    bk_api!(fake, bk_page(bk_feature(; time="2020-01-02", unit)))
+                    e = try daily(monitoring_location_id="USGS-01", skip_geometry=true) catch e e end
+                    df, m = resume!(e.call)
+                    @test nrow(df) == 1 + from_file
+                    @test metadata(df, "url") == m.url && occursin("/stac/v0/search", m.url)
+                    @test colmetadata(df, :value, "unit", nothing) == (unit == "ft^3/s" ? unit : nothing)
+                end
+            end
+        end
+
         @testset "metadata sums the time of the search, the files and the changes" begin
             @test BK._bulk_metadata(search, [file], changes).elapsed == 6
         end
