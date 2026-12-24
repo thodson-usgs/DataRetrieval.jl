@@ -53,7 +53,8 @@ would otherwise read as an empty result.
 - `approval_status` and `method_category` are applied after the changes are merged, because a
   revision can change them. The other filters are applied while a file is read, so they also
   save memory.
-- `time` takes a date or an interval, not a duration such as `"P7D"`.
+- `time` takes a date, an interval or a range of days such as
+  `Date(2024, 1, 1):Day(1):Date(2024, 1, 31)`, not a duration such as `"P7D"` or `Day(7)`.
 
 ## Let the package choose
 

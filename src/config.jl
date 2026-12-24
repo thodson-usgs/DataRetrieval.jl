@@ -337,7 +337,7 @@ left out inherits from the sources below the block; `nothing` ignores them.
 | `stac_api_key::String` | A second Water Data key, sent in place of `api_key` on the catalog and file requests (`/stac/` and `/stac-files/`). The service counts requests per key, so this keeps catalog searches and file downloads from using the quota of `api_key`. Without it, both use `api_key`. |
 | `concurrency::Integer` or `"unbounded"` | Most requests in flight at once. |
 | `retries::Integer` | Retries after a transient failure; `0` turns retrying off. |
-| `progress::Bool` | Whether to show progress; unset means automatic. |
+| `progress::Bool` | Whether to show progress. Unset means automatic: on a terminal and in a notebook, but not in a script or a log. |
 | `target_chunks::Integer` | Chunks a multi-value query is split into; each spends quota. |
 | `stall_timeout::Real` | Seconds without data before retrying stops; `0` for no limit. |
 | `base_url::String` | A service's root URL. Code only: neither the file nor the environment may set it. |

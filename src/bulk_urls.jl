@@ -131,8 +131,9 @@ quota of `api_key`; see the configuration guide.
 - `state`: a name, postal code or FIPS code, sent as `state_code`. It cannot be combined
   with `state_code` or `state_name`.
 - `time`: keep only locations whose records overlap this interval: an instant, an interval
-  string (`"start/end"`, `".."` for an open side) or a vector of two values with `nothing`
-  for an open side. A value without an offset is UTC. ISO 8601 durations are not supported.
+  string (`"start/end"`, `".."` for an open side), a vector of two values with `nothing`
+  for an open side, or a range of days, such as `Date(2024, 1, 1):Day(1):Date(2024, 1, 31)`.
+  A value without an offset is UTC. Durations (`"P7D"`, `Day(7)`) are not supported.
   This selects *files*; it does not trim the records inside them, so filter the rows when
   you read them.
 - `bbox`: `[xmin, ymin, xmax, ymax]` in longitude and latitude (EPSG:4326).
@@ -188,6 +189,6 @@ function bulk_urls(collection; monitoring_location_id=nothing, agency_code=nothi
     call = _catalog_call(collection; monitoring_location_id, agency_code, state, state_code,
                          state_name, county_code, county_name, site_type_code, site_type,
                          hydrologic_unit_code, time, bbox, user_filter=filter, limit,
-                         ssl_check, service_for_time="$collection Parquet file", finalize)
+                         ssl_check, finalize)
     return resume!(call)
 end
