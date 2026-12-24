@@ -152,6 +152,7 @@ function _with_retry(attempt::Function, policy::RetryPolicy)
             retryable && _should_retry(policy, tries, server_delay) || rethrow()
             delay = _backoff(policy, tries, server_delay)
             _allows_wait(policy, tries, delay, _now() - last_data, server_delay) || rethrow()
+            _report_retry(tries, delay)
             _sleep(delay)
             server_delay === nothing || (last_data = _credit_wait(last_data, delay))
         end
@@ -630,6 +631,7 @@ function _paginate(first_reply::Function, parse::Function, follow_up::Function;
     end
     pages = DataFrame[frame]
     rows = nrow(frame)
+    _report_page(rows, reply.headers)
     seen = Set{Any}()
     while cursor !== nothing && cursor ∉ seen && (row_cap === nothing || rows < row_cap)
         push!(seen, cursor)
@@ -643,6 +645,7 @@ function _paginate(first_reply::Function, parse::Function, follow_up::Function;
         end
         push!(pages, frame)
         rows += nrow(frame)
+        _report_page(nrow(frame), reply.headers)
         last_headers = reply.headers
         elapsed += reply.elapsed
     end

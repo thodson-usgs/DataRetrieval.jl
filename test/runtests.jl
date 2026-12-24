@@ -52,6 +52,7 @@ if GROUP in ("offline", "all")
                 include("time_tests.jl")
                 include("ogc_results_tests.jl")
                 include("chunking_tests.jl")
+                include("fanout_tests.jl")
                 include("manifest_tests.jl")
                 include("live_support_tests.jl")
                 # Last: loading GeoDataFrames switches on its extensions for later tests.
