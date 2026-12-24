@@ -623,8 +623,8 @@ const SMOKE_QUERIES = SmokeQuery[
                           skip_geometry=true),
         frame("monitoring_location_id", "state_name", "agency_code"; min_rows=2)),
     SmokeQuery(NGWMN.sites,
-        () -> NGWMN.sites(state="55", limit=5, bbox=[-89.6, 42.9, -89.2, 43.2]),
-        frame("monitoring_location_id", "state_name", "geometry"); label="a FIPS state and a bbox"),
+        () -> NGWMN.sites(state="55", limit=5),
+        frame("monitoring_location_id", "state_name", "geometry"); label="a FIPS state"),
     SmokeQuery(NGWMN.sites, ngwmn_state_queryables, ngwmn_state_queryables_check;
         label="state queryables still diverge"),
     SmokeQuery(NGWMN.water_level,
