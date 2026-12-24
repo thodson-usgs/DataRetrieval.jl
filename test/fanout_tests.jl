@@ -658,3 +658,105 @@ end
         end
     end
 end
+
+# The settings the planner and executor read: `target_chunks` and `progress`.
+@testset "Chunking settings" begin
+    config_with(text, f) = mktempdir() do dir
+        path = joinpath(dir, "config.toml"); write(path, text); chmod(path, 0o600)
+        withenv("DATARETRIEVAL_CONFIG" => path) do
+            FO._reset_file_cache()
+            try f() finally FO._reset_file_cache() end
+        end
+    end
+
+    @testset "target_chunks is 1 by default and has no environment variable" begin
+        @test FO._target_chunks(; adapter=:waterdata) == 1
+        @test :target_chunks in FO.SETTINGS
+        @test !haskey(FO._ENV_VARS, :target_chunks)
+    end
+
+    @testset "the baseline comes from the file; a block outranks it" begin
+        config_with("target_chunks = 8\n", () -> Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+            @test FO._target_chunks(; adapter=:waterdata) == 8
+            with_config(Configuration(:waterdata; target_chunks=2)) do
+                @test FO._target_chunks(; adapter=:waterdata) == 2
+            end
+            @test FO._target_chunks(; adapter=:waterdata) == 8
+        end)
+    end
+
+    @testset "target_chunks at the top level of the file warns, naming the profile" begin
+        config_with("target_chunks = 8\n", () ->
+            @test_logs((:warn, r"target_chunks.*top level"s), FO._target_chunks()))
+    end
+
+    @testset "target_chunks in a named profile does not warn" begin
+        config_with("[waterdata.bulk]\ntarget_chunks = 8\n", () -> @test_logs begin
+            with_config(load_profile(:waterdata, "bulk")) do
+                @test FO._target_chunks(; adapter=:waterdata) == 8
+            end
+        end)
+    end
+
+    @testset "a block is scoped to its own adapter, and the innermost decides" begin
+        with_config(Configuration(:waterdata; target_chunks=8)) do
+            @test FO._target_chunks(; adapter=:waterdata) == 8
+            @test FO._target_chunks(; adapter=:ngwmn) == 1
+            @test FO._target_chunks() == 1
+            with_config(Configuration(; target_chunks=4)) do
+                @test FO._target_chunks(; adapter=:waterdata) == 4   # package-wide block, nested
+            end
+        end
+        with_config(Configuration(; target_chunks=4)) do
+            with_config(Configuration(:waterdata; target_chunks=2)) do
+                @test FO._target_chunks(; adapter=:waterdata) == 2
+            end
+            @test FO._target_chunks(; adapter=:waterdata) == 4
+        end
+    end
+
+    @testset "target_chunks must be a positive integer" begin
+        for bad in (0, -1, 1.5, "8", nothing, true, ["8"])
+            bad === nothing && continue          # nothing means "ignore lower sources"
+            @test_throws ConfigurationError Configuration(; target_chunks=bad)
+        end
+    end
+
+    @testset "the progress reporter reads the block" begin
+        with_config(Configuration(; progress=true)) do
+            @test FO.ProgressReporter(; stream=IOBuffer()).enabled
+        end
+        with_config(Configuration(; progress=false)) do
+            @test !FO.ProgressReporter(; stream=IOBuffer()).enabled
+        end
+    end
+end
+
+@testset "Interruption errors" begin
+    @testset "the interruptions are exported, and are DataRetrievalErrors" begin
+        for name in (:FanOutInterrupted, :QuotaExhausted, :ServiceInterrupted)
+            @test name in names(DataRetrieval)
+        end
+        @test QuotaExhausted <: FanOutInterrupted <: DataRetrievalError
+        @test ServiceInterrupted <: FanOutInterrupted
+        @test !(FanOutInterrupted <: HTTPError)
+    end
+
+    @testset "retryable and resumable are one judgment" begin
+        # Never offered as resumable what a retry would not send again.
+        permanent = ConnectionError("no such host"; permanent=true)
+        @test FO._retryable(permanent) == (false, nothing)
+        @test FO._transient_cause(permanent) === nothing
+        @test FO._transient_cause(PaginationError("p", 1, permanent)) === nothing
+        temporary = ConnectionError("temporary resolver failure")
+        @test FO._retryable(temporary) == (true, nothing)
+        @test FO._transient_cause(temporary) === temporary
+        for (e, kind) in ((RateLimited("429"), QuotaExhausted),
+                          (ServiceUnavailable("500"; status=500), ServiceInterrupted))
+            @test FO._transient_cause(e) === e
+            @test FO._interruption(e) isa kind
+        end
+        @test FO._transient_cause(HTTPStatusError("404"; status=404)) === nothing
+        @test FO._transient_cause(CertificateError("untrusted")) === nothing
+    end
+end
