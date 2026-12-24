@@ -13,8 +13,8 @@
 #      records changes: a revision that an older `historical` lacks would be missed.
 #   4. Ask the API for what step 1 left out: older changes, a gap between a location's two
 #      files, and the whole query at locations without a usable file.
-#   5. Merge, keeping the API's copy of a record in both, then apply the filters on columns a
-#      revision can change.
+#   5. Merge the rows of the usable files with the API's, keeping the API's copy of a record
+#      in both, then apply the filters on columns a revision can change.
 #
 # Limits: the files hold no record id, so the result has none, and a record deleted from the
 # API is returned until its file is next written.
@@ -142,11 +142,13 @@ end
 # held twice. The last part is the API's answer.
 function _join_rows!(parts::Vector{DataFrame}, keeps, columns)
     length(parts) == 1 && return _sort_rows(parts[1][keeps[1], :], OGC_COLUMNS)
-    # Few records change, so a column of the API's answer can have no value, and then no type
-    # of its own. Without it here, the column has the files' type.
-    changed = last(parts)
-    select!(changed, [name for name in columns if !all(ismissing, changed[!, name])])
-    column(name) = reduce(vcat, [_kept(part, keep, name) for (part, keep) in zip(parts, keeps)])
+    # A part without rows is left out, because its type would widen the column: `time` of an
+    # empty answer is a `DateTime`, and of a daily file a `Date`.
+    function column(name)
+        pieces = [_kept(part, keep, name) for (part, keep) in zip(parts, keeps)]
+        filled = filter(!isempty, pieces)
+        return isempty(filled) ? last(pieces) : reduce(vcat, filled)
+    end
     order = _sort_order(DataFrame([n => column(n) for n in OGC_COLUMNS.sort_cols if n in columns];
                                   copycols=false), OGC_COLUMNS)
     merged = DataFrame()
@@ -157,9 +159,14 @@ function _join_rows!(parts::Vector{DataFrame}, keeps, columns)
     return merged
 end
 
-# The rows of one column that `keep` marks, `missing` in a part without the column.
-_kept(part::DataFrame, keep, name) =
-    name in names(part) ? part[keep, name] : Vector{Missing}(missing, count(keep))
+# The rows of one column that `keep` marks. A column without a type, because it has no value
+# (few records change, so one of the API's can be all `missing`), takes the other parts'.
+function _kept(part::DataFrame, keep, name)
+    name in names(part) || return Vector{Missing}(missing, count(keep))
+    values = part[keep, name]
+    untyped = name != "geometry" && eltype(values) === Any && all(ismissing, values)
+    return untyped ? Vector{Missing}(missing, length(values)) : values
+end
 
 # The metadata of the whole call: the URL of the catalog search, its first request; the time
 # of every request, summed; and the headers that report the least quota left among the
@@ -184,16 +191,14 @@ that did not finish. [`partial_results`](@ref DataRetrieval.partial_results) ret
 `(DataFrame, Metadata)` of each file read so far, in which revisions are not yet applied.
 """
 mutable struct BulkCall
-    # Its locations are not known until the catalog search ends when it selects them by an
-    # argument such as `state`.
-    query::BulkQuery
+    const query::BulkQuery
     const catalog::FanOut
     const files::FanOut
-    const size::_SizeLimit
     # The API's root is read once, so a `resume!` outside the caller's configuration block
-    # still reaches it. `request` builds one request of the change query.
+    # still reaches it.
     const base::String
-    const request::Any
+    # `nothing` until the catalog search ends, when an argument such as `state` selects them.
+    locations::Union{Nothing,Vector{String}}
     first_records::Union{Nothing,FanOut}
     # The change query, once the first records are known, and whether its second round is in it.
     changes::Union{Nothing,FanOut}
@@ -201,29 +206,25 @@ mutable struct BulkCall
 end
 
 function BulkCall(q::BulkQuery)
-    _require_parquet_reader()
+    _require_parquet_reader(_api_remedy(q))
     function finalize(items, metadata, condition)
         _require_locations(items, condition, q.collection)
         return items, metadata
     end
-    catalog = _catalog_call(q.collection; q.selected_by...,
+    catalog = _catalog_call(q.collection; (Symbol(k) => v for (k, v) in q.selected_by)...,
                             monitoring_location_id=isempty(q.locations) ? nothing : q.locations,
                             q.ssl_check, finalize, wrap_fetch=fetch -> _with_remedy(fetch, _api_remedy(q)))
-    size = _SizeLimit(_by_location(q) ? "select fewer locations, e.g., one county_code at a time" :
-                      "pass fewer monitoring_location_id values")
-    base = _ogc_api_url()
-    call = BulkCall(q, catalog, _bulk_file_fanout(q, size), size, base,
-                    _request_builder(q.collection, _OUTPUT_ID_BY_COLLECTION[q.collection]; base),
-                    nothing, nothing, false)
-    _by_location(q) || _plan!(call, _guessed_files(q))
+    call = BulkCall(q, catalog, _bulk_file_fanout(q), _ogc_api_url(), nothing, nothing, nothing, false)
+    _by_location(q) || _plan!(call, q.locations, _guessed_files(q))
     return call
 end
 
-# Set out the requests that name locations, once the query has them all: the downloads of
+# Set out the requests that need the `locations`, now that they are known: the downloads of
 # `files`, and the search for the first records.
-function _plan!(call::BulkCall, files)
-    _add_files!(call.files, call.size, files)
-    call.first_records = _first_records_call(call.query, call.base)
+function _plan!(call::BulkCall, locations, files)
+    call.locations = locations
+    append!(call.files, files)
+    call.first_records = _first_records_call(call.query, locations, call.base)
     return nothing
 end
 
@@ -238,7 +239,7 @@ partial_results(call::BulkCall) =
 
 function resume!(call::BulkCall; gate::Union{Nothing,Gate}=nothing)
     gate === nothing || return with_gate(() -> resume!(call), gate)
-    with_progress(_ -> _run_bulk!(call); service=call.files.service,
+    with_progress(_ -> _run_bulk!(call); service="bulk $(call.query.collection)",
                   target_url=call.catalog.canonical_url)
 end
 
@@ -246,14 +247,13 @@ end
 function _run_bulk!(call::BulkCall)
     run!(parts...) = run_together!(parts...; whole=call)
     result(part) = _finalized(part; whole=call)
-    if _by_location(call.query)
-        # The other requests name the locations that the catalog finds.
+    q = call.query
+    if call.locations === nothing
         run!(call.catalog)
         items, _ = result(call.catalog)
-        call.query = _at(call.query, _item_location.(items))
-        _plan!(call, _listed_files(call.query, items))
+        _plan!(call, _item_location.(items), _listed_files(q, items))
     end
-    q = call.query
+    request = _request_builder(q.collection, _OUTPUT_ID_BY_COLLECTION[q.collection]; call.base)
     starts, others = Dict{String,DateTime}(), Metadata[]
     if call.first_records !== nothing
         run!(call.catalog, call.first_records)
@@ -262,24 +262,27 @@ function _run_bulk!(call::BulkCall)
         push!(others, meta)
     end
     if call.changes === nothing
-        guess = Dict(id => _changes_guess(q) for id in q.locations)
-        call.changes = _changes_call(q, _change_requests(q, guess, starts), call.request)
+        guess = Dict(id => _changes_guess(q) for id in call.locations)
+        call.changes = _changes_call(q, _change_requests(q, guess, starts), request, call.base)
     end
     # The change query goes first because it usually takes the longest.
     run!(call.changes, call.catalog, call.files)
 
     items, searched = result(call.catalog)
     listed = _listed_files(q, items)
-    _add_files!(call.files, call.size, setdiff(listed, call.files.items))
+    append!(call.files, setdiff(listed, call.files.items))
     run!(call.files)
     counted = Set(listed)
     reads = _FileRead[r for r in result(call.files) if r.file in counted]
 
+    usable = _complete_locations(reads)
     if !call.complete
-        append!(call.changes, _divided(q, _second_round(q, _complete_locations(reads), starts),
-                                       call.request))
+        append!(call.changes, _divided(q, _second_round(q, call.locations, usable, starts), request))
         call.complete = true
     end
+    # The API answers the whole query at the other locations. It leaves out a record that no
+    # longer passes a filter, so the merge could not tell that a file's copy is stale.
+    filter!(r -> haskey(usable, r.file.monitoring_location_id), reads)
     run!(call.changes)
     api, changes = result(call.changes)
     append!(others, (r.metadata for r in result(call.files)))
@@ -290,11 +293,11 @@ function _run_bulk!(call::BulkCall)
 end
 
 # The requests for what the first round left out, once the files are read.
-function _second_round(q::BulkQuery, complete, starts)
+function _second_round(q::BulkQuery, locations, complete, starts)
     cutoffs = _cutoffs(complete)
     older = filter(p -> last(p) < _changes_guess(q), cutoffs)
     return _change_requests(q, older, starts; gaps=_gaps(complete),
-                            without_file=[id for id in q.locations if !haskey(cutoffs, id)])
+                            without_file=[id for id in locations if !haskey(cutoffs, id)])
 end
 
 # ── The getters ──────────────────────────────────────────────────────────────

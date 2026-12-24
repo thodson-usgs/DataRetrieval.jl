@@ -222,5 +222,17 @@ _fanout_clauses(n=300) = join(("(time >= '2023-01-$(lpad(i % 28 + 1, 2, '0'))T00
             df, _ = resume!(err.call)
             @test nrow(df) == 0 && "value" in names(df)
         end
+        # The columns come from the API version that the call was made for, also when it is
+        # resumed outside the block that names the version.
+        with_fake() do fake
+            queue!(fake, reply("down"; status=503); match="/items")
+            err = with_config(Configuration(:waterdata; retries=0, api_version="v0")) do
+                try WaterData.daily(monitoring_location_id="USGS-0") catch e e end
+            end
+            queue!(fake, reply(_EMPTY_PAGE); match="/items")
+            queue!(fake, reply(JSON.json(Dict("properties" => Dict("value" => Dict())))); match="/schema")
+            resume!(err.call)
+            @test all(r -> occursin("/ogcapi/v0/", r.url), requests(fake)) && length(requests(fake)) == 3
+        end
     end
 end

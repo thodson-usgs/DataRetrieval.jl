@@ -202,7 +202,8 @@ function _transient_cause(e; paged::Bool=false)
 end
 
 # The interruption for `cause`. Used by a fan-out, and by a `finalize` that sends requests
-# of its own: the call that runs it replaces the counts and `call` (see `_finalized`).
+# of its own: with `call=nothing` the call that runs it fills in the counts and `call` (see
+# `_finalized`).
 function _interruption(cause::Exception; completed::Integer=0, total::Integer=0,
                        partial::Vector{Any}=Any[], call=nothing)
     where = "after $completed/$total chunks"
@@ -247,8 +248,9 @@ and `resume!` on the same `FanOut` continues from there. `service` and `canonica
 label the progress line. With `max_rows`, running stops as soon as the first chunks, in
 order, hold that many rows by `rows(result)`; the results passed to `finalize` are those
 chunks only, so `finalize` still has to trim the last one. A `finalize` that throws a
-`FanOutInterrupted` of its own (it sends requests too) is re-raised with this call
-attached, so resuming runs it again without re-fetching a chunk.
+`FanOutInterrupted` without a `call` (it sends requests too) is re-raised with this call
+attached, so resuming runs it again without re-fetching a chunk. One that has a `call`, from
+a `FanOut` that `finalize` ran, is raised as it is, because only that call holds its chunks.
 """
 struct FanOut
     items::Vector{Any}
@@ -390,14 +392,15 @@ function _run_chunk!(call::FanOut, report, i::Int, item)
 end
 
 # The result of a call whose chunks have run: `finalize` on all of them, or on the first
-# ones that hold `max_rows` rows. An interruption that `finalize` raises, for a request it
-# sends itself, is raised as one of `whole`.
+# ones that hold `max_rows` rows. An interruption that `finalize` raises without a call, for
+# a request it sends itself, is raised as one of `whole`. One with a call is from a fan-out
+# inside `finalize` (the rating downloads), and resuming that call keeps its chunks.
 function _finalized(call::FanOut; whole=call)
     count = something(_satisfied_prefix(call), length(call))
     try
         return call.finalize(Any[call.completed[i] for i in 1:count])
     catch e
-        e isa FanOutInterrupted || rethrow()
+        e isa FanOutInterrupted && e.call === nothing || rethrow()
         throw(_interrupted(whole, e.cause))
     end
 end

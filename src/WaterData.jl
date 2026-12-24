@@ -23,7 +23,7 @@ import .._query_value, .._header, .._metadata,
 # Chunking and fan-out (chunking.jl, fanout.jl, combining.jl).
 import .._request_bytes, .._url_with_query, .._target_chunks, .._combine_chunks, .._interruption,
        .._transient_cause, ..plan_chunks, ..ChunkPlan, ..FanOut, ..resume!, ..URLTooLong,
-       .._unscoped, .._plan_ogc, .._ogc_call, .._next_link, .._parse_ogc_page
+       .._plan_ogc, .._ogc_call, .._next_link, .._parse_ogc_page
 
 # Configuration (config.jl) and the endpoint roots (endpoints.jl).
 import .._lookup, .._require_one_of
@@ -114,10 +114,13 @@ function ogc_requests(; endpoint="daily", request_type="queryables", ssl_check=t
     throw(ArgumentError("request_type must be either 'queryables' or 'schema'"))
   end
 
-  url = string(_ogc_api_url(), "/collections/", svc, "/", req_type)
-  reply = _custom_get(url; ssl_check=ssl_check)
-  payload = JSON.parse(String(reply.body))
-  return payload, _metadata(reply)
+  return _collection_document(svc, req_type; ssl_check)
+end
+
+# The `queryables` or `schema` document of a collection of the API at `base`.
+function _collection_document(collection, kind; base=_ogc_api_url(), ssl_check=true)
+  reply = _custom_get(string(base, "/collections/", collection, "/", kind); ssl_check)
+  return JSON.parse(String(reply.body)), _metadata(reply)
 end
 
 """
@@ -151,21 +154,20 @@ end
 # Send the request for prepared `args` and fetch every page. A query too long for one
 # request is split (see `plan_chunks`), the pieces are fetched concurrently and joined,
 # and the result is the one the unsplit query would give. `finish` holds the caller's
-# keyword arguments that shape the result (`properties`, `skip_geometry`). `scope(f)` runs
-# `f` in the configuration the call needs, and is applied again on a resume.
+# keyword arguments that shape the result (`properties`, `skip_geometry`). `base` is the root
+# of the API; it is read once, so a `resume!` outside the original configuration block sends
+# every request to the API version the first ones went to.
 _ogc_fetch(service::String, output_id::String, args::AbstractVector; kwargs...) =
   resume!(_planned_call(service, output_id, args; kwargs...))
 
 # The `FanOut` that `_ogc_fetch` runs, unstarted.
 function _planned_call(service::String, output_id::String, args::AbstractVector;
                        ssl_check=true, no_paging=false, extra_query=(), finish=(;),
-                       scope=_unscoped, base=scope(_ogc_api_url))
-  # The root is read once, so a `resume!` outside the original configuration block still
-  # sends every chunk to the API version the first ones went to.
+                       base=_ogc_api_url())
   request = _request_builder(service, output_id; base, extra_query)
-  plan = _plan_ogc(args, request; adapter=:waterdata, scope=scope)
-  return _waterdata_call(plan, request, args; service=service, output_id=output_id,
-                         ssl_check=ssl_check, no_paging=no_paging, finish=finish, scope=scope)
+  plan = _plan_ogc(args, request; adapter=:waterdata)
+  return _waterdata_call(plan, request, args; base, service=service, output_id=output_id,
+                         ssl_check=ssl_check, no_paging=no_paging, finish=finish)
 end
 
 # `request(args)`: the request for one chunk's arguments, to the API at `base`.
@@ -173,26 +175,28 @@ _request_builder(service, output_id; base, extra_query=()) =
   args -> _ogc_request(service, output_id, args; base_url=base, dialect=OGC_DIALECT, extra_query)
 
 # The unstarted `FanOut` that fetches each chunk of `items` (argument lists, `request(args)`
-# builds one request) and joins them (see `_ogc_call`), shaping the result as Water Data does.
-function _waterdata_call(items, request, whole; service, output_id, ssl_check, no_paging=false,
-                         finish, scope=_unscoped)
-  shape(joined) = _finish_ogc(joined, output_id; collection=service, ssl_check=ssl_check,
+# builds one request to the API at `base`) and joins them (see `_ogc_call`), shaping the
+# result as Water Data does.
+function _waterdata_call(items, request, whole; base, service, output_id, ssl_check,
+                         no_paging=false, finish)
+  shape(joined) = _finish_ogc(joined, output_id; base, collection=service, ssl_check=ssl_check,
                               finish...)
   return _ogc_call(items, request, whole; adapter=:waterdata, service=service,
                    ssl_check=ssl_check, no_paging=no_paging,
-                   max_rows=get(finish, :max_rows, nothing), shape=shape, scope=scope)
+                   max_rows=get(finish, :max_rows, nothing), shape=shape)
 end
 
 # Shape the joined pages (see `_finalize_ogc`). `properties`, `skip_geometry`,
 # `convert_type` and `max_rows` are the caller's own arguments; `include_id=false` leaves
-# out the record id. A result with no rows gets its columns from the collection schema.
-function _finish_ogc(result, output_id; collection="", properties=nothing,
+# out the record id. A result with no rows gets its columns from the collection schema, which
+# the API at `base` publishes.
+function _finish_ogc(result, output_id; base=_ogc_api_url(), collection="", properties=nothing,
                      skip_geometry=false, convert_type=true, max_rows=nothing,
                      include_id=true, ssl_check=true)
   df, meta = result
   mode = _result_mode(spatial=_is_spatial(collection), skip_geometry=skip_geometry === true)
   function schema()
-    payload, _ = ogc_requests(endpoint=collection, request_type="schema", ssl_check=ssl_check)
+    payload, _ = _collection_document(collection, "schema"; base, ssl_check)
     return collect(keys(get(payload, "properties", Dict{String,Any}())))
   end
   return _finalize_ogc(df, meta; mode=mode, output_id=output_id, collection=collection,

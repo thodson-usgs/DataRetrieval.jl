@@ -53,26 +53,19 @@ const _LOAD_PARQUET_READER =
     "`using DuckDB` before calling this function"
 const _PARQUET_READER_MESSAGE =
     "Reading the published bulk files needs the Parquet reader, which is not loaded. " *
-    "$_LOAD_PARQUET_READER. To page the API instead, call " *
-    "`WaterData.daily` or `WaterData.continuous` with the same arguments."
+    "$_LOAD_PARQUET_READER."
 
 """
-    _require_parquet_reader()
+    _require_parquet_reader(alternative="")
 
 Throw a [`ConfigurationError`](@ref DataRetrieval.ConfigurationError) that names `using DuckDB` unless the Parquet reader is
 loaded. Called before any request, so a missing reader costs nothing.
 """
-function _require_parquet_reader()
-    _parquet_reader_loaded() || throw(ConfigurationError(_PARQUET_READER_MESSAGE))
+function _require_parquet_reader(alternative::AbstractString="")
+    _parquet_reader_loaded() ||
+        throw(ConfigurationError(rstrip("$_PARQUET_READER_MESSAGE $alternative")))
     return nothing
 end
-
-# The memory, in bytes, that `rows` rows of a file take as columns of `types`, holding `lists`
-# lists of `items` values in all. A text is shared by the rows that repeat it, so it counts as
-# a pointer. The size of a list was measured on Julia 1.10 and 1.13 (2026-12-24).
-_rows_size(types, rows::Integer, lists::Integer, items::Integer) =
-    rows * sum(T -> T >: DateTime || T >: Date || T >: Float64 ? 9 : 8, types; init=0) +
-    48 * lists + 16 * items
 
 """
     _read_parquet_file(path::AbstractString, filter::ParquetFilter, admit=Returns(nothing))

@@ -8,9 +8,7 @@ using DataRetrieval: Configuration, with_config, load_profile, show_configuratio
                      config_path, ConfigurationError
 
 const CFG = DataRetrieval
-const SETTING_VARIABLES = ["API_USGS_PAT", "STAC_USGS_PAT", "API_USGS_CONCURRENT", "API_USGS_RETRIES",
-                           "API_USGS_PROGRESS", "API_USGS_STALL_TIMEOUT",
-                           "API_USGS_BASE_URL", "API_USGS_API_VERSION"]
+const SETTING_VARIABLES = [values(CFG._ENV_VARS)...; values(CFG._REFUSED_ENV_VARS)...]
 
 # Run `f(path)` with a config file holding `text`, every setting variable removed, and
 # `extra` environment pairs applied.

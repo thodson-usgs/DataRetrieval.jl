@@ -195,8 +195,7 @@ arguments that shape the result, rather than filter it, are taken out of the req
 collection's id column, unless `properties` names it.
 
 A `time-series-metadata` call that names a field v1 dropped goes to v0 (see
-`_V0_ONLY_FILTERS`). The version is set for that one call by a block, not written on the
-caller's configuration, so every other call keeps the caller's version.
+`_V0_ONLY_FILTERS`). Every other call keeps the caller's version.
 """
 function _collection_get(collection::AbstractString, include_id::Bool=true; ssl_check=true,
                          no_paging=false, max_rows=nothing, convert_type=true, kwargs...)
@@ -210,10 +209,9 @@ function _collection_get(collection::AbstractString, include_id::Bool=true; ssl_
     legacy = collection == "time-series-metadata" ? _v0_only_names(args) : String[]
     isempty(legacy) || _warn_v0_routing(legacy, get(kwargs, :state, nothing) !== nothing)
     finish = (; _finish_arguments(args, convert_type, max_rows)..., include_id)
-    scope = isempty(legacy) ? _unscoped :
-            f -> with_config(f, Configuration(:waterdata; api_version="v0"))
+    base = isempty(legacy) ? _ogc_api_url() : _ogc_api_url(api_version="v0")
     return _ogc_fetch(String(collection), output_id, args; ssl_check=ssl_check,
-                      no_paging=no_paging, finish=finish, scope=scope)
+                      no_paging=no_paging, finish=finish, base)
 end
 
 # The shared argument documentation, spliced into each getter's docstring.
@@ -466,7 +464,7 @@ function _cql_get(collection, body; ssl_check=true, no_paging=false, max_rows=no
     base = _ogc_api_url()
     request(a) = _ogc_cql_request(svc, output_id, text, a; base_url=base)
     # The body holds the whole query, so it is sent as one request, never split.
-    return resume!(_waterdata_call([args], request, args; service=svc, output_id=output_id,
+    return resume!(_waterdata_call([args], request, args; base, service=svc, output_id=output_id,
                                    ssl_check=ssl_check, no_paging=no_paging,
                                    finish=_finish_arguments(args, convert_type, max_rows)))
 end

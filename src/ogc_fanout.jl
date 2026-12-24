@@ -3,17 +3,10 @@
 # configuration `adapter` its requests are made for, and `shape`, the step that turns the
 # joined pages into its result. Below the adapters, above `fanout.jl`.
 
-# Run a function as it is. The scope of a call that needs none.
-_unscoped(f) = f()
-
 # The plan for `args`: the chunks (see `plan_chunks`) that `request(args)` builds, at most
-# `target_chunks` of them as configured for `adapter`. `scope(f)` runs `f` in the
-# configuration the call needs.
-_plan_ogc(args, request; adapter::Symbol, scope=_unscoped) =
-    scope() do
-        plan_chunks(args, a -> _request_bytes(request(a));
-                    max_chunks=_target_chunks(adapter=adapter))
-    end
+# `target_chunks` of them as configured for `adapter`.
+_plan_ogc(args, request; adapter::Symbol) =
+    plan_chunks(args, a -> _request_bytes(request(a)); max_chunks=_target_chunks(adapter=adapter))
 
 # The URL of the whole query, to name it in the metadata of a split one. A query too long
 # to build as one request has no such URL; the first piece's stands in.
@@ -29,20 +22,20 @@ end
 
 # The `FanOut` that fetches each chunk of `items` (argument lists, `request(args)` builds one
 # request) and joins them. Nothing is sent until `resume!` runs it. `shape(joined)` is the
-# adapter's last step, run in `scope`; `max_rows` stops a query early once that many rows are
+# adapter's last step; `max_rows` stops a query early once that many rows are
 # held.
 function _ogc_call(items, request, whole; adapter::Symbol, service, ssl_check, no_paging,
-                   max_rows, shape, scope=_unscoped)
-    fetch_chunk(args) = scope() do
+                   max_rows, shape)
+    function fetch_chunk(args)
         req = request(args)
-        _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check, adapter=adapter),
-                   cursor -> _send_ogc_next(req, cursor; ssl_check=ssl_check, adapter=adapter),
-                   no_paging, max_rows)
+        return _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check, adapter=adapter),
+                          cursor -> _send_ogc_next(req, cursor; ssl_check=ssl_check, adapter=adapter),
+                          no_paging, max_rows)
     end
-    canonical = length(items) > 1 ? scope(() -> _canonical_url(request, whole)) : nothing
+    canonical = length(items) > 1 ? _canonical_url(request, whole) : nothing
     function finalize(results)
         try
-            return scope(() -> shape(_combine_chunks(results, canonical)))
+            return shape(_combine_chunks(results, canonical))
         catch e
             # An empty result asks the service for its columns, which can fail transiently
             # after every chunk has been fetched.

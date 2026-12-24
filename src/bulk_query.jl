@@ -52,15 +52,15 @@ accepted values`. `time` is the argument as given, and `start` and `stop` its in
 bounds in UTC (whole days for `daily`), `nothing` for an open side. `now` is read once, so
 every step of the call agrees on it.
 
-`selected_by` holds the arguments that select locations by a property the catalog has, such as
-`state`. With any, `locations` is what the caller named, possibly nothing, and `_at` gives the
-query for the locations that the catalog finds, which has none.
+`locations` are the ids the caller named. `selected_by` holds the arguments that select
+locations by a property the catalog has, such as `state`; with any, `locations` can be empty,
+and the catalog says which locations the query is for.
 """
 struct BulkQuery
     collection::String
     layout::_BulkLayout
     locations::Vector{String}
-    selected_by::Vector{Pair{Symbol,Any}}
+    selected_by::Vector{Pair{String,Any}}
     fixed::Vector{Pair{String,Vector{String}}}
     revisable::Vector{Pair{String,Vector{String}}}
     time::Any
@@ -75,8 +75,8 @@ function BulkQuery(collection::AbstractString, monitoring_location_id; time=noth
                    skip_geometry::Bool=false, ssl_check::Bool=true,
                    now::DateTime=Dates.now(UTC), filters...)
     layout = _BULK_LAYOUTS[collection]
-    selected_by = Pair{Symbol,Any}[Symbol(name) => value for (name, value) in _given_arguments(
-        [String(k) => get(filters, k, nothing) for k in _LOCATION_FILTERS])]
+    given(names) = _given_arguments([String(k) => get(filters, k, nothing) for k in names])
+    selected_by = given(_LOCATION_FILTERS)
     # An empty list of ids is refused, also beside another argument: ignoring it would read
     # every location that argument selects.
     ids = _catalog_ids(monitoring_location_id)
@@ -86,23 +86,13 @@ function BulkQuery(collection::AbstractString, monitoring_location_id; time=noth
                "select locations with another argument, e.g., state=\"OH\".")
     start, stop = _bulk_bounds(time, collection, layout.dated)
     return BulkQuery(collection, layout, something(ids, String[]), selected_by,
-                     _given_filters(filters, _FIXED_FILTERS),
-                     _given_filters(filters, layout.revisable),
+                     given(_FIXED_FILTERS), given(layout.revisable),
                      start === stop === nothing ? nothing : time, start, stop, skip_geometry,
                      ssl_check, now)
 end
 
 # Whether the catalog must first find the locations.
 _by_location(q::BulkQuery) = !isempty(q.selected_by)
-
-# The same query for `locations`, which match its `selected_by`.
-_at(q::BulkQuery, locations) =
-    BulkQuery(q.collection, q.layout, locations, Pair{Symbol,Any}[], q.fixed, q.revisable, q.time,
-              q.start, q.stop, q.skip_geometry, q.ssl_check, q.now)
-
-# The filters called `names` that hold a value.
-_given_filters(filters, names) = Pair{String,Vector{String}}[
-    p for p in _given_arguments([String(k) => get(filters, k, nothing) for k in names])]
 
 # The bounds of `time`. A `DateTime` holds milliseconds, so a bound with microseconds is
 # moved inward. The daily API reads the UTC date of a bound, so a time of day is dropped.

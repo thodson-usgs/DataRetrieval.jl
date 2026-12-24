@@ -61,6 +61,13 @@ end
 bk_daily!(fake, rows; site="USGS-01", kwargs...) =
     (bk_catalog!(fake, bk_item(site)); bk_file!(fake, bk_url(site), rows; kwargs...))
 
+# Several locations, each with a daily file of `rows(site)`, and an API without changes.
+function bk_sites!(fake, sites, rows)
+    bk_catalog!(fake, bk_item.(sites)...)
+    foreach(site -> bk_file!(fake, bk_url(site), rows(site)), sites)
+    bk_api!(fake)
+end
+
 # A location's two continuous files, each of one row with the given overrides.
 function bk_pair!(fake; site="USGS-01", historical, current)
     bk_catalog!(fake, bk_item(site, "continuous"))
@@ -79,6 +86,8 @@ end
 
 bk_items(fake, collection="daily") =
     filter(r -> occursin("/collections/$collection/items", r.url), requests(fake))
+
+bk_files(fake) = filter(r -> occursin("/stac-files/", r.url), requests(fake))
 
 # The change query's requests as sent beside the downloads, and as sent after them.
 function bk_rounds(fake, collection="daily")
@@ -524,6 +533,23 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
             end
         end
 
+        @testset "a location with one of its files missing is read from the API alone" begin
+            # The API leaves out a record that no longer passes the filter, so the copy in the
+            # file that is there would be returned as if it still did.
+            with_fake() do fake
+                bk_catalog!(fake, bk_item("USGS-01", "continuous"))
+                bk_absent!(fake, bk_url("USGS-01", "continuous"))
+                bk_file!(fake, bk_url("USGS-01", "continuous", "-hot"),
+                         [bp_row(time=DateTime(2026, 6, 27), value="1", approval="Provisional")]; dated=false)
+                queue!(fake, bk_page(bk_feature(time="2026-06-28T00:00:00+00:00", approval="Provisional"));
+                       match=r"continuous/items.*approval_status=Provisional")
+                bk_api!(fake; collection="continuous")
+                df, _ = continuous(monitoring_location_id="USGS-01", approval_status="Provisional",
+                                   time="2026-01-01/2026-08-01", skip_geometry=true)
+                @test df.time == [DateTime(2026, 6, 28)]
+            end
+        end
+
         @testset "a location whose file is empty gets the whole query" begin
             with_fake() do fake
                 bk_daily!(fake, NamedTuple[])
@@ -597,12 +623,30 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
             end
         end
 
+        @testset "the first records asked for are those of the caller's statistic" begin
+            for (given, asked) in ((nothing, "00011"), ("00001", "00001"))
+                with_fake() do fake
+                    from_2010!(fake); first_2010!(fake)
+                    continuous(monitoring_location_id="USGS-01", statistic_id=given, skip_geometry=true)
+                    first_records = only(filter(r -> occursin("time-series-metadata", r.url), requests(fake)))
+                    @test query_params(first_records)["statistic_id"] == asked
+                end
+            end
+        end
+
         @testset "a window names only the locations whose records reach it" begin
             q = bk_query("continuous", ["OLD-1", "NEW-1"]; time="../2026-12-20")
             starts = Dict("OLD-1" => DateTime(2019), "NEW-1" => DateTime(2026))
             cutoffs = Dict(id => bk_instant(DateTime(2026, 12, 20)) for id in keys(starts))
             sent = BK._change_requests(q, cutoffs, starts)
             @test [last(first(args)) for args in sent] == [["NEW-1", "OLD-1"], ["OLD-1"], ["OLD-1"]]
+        end
+
+        @testset "an open start gives a location of unknown first record a full window" begin
+            q = bk_query("continuous", ["NEW-1", "UNKNOWN-1"])
+            newest = (q.now + Day(1) - Day(1100), q.now + Day(1))
+            @test BK._change_windows(q, Dict("NEW-1" => q.now - Day(10))) == [newest]
+            @test BK._change_windows(q, Dict{String,DateTime}()) == [newest]
         end
 
         @testset "a time before every record still sends a request" begin
@@ -755,7 +799,7 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
                 @test e isa ServiceInterrupted
                 @test first(resume!(e.call)).value == [1.0]
                 # The file was read once.
-                @test count(r -> occursin("/stac-files/", r.url), requests(fake)) == 1
+                @test length(bk_files(fake)) == 1
             end
         end
 
@@ -804,46 +848,36 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
     @testset "the size limit" begin
         limited(f, limit) = with_config(f, Configuration(:waterdata; max_result_size=limit))
         caught(f) = try f(); nothing catch e e end
-        downloads(fake) = count(r -> occursin("/stac-files/", r.url), requests(fake))
         # Five locations with a file of 28 days each. The rows of one take 2,352 bytes.
         sites = ["USGS-0$n" for n in 1:5]
         month(site) = [bp_row(; site, ts=site, time=Date(2020, 1, d), value="1") for d in 1:28]
-        function queue_sites!(fake)
-            bk_catalog!(fake, bk_item.(sites)...)
-            foreach(s -> bk_file!(fake, bk_url(s), month(s)), sites)
-            bk_api!(fake)
-        end
 
         @testset "rows over the max_result_size raise and stop the downloads" begin
             with_fake() do fake
-                queue_sites!(fake)
+                bk_sites!(fake, sites, month)
                 # The first file's rows are under the limit.
                 e = caught(() -> limited(() -> daily(monitoring_location_id=sites), "4 KB"))
                 @test e isa ResultTooLarge && occursin("rows of 2 of 5 files", e.message)
-                @test downloads(fake) == 2
+                @test length(bk_files(fake)) == 2
                 @test e.limit == 4_000 < e.size < e.estimate
                 # The remedy works as it is written.
                 remedy = replace(match(r"`(with_config.* end)`", e.message)[1], "..." => "\n f()")
-                with_fake() do fake
-                    queue_sites!(fake)
-                    run = Core.eval(@__MODULE__, Meta.parse("f -> $remedy"))
-                    df, _ = Base.invokelatest(run, () -> daily(monitoring_location_id=sites))
-                    @test nrow(df) == 28 * 5
-                end
+                empty!(fake.rules)
+                bk_sites!(fake, sites, month)
+                run = Core.eval(@__MODULE__, Meta.parse("f -> $remedy"))
+                df, _ = Base.invokelatest(run, () -> daily(monitoring_location_id=sites))
+                @test nrow(df) == 28 * 5
             end
         end
 
         @testset "files that arrive together are counted before they are read" begin
-            size = limited(() -> BK._SizeLimit("ask for less"), 1)
-            size.files = 2
-            tried = [caught(() -> BK._count!(size, 100)) for _ in 1:2]
+            size, q = BK._SizeLimit(1), BK.BulkQuery("daily", sites)
+            tried = [caught(() -> BK._count!(size, 100, q, 2)) for _ in 1:2]
             @test all(e -> e isa ResultTooLarge, tried)
-            @test tried[1] === tried[2] && occursin("rows of 1 of 2 files", tried[1].message)
+            @test tried[1].message == tried[2].message && occursin("rows of 1 of 2 files", tried[1].message)
             @test (tried[1].size, tried[1].estimate, tried[1].limit) == (100, 200, 1)
             # The reader asks before it reads a row.
-            path = joinpath(mktempdir(), "f.parquet")
-            write(path, bulk_parquet(month("USGS-01")))
-            @test caught(() -> BK._read_parquet_file(path, BK.ParquetFilter(dated=true), b -> error("$b bytes"))) isa ErrorException
+            @test caught(() -> bp_read(month("USGS-01"); admit=b -> error("$b bytes"))) isa ErrorException
         end
 
         @testset "the error for rows over the limit keeps no rows" begin
@@ -851,20 +885,17 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
             @test all(T -> T <: Union{String,Int}, fieldtypes(ResultTooLarge))
             withenv("API_USGS_CONCURRENT" => "8") do
                 with_fake() do fake
-                    queue_sites!(fake)
+                    bk_sites!(fake, sites, month)
                     @test caught(() -> limited(() -> daily(monitoring_location_id=sites), 1)) isa ResultTooLarge
                 end
             end
         end
 
         @testset "the size of the rows is close to the memory they take" begin
-            dir = mktempdir()
             days = Date(2015, 1, 1):Day(1):Date(2020, 1, 1)
             for qualifier in (nothing, ["ICE"], ["ICE", "e", "R"])
-                path = joinpath(dir, "f.parquet")
-                write(path, bulk_parquet([bp_row(; time, value="1", qualifier) for time in days]))
                 counted = Ref(0)
-                rows = BK._read_parquet_file(path, BK.ParquetFilter(dated=true), b -> counted[] = b).rows
+                rows = bp_read([bp_row(; time, value="1", qualifier) for time in days]; admit=b -> counted[] = b).rows
                 # `summarysize` counts each distinct text once, and the two strings here are shared.
                 @test isapprox(counted[], Base.summarysize(rows); rtol=0.1)
             end
@@ -872,7 +903,7 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
 
         @testset "an unbounded max_result_size reads every file" begin
             with_fake() do fake
-                queue_sites!(fake)
+                bk_sites!(fake, sites, month)
                 df, _ = limited(() -> daily(monitoring_location_id=sites), "unbounded")
                 @test nrow(df) == 28 * 5
             end
@@ -880,7 +911,7 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
 
         @testset "rows over the limit in a query by state say how to select fewer" begin
             with_fake() do fake
-                queue_sites!(fake)
+                bk_sites!(fake, sites, month)
                 e = caught(() -> limited(() -> daily(state="OH"), "4 KB"))
                 @test e isa ResultTooLarge && occursin(r"of 5 files.*one county_code"s, e.message)
             end
@@ -894,16 +925,14 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
 
         @testset "a location filter selects the locations in the catalog" begin
             with_fake() do fake
-                bk_catalog!(fake, bk_item.(sites)...)
-                foreach(s -> bk_file!(fake, bk_url(s), rows(s)), sites)
-                bk_api!(fake)
+                bk_sites!(fake, sites, rows)
                 df, meta = daily(state="Ohio", site_type_code=["ST", "LK"], parameter_code="00060", skip_geometry=true)
                 @test unique(df.monitoring_location_id) == sites
-                searched, others... = requests(fake)
+                searched = first(requests(fake))
                 @test condition(fake) == "state_code = '39' AND site_type_code IN ('ST', 'LK')"
                 @test occursin("/search", searched.url) && startswith(searched.full_url, meta.url)
                 # One search, and only the files it lists.
-                @test count(r -> occursin("/stac-files/", r.url), others) == 2
+                @test length(bk_files(fake)) == 2
                 # The API is asked by location.
                 asked = bk_items(fake)
                 @test !any(r -> occursin(r"state_code|site_type_code", bk_text(r)), asked)
@@ -936,7 +965,7 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
                 bk_api!(fake; collection="continuous")
                 continuous(state="OH", time=[string(today() - Day(5)), nothing], skip_geometry=true)
                 # No file is listed that the query needs, so none is asked for.
-                @test !any(r -> occursin("/stac-files/", r.url), requests(fake))
+                @test isempty(bk_files(fake))
                 whole = last(bk_items(fake, "continuous"))
                 @test bk_ids(whole) == ["USGS-01"] && isempty(bk_since(whole))
             end
@@ -961,9 +990,7 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
             for (match, repeated) in ("/stac/v0/search" => 1, bk_url("USGS-02") => 1, "/collections/daily/items" => 0)
                 with_fake() do fake
                     queue!(fake, down; match)
-                    bk_catalog!(fake, bk_item.(sites)...)
-                    foreach(s -> bk_file!(fake, bk_url(s), rows(s)), sites)
-                    bk_api!(fake)
+                    bk_sites!(fake, sites, rows)
                     e = try daily(state="OH", skip_geometry=true) catch e e end
                     @test e isa ServiceInterrupted
                     df, _ = resume!(e.call)
@@ -979,6 +1006,9 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
                 queue!(fake, reply("bad"; status=400); match="/search")
                 e = try daily(state="OH") catch e e end
                 @test e isa HTTPStatusError && occursin("but state_code instead of state", e.message)
+                queue!(fake, reply("bad"; status=400); match="/search")
+                e = try daily(county_code="005") catch e e end
+                @test e isa HTTPStatusError && endswith(e.message, "WaterData.daily with the same arguments.")
             end
         end
 
@@ -1035,6 +1065,21 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
             end
             # The file's three rows and the catalog's one.
             @test occursin("4 rows", String(take!(buf)))
+        end
+
+        @testset "the progress line names the bulk getter" begin
+            line = mktemp() do path, io
+                with_fake() do fake
+                    bk_daily!(fake, [bp_row(time=Date(2020, 1, 1), value="1")])
+                    bk_api!(fake)
+                    with_config(Configuration(progress=true)) do
+                        redirect_stderr(() -> daily(monitoring_location_id="USGS-01", skip_geometry=true), io)
+                    end
+                end
+                close(io)
+                read(path, String)
+            end
+            @test occursin("Retrieving: bulk daily ·", line)
         end
     end
 end
