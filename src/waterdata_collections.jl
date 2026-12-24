@@ -84,10 +84,11 @@ _is_spatial(collection::AbstractString) =
 
 # ── The arguments ────────────────────────────────────────────────────────────
 
-# Arguments every collection getter takes, whatever filters its collection publishes.
-# `ssl_check` and `no_paging` are this package's own.
-const _CROSS_CUTTING = ("properties", "skip_geometry", "bbox", "limit", "filter",
-                        "filter_lang", "convert_type", "max_rows", "ssl_check", "no_paging")
+# Arguments every collection getter takes, whatever filters its collection publishes. A
+# collection with no geometry has neither `bbox` nor `skip_geometry`. The getters also take
+# `convert_type`, `max_rows`, `ssl_check` and `no_paging`, which never reach the request.
+const _CROSS_CUTTING = ("properties", "limit", "filter", "filter_lang")
+const _GEOMETRY_ARGUMENTS = ("bbox", "skip_geometry")
 
 # Filters of `time-series-metadata` that v1 of the API dropped. The service answers them
 # with 400 or 500 (as a filter or in `properties`), so a call that names one is sent to
@@ -117,6 +118,7 @@ takes, and the v0-only filters of `time-series-metadata`. Anything else is refus
 function _accepted_arguments(collection::AbstractString)
     names = Set{String}(_QUERYABLES[collection])
     union!(names, _CROSS_CUTTING, _extra_arguments(collection), ("id",))
+    _is_spatial(collection) && union!(names, _GEOMETRY_ARGUMENTS)
     haskey(_OUTPUT_ID_BY_COLLECTION, collection) &&
         push!(names, _OUTPUT_ID_BY_COLLECTION[collection])
     collection in _STATE_COLLECTIONS && push!(names, "state")
@@ -129,7 +131,7 @@ function _check_collection_arguments(collection::AbstractString, given)
     unknown = sort!(String[n for n in String.(given) if n ∉ accepted])
     isempty(unknown) && return nothing
     if !_is_spatial(collection)
-        geometric = filter(in(("bbox", "skip_geometry")), unknown)
+        geometric = filter(in(_GEOMETRY_ARGUMENTS), unknown)
         isempty(geometric) || throw(ArgumentError(
             "The $collection collection has no geometry, so it takes neither bbox nor " *
             "skip_geometry (the service answers bbox with HTTP 400). Remove " *
@@ -142,7 +144,8 @@ function _check_collection_arguments(collection::AbstractString, given)
         "$(join(repr.(unknown), ", ")) $(length(unknown) == 1 ? "is" : "are") not " *
         "$(length(unknown) == 1 ? "an argument" : "arguments") of the $collection " *
         "collection. Its filters are listed by WaterData.queryables(\"$collection\"); " *
-        "every collection also takes $(join(_CROSS_CUTTING, ", ")).$hint"))
+        "every collection also takes $(join(_CROSS_CUTTING, ", ")), and " *
+        "$(join(_GEOMETRY_ARGUMENTS, " and ")) where it has geometry.$hint"))
 end
 
 # `max_rows` as a positive integer, or `nothing`. A float (even a whole one) and a `Bool`
