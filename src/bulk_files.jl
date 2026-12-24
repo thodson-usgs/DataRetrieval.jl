@@ -32,24 +32,25 @@ struct _FileRead
 end
 
 # The memory that the rows of a call's files take so far, against the `max_result_size` in
-# effect when the call was made: how many files are counted, and the bytes of their rows.
+# effect when the call was made. Each file's rows are counted once, in bytes, so a call that is
+# resumed after it finished, which reads its files again, is not taken for one twice its size.
 mutable struct _SizeLimit
     const limit::Union{Nothing,Int}
     const lock::ReentrantLock
-    counted::Int
+    const counted::Dict{BulkFile,Int}
     bytes::Int
 end
-_SizeLimit(limit) = _SizeLimit(limit, ReentrantLock(), 0, 0)
+_SizeLimit(limit) = _SizeLimit(limit, ReentrantLock(), Dict{BulkFile,Int}(), 0)
 
-# Count the rows of one more of the `files` files of `q`, `bytes` in memory, or throw a
+# Count the rows of `file`, one of the `files` files of `q`, `bytes` in memory, or throw a
 # `ResultTooLarge` when they take the call over its limit. They are counted before they are
 # read, so files that arrive together cannot exceed it together. Once over, no other file is
 # counted.
-function _count!(size::_SizeLimit, bytes::Integer, q, files::Integer)
+function _count!(size::_SizeLimit, file::BulkFile, bytes::Integer, q, files::Integer)
     lock(size.lock) do
         _check_size(size, q, files)
-        size.counted += 1
-        size.bytes += bytes
+        size.bytes += bytes - get(size.counted, file, 0)
+        size.counted[file] = bytes
         _check_size(size, q, files)
     end
     return nothing
@@ -65,12 +66,13 @@ end
 # The smaller files usually arrive first, so the estimate is low, and the limit suggested is
 # well over it.
 function _too_large(size::_SizeLimit, q, files::Integer)
-    estimate = ceil(Int, size.bytes * (files / size.counted))
+    counted = length(size.counted)
+    estimate = ceil(Int, size.bytes * (files / counted))
     held, over, every, enough = _format_size.((size.bytes, size.limit, estimate, 3 * estimate))
     fewer = _by_location(q) ? "select fewer locations, e.g., one county_code at a time" :
             "pass fewer monitoring_location_id values"
     return ResultTooLarge(
-        "The rows of $(size.counted) of $files files take $held of memory, over the " *
+        "The rows of $counted of $files files take $held of memory, over the " *
         "max_result_size of $over. All $files files may take $every or more. To recover: " *
         "$fewer, a shorter time, or a parameter_code; or, if the computer has several " *
         "times that memory, repeat the call inside `with_config(Configuration(:waterdata; " *
@@ -122,8 +124,8 @@ function _bulk_file_fanout(q::BulkQuery)
     function fetch(file)
         _check_size(size, q, length(files))
         read = _read_bulk_file(file, filter; q.ssl_check,
-                               admit=bytes -> _count!(size, bytes, q, length(files)))
-        read.contents === nothing && _count!(size, 0, q, length(files))
+                               admit=bytes -> _count!(size, file, bytes, q, length(files)))
+        read.contents === nothing && _count!(size, file, 0, q, length(files))
         return read
     end
     files = FanOut(BulkFile[], _with_remedy(fetch, _api_remedy(q)); adapter=:waterdata)
@@ -144,11 +146,12 @@ function _guessed_files(q::BulkQuery)
             for id in q.locations for (asset, suffix) in suffixes]
 end
 
-# The files the catalog's items list.
+# The files the catalog's items list, each once: a search of several pages can repeat an item,
+# and a file read twice would have its rows in the result twice.
 _listed_files(q::BulkQuery, items) =
-    [BulkFile(_item_location(item), href, name)
-     for item in items for (name, href) in _data_assets(item)
-     if name != "historical" || _needs_historical(q)]
+    unique(BulkFile(_item_location(item), href, name)
+           for item in items for (name, href) in _data_assets(item)
+           if name != "historical" || _needs_historical(q))
 
 # The rows to read. A filter on a column that a revision can change is applied after the
 # merge: a row that fails it here may have been revised to pass, and the reverse.
