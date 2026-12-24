@@ -131,11 +131,15 @@ end
         file(site) = WD.BulkFile(site, url(site), "data")
         filt = WD.ParquetFilter(dated=true)
         written = ["Last-Modified" => "Mon, 23 Nov 2026 04:00:00 GMT"]
+        # What `f` leaves in the temporary folder. It gets one of its own, because other
+        # programs write to the shared one.
+        left_behind(f) = mktempdir() do dir
+            withenv(() -> (f(); readdir(dir)), "TMPDIR" => dir, "TMP" => dir, "TEMP" => dir)
+        end
 
         @testset "a file is downloaded, read and its temporary copy removed" begin
             body = bulk_parquet([bp_row(time=Date(2020, 1, 1), value="1")])
-            before = Set(readdir(tempdir()))
-            with_fake() do fake
+            left = left_behind(() -> with_fake() do fake
                 queue!(fake, reply(body; headers=written))
                 got = WD._read_bulk_file(file("USGS-01"), filt)
                 @test got.contents.rows.value == [1.0]
@@ -143,8 +147,8 @@ end
                 @test WD._file_cutoff(got.contents.stats.newest, got.written) == DataRetrieval._Instant(BP_SNAPSHOT, 0)
                 req = only(requests(fake))
                 @test req.url == url("USGS-01")
-            end
-            @test Set(readdir(tempdir())) ⊆ before
+            end)
+            @test isempty(left)
         end
 
         @testset "a 404 is a file that is not there" begin
@@ -163,12 +167,11 @@ end
         end
 
         @testset "a file that is not Parquet raises and leaves no temporary file" begin
-            before = Set(readdir(tempdir()))
-            with_fake() do fake
+            left = left_behind(() -> with_fake() do fake
                 queue!(fake, reply("this is not parquet"))
                 @test_throws Exception WD._read_bulk_file(file("USGS-01"), filt)
-            end
-            @test Set(readdir(tempdir())) ⊆ before
+            end)
+            @test isempty(left)
         end
 
         @testset "the files are one fan-out, and a resume repeats no finished download" begin

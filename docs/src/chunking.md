@@ -68,7 +68,7 @@ end
 - `resume!` reads `concurrency` when it runs, so a block entered between the interruption
   and the resume applies. Use a lower `concurrency` after a 429.
 - A failure that a resume cannot fix (a 400, a bad certificate, a malformed reply) is
-  raised as itself and has no `call`. When several pieces fail, the error raised is the
+  raised as itself and has no `call`, and no later piece is started. When several pieces fail, the error raised is the
   lowest-numbered piece's among the failures that are not transient, else among the
   transient ones, so it does not depend on which failed first.
 - [`WaterData.nearest_continuous`](@ref) works the same way, with one difference. Its list

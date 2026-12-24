@@ -107,6 +107,8 @@ listed here for the release notes.
   anything pandas parses, targets are `DateTime`s, `Date`s or ISO 8601 strings, and the
   positions in an error message count from 1. A failure raises `ArgumentError`, where Python
   raises `ValueError` or `TypeError`.
+- **`qualifier` has the element type `Vector{String}`**, or `missing`, in every collection that
+  returns it. It was `Any`. A column of lists that are not all text is still `Any`.
 - **`data` follows the same path as the getters**: it takes `state`, refuses unknown
   arguments, and `cql=` is handled as `cql` handles it.
 - **`ratings` searches the catalog the way `search_items` does.** A list of more than about

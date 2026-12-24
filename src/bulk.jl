@@ -142,6 +142,10 @@ end
 # held twice. The last part is the API's answer.
 function _join_rows!(parts::Vector{DataFrame}, keeps, columns)
     length(parts) == 1 && return _sort_rows(parts[1][keeps[1], :], OGC_COLUMNS)
+    # Few records change, so a column of the API's answer can have no value, and then no type
+    # of its own. Without it here, the column has the files' type.
+    changed = last(parts)
+    select!(changed, [name for name in columns if !all(ismissing, changed[!, name])])
     column(name) = reduce(vcat, [_kept(part, keep, name) for (part, keep) in zip(parts, keeps)])
     order = _sort_order(DataFrame([n => column(n) for n in OGC_COLUMNS.sort_cols if n in columns];
                                   copycols=false), OGC_COLUMNS)
@@ -153,14 +157,9 @@ function _join_rows!(parts::Vector{DataFrame}, keeps, columns)
     return merged
 end
 
-# The rows of one column that `keep` marks. A column without a type, because it has no value
-# (few records change, so one of the API's can be all `missing`), takes the other parts'.
-function _kept(part::DataFrame, keep, name)
-    name in names(part) || return Vector{Missing}(missing, count(keep))
-    values = part[keep, name]
-    untyped = name != "geometry" && eltype(values) === Any && all(ismissing, values)
-    return untyped ? Vector{Missing}(missing, length(values)) : values
-end
+# The rows of one column that `keep` marks, `missing` in a part without the column.
+_kept(part::DataFrame, keep, name) =
+    name in names(part) ? part[keep, name] : Vector{Missing}(missing, count(keep))
 
 # The metadata of the whole call: the URL of the catalog search, its first request; the time
 # of every request, summed; and the headers that report the least quota left among the
