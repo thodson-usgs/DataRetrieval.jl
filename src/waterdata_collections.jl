@@ -209,10 +209,12 @@ function _collection_get(collection::AbstractString; ssl_check=true, no_paging=f
     legacy = collection == "time-series-metadata" ? _v0_only_names(args) : String[]
     isempty(legacy) || _warn_v0_routing(legacy, get(kwargs, :state, nothing) !== nothing)
     finish = _finish_arguments(args, convert_type, max_rows)
-    fetch() = _ogc_fetch(String(collection), output_id, args; ssl_check=ssl_check,
-                         no_paging=no_paging, finish=finish)
-    return isempty(legacy) ? fetch() :
-           with_config(fetch, Configuration(:waterdata; api_version="v0"))
+    scope = isempty(legacy) ? _unscoped :
+            f -> with_config(f, Configuration(:waterdata; api_version="v0"))
+    return scope() do
+        _ogc_fetch(String(collection), output_id, args; ssl_check=ssl_check,
+                   no_paging=no_paging, finish=finish, scope=scope)
+    end
 end
 
 # The shared argument documentation, spliced into each getter's docstring.
@@ -436,12 +438,11 @@ function _cql_get(collection, body; ssl_check=true, no_paging=false, max_rows=no
     output_id = _OUTPUT_ID_BY_COLLECTION[svc]
     args = _ogc_args(kwargs)
     text = body isa AbstractDict ? JSON.json(body) : String(body)
-    req = _ogc_cql_request(svc, output_id, text, args; base_url=_ogc_api_url())
-    df = _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check, adapter=:waterdata),
-                    cursor -> _send_ogc_next(req, cursor; ssl_check=ssl_check, adapter=:waterdata),
-                    no_paging, max_rows)
-    return _finish_ogc(df, output_id; collection=svc, ssl_check=ssl_check,
-                       _finish_arguments(args, convert_type, max_rows)...)
+    request(a) = _ogc_cql_request(svc, output_id, text, a; base_url=_ogc_api_url())
+    # The body holds the whole query, so it is sent as one request, never split.
+    return _ogc_run([args], request, args; service=svc, output_id=output_id,
+                    ssl_check=ssl_check, no_paging=no_paging,
+                    finish=_finish_arguments(args, convert_type, max_rows))
 end
 
 # ── Reference tables and queryables ──────────────────────────────────────────

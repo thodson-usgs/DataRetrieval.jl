@@ -605,21 +605,28 @@ end
     end
 
     @testset "a failure partway raises, and never returns the pages so far" begin
+        # A transient failure is a resumable interruption whose cause is the transient
+        # error; a bad body is not transient and raises as the paging error itself.
         causes = (
-            "a 5xx" => reply("upstream timeout"; status=503),
-            "a 429" => reply(""; status=429),
-            "a connection error" => connect_error("api.waterdata.usgs.gov:443", "boom"),
-            "a bad body" => reply("<html>gateway</html>"))
-        for (label, failure) in causes
+            "a 5xx" => (reply("upstream timeout"; status=503), ServiceInterrupted, ServiceUnavailable),
+            "a 429" => (reply(""; status=429), QuotaExhausted, RateLimited),
+            "a connection error" => (connect_error("api.waterdata.usgs.gov:443", "boom"),
+                                     ServiceInterrupted, ConnectionError),
+            "a bad body" => (reply("<html>gateway</html>"), PaginationError, PaginationError))
+        for (label, (failure, raised, cause)) in causes
             with_fake() do fake
                 queue!(fake, page(1, "$base?offset=1"))
                 queue!(fake, failure; repeat=true)
                 e = try WaterData.daily(monitoring_location_id="USGS-0") catch e e end
-                @test e isa PaginationError
-                @test e isa DataRetrievalError
-                @test e.pages == 1
-                @test occursin("Paginated request failed after collecting 1 page(s)", e.message)
-                @test e.cause isa Exception
+                @test e isa raised && e isa DataRetrievalError
+                if e isa PaginationError
+                    @test e.pages == 1
+                    @test occursin("Paginated request failed after collecting 1 page(s)", e.message)
+                    @test e.cause isa Exception
+                else
+                    @test e.cause isa cause
+                    @test e.completed == 0 && e.total == 1
+                end
             end
         end
     end
@@ -629,22 +636,22 @@ end
             with_fake() do fake
                 queue!(fake, page(1, "$base?offset=1"), reply(""; status=429))
                 e = try WaterData.daily(monitoring_location_id="USGS-0") catch e e end
-                @test e isa PaginationError
+                @test e isa QuotaExhausted
                 @test status_code(e) == 429 && isretryable(e)
                 @test occursin("429", e.message) && occursin("rate-limit window", e.message)
-                @test occursin("API token", e.message)
+                @test occursin("API token", e.cause.message)
             end
             with_fake() do fake
                 queue!(fake, page(1, "$base?offset=1"), reply("upstream"; status=503))
                 e = try WaterData.daily(monitoring_location_id="USGS-0") catch e e end
-                @test occursin("503", e.message)
+                @test e isa ServiceInterrupted && status_code(e) == 503
+                @test occursin("503", e.cause.message)
                 @test !occursin("rate-limit window", e.message)
-                @test occursin("retry the request", e.message)
             end
             with_fake() do fake
                 queue!(fake, page(1, "$base?offset=1"), connect_error("h:443", "boom"))
                 e = try WaterData.daily(monitoring_location_id="USGS-0") catch e e end
-                @test occursin("boom", e.message) && !occursin("rate-limit window", e.message)
+                @test occursin("boom", sprint(showerror, e)) && !occursin("rate-limit window", e.message)
                 @test e.cause isa ConnectionError
             end
         end
@@ -742,7 +749,8 @@ end
         with_fake() do fake
             # One long value stays in the URL (a list would be sent in a POST body).
             e = try WaterData.daily(monitoring_location_id="USGS-" * "1"^70_000) catch e e end
-            @test e isa URLTooLong && occursin("Modify your query", e.message)
+            @test e isa Unchunkable && e isa RequestTooLarge
+            @test occursin("Narrow the query", e.message)
             @test isempty(requests(fake))
             @test_throws URLTooLong DataRetrieval._custom_get("https://example.test/x?q=" * "a"^70_000)
         end

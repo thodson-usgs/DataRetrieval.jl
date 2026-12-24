@@ -20,6 +20,10 @@ import .._query_value, .._header, .._metadata,
        ..OgcDialect, .._ogc_args, .._ogc_request, .._ogc_cql_request, .._send_ogc,
        .._send_ogc_next, .._feature_page, .._finalize_ogc, .._result_mode, ..OgcColumns
 
+# Chunking and fan-out (chunking.jl, fanout.jl, combining.jl).
+import .._request_bytes, .._url_with_query, .._target_chunks, .._combine_chunks, .._interruption,
+       .._transient_cause, ..plan_chunks, ..FanOut, ..resume!, ..URLTooLong
+
 # Configuration (config.jl) and the endpoint roots (endpoints.jl).
 import .._lookup, .._require_one_of
 import .._ogc_api_url, .._samples_url, .._statistics_api_url, .._refuse_credential_keywords
@@ -143,16 +147,70 @@ end
 # Internal helpers
 # ---------------------------------------------------------------------------
 
-# Send the request for prepared `args` and fetch every page. `finish` holds the caller's
-# keyword arguments that shape the result (`properties`, `skip_geometry`).
+# Run a function as it is. The scope of a call that needs none (see `_ogc_run`).
+_unscoped(f) = f()
+
+# Send the request for prepared `args` and fetch every page. A query too long for one
+# request is split (see `plan_chunks`), the pieces are fetched concurrently and joined,
+# and the result is the one the unsplit query would give. `finish` holds the caller's
+# keyword arguments that shape the result (`properties`, `skip_geometry`). `scope(f)` runs
+# `f` in the configuration the call needs, and is applied again on a resume.
 function _ogc_fetch(service::String, output_id::String, args::AbstractVector;
-                  ssl_check=true, no_paging=false, extra_query=(), finish=(;))
-  req = _ogc_request(service, output_id, args; base_url=_ogc_api_url(), dialect=OGC_DIALECT,
-                     extra_query=extra_query)
-  df = _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check, adapter=:waterdata),
-                  cursor -> _send_ogc_next(req, cursor; ssl_check=ssl_check, adapter=:waterdata),
-                  no_paging, get(finish, :max_rows, nothing))
-  return _finish_ogc(df, output_id; collection=service, ssl_check=ssl_check, finish...)
+                  ssl_check=true, no_paging=false, extra_query=(), finish=(;),
+                  scope=_unscoped)
+  request(a) = _ogc_request(service, output_id, a; base_url=_ogc_api_url(),
+                            dialect=OGC_DIALECT, extra_query=extra_query)
+  plan = scope() do
+    plan_chunks(args, a -> _request_bytes(request(a));
+                max_chunks=_target_chunks(adapter=:waterdata))
+  end
+  return _ogc_run(plan, request, args; service=service, output_id=output_id,
+                  ssl_check=ssl_check, no_paging=no_paging, finish=finish, scope=scope)
+end
+
+# The URL of the whole query, to name it in the metadata of a split one. A query too long
+# to build as one request has no such URL; the first piece's stands in.
+function _canonical_url(request, args)
+  try
+    req = request(args)
+    return _url_with_query(req.url, req.query)
+  catch e
+    e isa URLTooLong || rethrow()
+    return nothing
+  end
+end
+
+# Fetch each chunk of `items` (argument lists, `request(args)` builds one request) as a
+# `FanOut` and join them. A transient failure raises a `FanOutInterrupted` that holds the
+# finished chunks; `resume!` on it sends the rest and returns this function's result.
+function _ogc_run(items, request, whole; service, output_id, ssl_check, no_paging, finish,
+                  scope=_unscoped)
+  max_rows = get(finish, :max_rows, nothing)
+  fetch_chunk(args) = scope() do
+    req = request(args)
+    _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check, adapter=:waterdata),
+               cursor -> _send_ogc_next(req, cursor; ssl_check=ssl_check, adapter=:waterdata),
+               no_paging, max_rows)
+  end
+  canonical = length(items) > 1 ? _canonical_url(request, whole) : nothing
+  function finalize(results)
+    try
+      return scope() do
+        _finish_ogc(_combine_chunks(results, canonical), output_id; collection=service,
+                    ssl_check=ssl_check, finish...)
+      end
+    catch e
+      # An empty result asks the service for its columns, which can fail transiently
+      # after every chunk has been fetched.
+      cause = _transient_cause(e)
+      cause === nothing && rethrow()
+      throw(_interruption(cause; completed=length(results), total=length(results),
+                          partial=Any[results...]))
+    end
+  end
+  call = FanOut(items, fetch_chunk; finalize=finalize, adapter=:waterdata, service=service,
+                canonical_url=canonical, max_rows=max_rows, rows=r -> nrow(first(r)))
+  return resume!(call)
 end
 
 # Fetch every page of an OGC collection. `first_page()` sends the request and
