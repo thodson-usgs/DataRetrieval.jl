@@ -98,6 +98,9 @@ outage_reason(e::DataRetrieval.ServiceUnavailable) = "HTTP $(status_code(e))"
 outage_reason(e::DataRetrieval.ConnectionError) =
     isretryable(e) ? "connection failed: " * first(e.message, 120) : nothing
 outage_reason(e::DataRetrieval.PaginationError) = isretryable(e) ? outage_reason(e.cause) : nothing
+# Every request goes through a fan-out, which raises these for a 429, a 5xx or a dropped
+# connection once its retries are used up. The cause says which.
+outage_reason(e::DataRetrieval.FanOutInterrupted) = outage_reason(e.cause)
 
 """
     LiveSettings(; retries, delay, timeout)

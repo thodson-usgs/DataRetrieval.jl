@@ -619,7 +619,7 @@ const SMOKE_QUERIES = SmokeQuery[
 
     # ── NGWMN ─────────────────────────────────────────────────────────────────
     SmokeQuery(NGWMN.sites,
-        () -> NGWMN.sites(monitoring_location_id=["USGS-272838082142201", "MBMG-702934"],
+        () -> NGWMN.sites(monitoring_location_id=["USGS-272838082142201", "MBMG-102486"],
                           skip_geometry=true),
         frame("monitoring_location_id", "state_name", "agency_code"; min_rows=2)),
     SmokeQuery(NGWMN.sites,
@@ -651,7 +651,7 @@ const SMOKE_QUERIES = SmokeQuery[
         frame("agency_code", "organization_type", "state")),
     SmokeQuery(NGWMN.water_level,
         () -> with_config(Configuration(:ngwmn; target_chunks=2)) do
-            NGWMN.water_level(monitoring_location_id=["USGS-272838082142201", "MBMG-702934"],
+            NGWMN.water_level(monitoring_location_id=["USGS-272838082142201", "MBMG-102486"],
                               datetime=["2022-01-01", "2022-06-01"])
         end,
         frame("monitoring_location_id", "sample_time"); label="target_chunks=2"),
