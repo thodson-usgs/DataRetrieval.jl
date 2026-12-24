@@ -14,12 +14,12 @@ TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 
 [compat]
 CSV = "1"
-DataFrames = "1"
+DataFrames = "1.4"
 DuckDB = "2"
-GeoDataFrames = "0.3.8, 0.4"
-HTTP = "2"
-JSON = "0.21, 1"
-ScopedValues = "1"
+GeoDataFrames = "0.4"
+HTTP = "2.1"
+JSON = "1.8"
+ScopedValues = "1.1"
 julia = "1.10"
 
 [extras]
