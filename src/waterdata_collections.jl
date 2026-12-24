@@ -10,7 +10,7 @@
 # is sent. Python's `**queryables` is the same check turned off: it forwards any name and
 # the service answers an unknown one with HTTP 400 and no remedy.
 
-import ..Configuration, ..with_config
+import ..Configuration, ..with_config, .._format_api_dates
 
 include("waterdata_queryables.jl")
 
@@ -138,6 +138,8 @@ function _service_names(collection::AbstractString, kwargs)
         haskey(given, name) && throw(ArgumentError(
             "`$alias` and `$name` are two names of one filter of the $collection " *
             "collection. Pass one of them, such as $alias=\"2024-01-01/..\"."))
+        # An unreadable date throws here, where the error can name what the caller passed.
+        _format_api_dates(given[alias]; name=String(alias))
         given = NamedTuple{replace(keys(given), alias => name)}(values(given))
     end
     return given

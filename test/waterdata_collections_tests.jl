@@ -663,6 +663,17 @@ const _BEGIN_AND_END = ("combined-metadata", "field-measurements-metadata",
         end
     end
 
+    @testset "an unreadable date is reported under the name the caller passed" begin
+        with_fake() do fake
+            for name in (:start, :stop, :begin, :end), bad in ("tomorrow", Day(0), ["2024-01-01", "x"])
+                e = try WaterData.series_metadata(; name => bad) catch e e end
+                @test e isa ArgumentError
+                @test startswith(e.msg, "$name ")
+            end
+            @test isempty(requests(fake))
+        end
+    end
+
     @testset "properties and the result keep the names begin and end" begin
         with_fake() do fake
             _serve!(fake, "time-series-metadata")
