@@ -6,12 +6,14 @@
 #
 # Ticket 18 replaces `_search_ratings_catalog` with the shared catalog search, and
 # ticket 05 supplies the shared date and location-ID checks that `_rating_time` and
-# `_rating_location_ids` stand in for until then. Downloads run one after another; ticket
-# 07's executor will run them concurrently and make an interrupted batch resumable.
+# `_rating_location_ids` stand in for until then. The search and the downloads run through
+# the shared fan-out (fanout.jl): downloads run concurrently, and a 429 or a 5xx raises a
+# resumable `FanOutInterrupted` instead of being skipped.
 
 import ..Metadata, ..HTTPStatusError, ..LinkError, ..RequestTooLarge
 import .._read_rdb, .._extract_rdb_comment, .._require_one_of, .._stac_url
 import DataFrames: metadata!
+import ..FanOut, ..resume!
 
 const RATING_FILE_TYPES = ("exsa", "base", "corr")
 const _RATINGS_PAGE_LIMIT = 10_000
@@ -154,7 +156,7 @@ function _parse_stac_page(reply)
     return DataFrame(feature=Any[f for f in features]), _stac_next_link(parsed, reply.url)
 end
 
-# Every feature the catalog's ratings collection matches, and the request's metadata.
+# The catalog's ratings features as a one-column frame, and the request's metadata.
 # `/search` spans every catalog collection, so it is limited to `ratings`: a search for
 # one location would otherwise also return its `daily` and `continuous` items. `limit`
 # is the page size; the `next` link is followed so a larger result is not cut short.
@@ -164,12 +166,11 @@ function _search_ratings_catalog(filter, datetime, bbox, limit, ssl_check)
     filter === nothing || push!(query, "filter" => filter)
     datetime === nothing || push!(query, "datetime" => datetime)
     bbox === nothing || push!(query, "bbox" => bbox)
-    frame, meta = _paginate(
+    return _paginate(
         () -> _request("GET", string(_stac_url(), "/search"); query=query,
                        ssl_check=ssl_check),
         _parse_stac_page,
         cursor -> _request("GET", cursor; ssl_check=ssl_check, warn=false))
-    return Any[f for f in frame.feature], meta
 end
 
 # ── Download ─────────────────────────────────────────────────────────────────
@@ -313,34 +314,53 @@ function ratings(; monitoring_location_id=nothing, file_type="exsa", file_path=n
 
     # The server filters by file type only when one is asked for, as the R package does.
     server_type = length(file_types) == 1 ? only(file_types) : nothing
-    features, search = _search_ratings_catalog(
-        _rating_filter(ids, server_type), datetime,
-        bbox === nothing ? nothing : join(string.(bbox), ","), limit, ssl_check)
-    download_and_parse || return features, search
-
-    wanted = filter(features) do f
-        props = get(f, "properties", nothing)
-        props isa AbstractDict && get(props, "file_type", nothing) in file_types
-    end
-    file_path === nothing || mkpath(file_path)
-    return _download_ratings(wanted, file_path, ssl_check, search)
+    # One chunk: the search. Its result, and every download after it, is resumable.
+    search_call = FanOut([nothing],
+        _ -> _search_ratings_catalog(
+            _rating_filter(ids, server_type), datetime,
+            bbox === nothing ? nothing : join(string.(bbox), ","), limit, ssl_check);
+        finalize=function (results)
+            frame, search = only(results)
+            features = Any[f for f in frame.feature]
+            download_and_parse || return features, search
+            wanted = filter(features) do f
+                props = get(f, "properties", nothing)
+                props isa AbstractDict && get(props, "file_type", nothing) in file_types
+            end
+            file_path === nothing || mkpath(file_path)
+            return _download_ratings(wanted, file_path, ssl_check, search)
+        end,
+        adapter=:waterdata, service="ratings")
+    return resume!(search_call)
 end
 
-# Download each feature in turn, skipping the ones that cannot succeed (see `_skippable`).
+# Download each feature as a chunk of a fan-out, skipping the ones that cannot succeed (see
+# `_skippable`). A transient failure interrupts the batch; `resume!` on the error sends
+# only the downloads not yet done.
 function _download_ratings(features, file_path, ssl_check, search::Metadata)
-    out = Dict{String,DataFrame}()
-    elapsed, headers = search.elapsed, search.headers
-    for feature in features
+    function fetch_one(feature)
         fid = get(feature, "id", "<missing id>")
         try
             df, reply = _fetch_rating(feature, file_path, ssl_check)
-            out[fid] = df
-            elapsed += reply.elapsed
-            headers = reply.headers
+            return fid, df, reply
         catch e
             _skippable(e) || rethrow()
             @warn "Skipping rating $(repr(fid)): $(e isa ArgumentError ? e.msg : sprint(showerror, e))"
+            return nothing
         end
     end
-    return out, Metadata(search.url, elapsed, headers)
+    function assemble(results)
+        out = Dict{String,DataFrame}()
+        elapsed, headers = search.elapsed, search.headers
+        for r in results
+            r === nothing && continue
+            fid, df, reply = r
+            out[fid] = df
+            elapsed += reply.elapsed
+            headers = reply.headers
+        end
+        return out, Metadata(search.url, elapsed, headers)
+    end
+    return resume!(FanOut(features, fetch_one; finalize=assemble, adapter=:waterdata,
+                          service="ratings"))
 end

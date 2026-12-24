@@ -290,11 +290,12 @@ end
         end
     end
 
-    @testset "a transient download failure is raised, never skipped" begin
-        for status in (429, 503)
+    @testset "a transient download failure is resumable, never skipped" begin
+        # (Python test_get_ratings_download_429_is_resumable_not_skipped)
+        for (status, kind) in ((429, QuotaExhausted), (503, ServiceInterrupted))
             with_fake() do fake
                 queue_search!(fake, stub_search())
-                queue!(fake, reply("slow down"; status=status); match=GOOD_ASSET)
+                queue!(fake, reply("slow down"; status=status); match=GOOD_ASSET, repeat=true)
                 (err, warnings) = warnings_of() do
                     try
                         ratings(monitoring_location_id="USGS-01104475")
@@ -302,23 +303,33 @@ end
                         e
                     end
                 end
-                @test err isa DataRetrievalError
-                @test isretryable(err)
+                @test err isa kind && isretryable(err)
                 @test status_code(err) == status
                 @test isempty(warnings)
+                # the search is not sent again, and the download now succeeds
+                empty!(fake.rules)
+                queue!(fake, reply(BASIC_RDB); match=GOOD_ASSET)
+                out, meta = resume!(err.call)
+                @test nrow(out["USGS-01104475.exsa.rdb"]) == 3
+                @test count(r -> startswith(r.full_url, STAC_SEARCH), requests(fake)) == 1
             end
         end
     end
 
-    @testset "a rate-limited search raises" begin
+    @testset "a rate-limited search is resumable" begin
+        # (Python test_get_ratings_search_429_is_resumable)
         with_fake() do fake
-            queue!(fake, reply("slow down"; status=429); match=STAC_SEARCH)
+            queue!(fake, reply("slow down"; status=429); match=STAC_SEARCH, repeat=true)
             err = try
                 ratings(monitoring_location_id="USGS-01104475", download_and_parse=false)
             catch e
                 e
             end
-            @test err isa RateLimited
+            @test err isa QuotaExhausted && err.cause isa RateLimited
+            empty!(fake.rules)
+            queue_search!(fake, stub_search())
+            features, _ = resume!(err.call)
+            @test features[1]["id"] == "USGS-01104475.exsa.rdb"
         end
     end
 
