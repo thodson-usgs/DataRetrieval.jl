@@ -101,7 +101,33 @@ end
 
 _monotonic_seconds() = time_ns() / 1.0e9
 
-const _HANDLERS = _Handlers(HTTP.request, Base.sleep, _monotonic_seconds)
+# The bytes a host may send before it waits for this end to say that it has read them. The
+# default of HTTP.jl is 64 KB for all the requests to one host together, so a call receives
+# at most 64 KB per round trip, however many requests it has in flight. Twenty files of 5 MB in
+# all took 7.3 s with that and 0.9 s with 1 MB or more, and one of 8 MB took 11.5 s and 0.6 s
+# (2026-12-24, with round trips of about 0.09 s). 16 MB does not limit a link of 1 Gbit/s.
+const _RECEIVE_WINDOW = 16 * 1024^2
+
+# The client that keeps the connections of every request, made by the first of them.
+const _CLIENT = Ref{Union{Nothing,HTTP.Client}}(nothing)
+const _CLIENT_LOCK = ReentrantLock()
+
+_client() = lock(_CLIENT_LOCK) do
+    if _CLIENT[] === nothing
+        settings = HTTP.HTTP2Settings(; initial_window_size=_RECEIVE_WINDOW,
+                                      connection_window_size=_RECEIVE_WINDOW)
+        _CLIENT[] = HTTP.Client(; http2_settings=settings)
+    end
+    return _CLIENT[]::HTTP.Client
+end
+
+# `HTTP.request` with that client. HTTP.jl makes its own for a request that does not verify
+# certificates.
+_send(args...; require_ssl_verification::Bool=true, kwargs...) =
+    HTTP.request(args...; kwargs..., require_ssl_verification,
+                 client=require_ssl_verification ? _client() : nothing)
+
+const _HANDLERS = _Handlers(_send, Base.sleep, _monotonic_seconds)
 
 # Same signature as `HTTP.request(method, url, headers, body; kwargs...)`.
 _http_request(args...; kwargs...) = (@atomic _HANDLERS.http)(args...; kwargs...)

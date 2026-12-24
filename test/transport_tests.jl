@@ -68,6 +68,26 @@ get_with(url; policy, kwargs...) = DataRetrieval._request("GET", url; policy=pol
         end
     end
 
+    @testset "one client with a large receive window sends the requests" begin
+        # With HTTP.jl's 64 KB, a call receives at most 64 KB per round trip.
+        client = DataRetrieval._client()
+        @test client.http2_settings.initial_window_size == DataRetrieval._RECEIVE_WINDOW
+        @test client.http2_settings.connection_window_size == DataRetrieval._RECEIVE_WINDOW
+        @test all(c -> c === client, fetch.([@async DataRetrieval._client() for _ in 1:4]))
+        # HTTP.jl accepts it beside the options of a request. The server is on this machine.
+        server = HTTP.serve!(_ -> HTTP.Response(200, "ok"), "127.0.0.1", 0)
+        try
+            for verify in (true, false)
+                r = DataRetrieval._send("GET", "http://127.0.0.1:$(HTTP.port(server))/", ["A" => "b"], UInt8[];
+                                        query=["c" => "d"], connect_timeout=5, read_idle_timeout=5, retries=0,
+                                        status_exception=false, require_ssl_verification=verify, redirect=false)
+                @test r.status == 200 && String(r.body) == "ok"
+            end
+        finally
+            close(server)
+        end
+    end
+
     @testset "permanent failures are not retried" begin
         for (status, T) in ((400, HTTPStatusError), (404, HTTPStatusError),
                             (403, HTTPStatusError), (414, URLTooLong))
