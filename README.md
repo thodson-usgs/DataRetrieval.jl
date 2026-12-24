@@ -150,7 +150,11 @@ julia> samples, samples_response = WaterData.samples(
            activity_start_date_upper="2025-04-24",
        )
 
-# 5) Daily statistics
+# 5) The Parquet files that hold the daily record of a state's stream gages
+julia> files, _ = WaterData.bulk_urls("daily", state="Ohio", site_type_code="ST",
+                                      time=["2004-01-01", nothing])
+
+# 6) Daily statistics
 julia> stats_por, _ = WaterData.stats_por(
            monitoring_location_id="USGS-12451000",
            parameter_code="00060",

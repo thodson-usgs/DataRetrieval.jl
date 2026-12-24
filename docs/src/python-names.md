@@ -23,6 +23,9 @@ argument names are Python's.
 | `get_cql` | `cql` |
 | `get_queryables` | `queryables` |
 | `get_reference_table` | `reference_table` |
+| `get_ratings` | `ratings` |
+| `catalog.search_items` | `search_items` |
+| `bulk.get_urls` | `bulk_urls` |
 
 ## Arguments
 
@@ -72,5 +75,13 @@ listed here for the release notes.
   `time-series-methods` and `time-series-revisions`.
 - **`data` follows the same path as the getters**: it takes `state`, refuses unknown
   arguments, and `cql=` is handled as `cql` handles it.
+- **`ratings` searches the catalog the way `search_items` does.** A list of more than about
+  70 locations is split across searches that each fit the catalog's 2,094-character URL
+  limit, so a long list no longer fails with an HTTP 403. A list that cannot be split to fit
+  raises `Unchunkable`. An empty `monitoring_location_id` vector raises instead of searching,
+  and a `limit` that is not a positive integer raises.
+- **`stac_api_key`** is a new setting (`STAC_USGS_PAT`). Catalog and file requests (`/stac/`
+  and `/stac-files/`) are sent it in place of `api_key`, and use `api_key` when it is not set.
+  `show_configuration` reports it without its value.
 - **`max_rows` and `convert_type`** are arguments of every collection getter. `max_rows`
   must be a positive integer.
