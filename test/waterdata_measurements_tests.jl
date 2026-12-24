@@ -550,6 +550,24 @@ end
         end
     end
 
+    @testset "a mean of values in two units has none" begin
+        tied = ("2023-06-15T10:15:00Z", "2023-06-15T10:30:00Z")
+        site, ft, m = _NEAREST_SITE, "ft^3/s", "m^3/s"
+        for (values, units, mean, unit) in (((1, 3), (ft, ft), 2.0, ft),
+                                            ((1, 3), (ft, m), 2.0, nothing),
+                                            # The first row has no value, so its unit does not count.
+                                            (("", 3), (m, ft), 3.0, ft))
+            with_fake() do fake
+                _nearest_serve!(fake, [(tied[i], values[i], site, units[i]) for i in 1:2])
+                df, _ = WaterData.nearest_continuous([DateTime(2023, 6, 15, 10, 22, 30)];
+                                                     monitoring_location_id=site, on_tie=:mean)
+                @test df.value == [mean]
+                @test df.unit_of_measure == [units[1]]      # the row is the first of the two
+                @test colmetadata(df, :value, "unit", nothing) == unit
+            end
+        end
+    end
+
     @testset "no observations is a valid result with the result's columns" begin
         # (Python test_empty_response_does_not_require_matching_columns,
         #  test_no_observation_inside_the_window_returns_the_empty_shape)
@@ -669,6 +687,23 @@ end
             partial_df, partial_meta = only(err.partial)
             @test nrow(partial_df) == 0 && "target_time" in names(partial_df)
             @test metadata(partial_df, "url") == partial_meta.url
+            @test occursin("/collections/continuous/items?", partial_meta.url)
+        end
+    end
+
+    @testset "an empty partial result has the URL of the request that was answered" begin
+        # The one request finds nothing, and the request for the columns then fails.
+        with_fake() do fake
+            queue!(fake, reply(_nearest_page([])); match="/items")
+            queue!(fake, reply("down"; status=503); match="/schema", repeat=true)
+            err = with_config(Configuration(:waterdata; retries=0)) do
+                try WaterData.nearest_continuous([DateTime(2024, 1, 1)];
+                                                 monitoring_location_id=_NEAREST_SITE)
+                catch e e end
+            end
+            @test err isa ServiceInterrupted && err.completed == 1
+            partial_df, _ = only(err.partial)
+            @test metadata(partial_df, "url") == first(requests(fake)).full_url
         end
     end
 
