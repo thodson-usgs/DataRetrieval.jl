@@ -15,10 +15,6 @@ import .._is_blank, .._parse_iso8601, .._utc, .._warn_unparsed
 
 const _PARQUET_COLLECTIONS = ("daily", "continuous")
 
-# The columns of the listing, in order. An empty result has them too.
-const _BULK_URL_COLUMNS = (:monitoring_location_id, :asset, :url, :start_datetime,
-                           :end_datetime)
-
 # The monitoring location an item describes.
 function _item_location(item)
     properties = get(item, "properties", nothing)
