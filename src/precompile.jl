@@ -36,7 +36,9 @@ _canned_reply(method, url, headers, body; kwargs...) = HTTP.Response(
         _with_handlers(; http=_canned_reply) do
             with_progress(; stream=IOBuffer(), enabled=true) do _
                 @compile_workload begin
-                    WaterData.daily(monitoring_location_id="USGS-01646500", time="2024-01-01/2024-01-02")
+                    # The commonest arguments: a call that names others compiles up to 0.7 s more.
+                    WaterData.daily(monitoring_location_id="USGS-01646500", parameter_code="00060",
+                                    time="2024-01-01/2024-01-02")
                     WaterData.samples(monitoring_location_id="USGS-01646500")
                 end
             end

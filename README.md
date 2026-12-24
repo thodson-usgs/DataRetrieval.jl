@@ -56,6 +56,9 @@ julia> ]
 pkg> add https://github.com/thodson-usgs/DataRetrieval.jl.git
 ```
 
+The installation also compiles the code that queries use, so the first query of a session
+takes little longer than the next.
+
 ## Usage
 
 The package is designed to be used in a similar manner to the R package.
