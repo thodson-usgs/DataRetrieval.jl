@@ -44,10 +44,10 @@ bulk_parquet(rows; dated::Bool=true) = mktempdir() do dir
 end
 
 # What the reader makes of a file holding `rows`, with the row filter `kwargs`.
-bp_read(rows; dated::Bool=true, kwargs...) = mktempdir() do dir
+bp_read(rows; dated::Bool=true, admit=Returns(nothing), kwargs...) = mktempdir() do dir
     path = joinpath(dir, "file.parquet")
     write(path, bulk_parquet(rows; dated))
-    return WaterData._read_parquet_file(path, WaterData.ParquetFilter(; dated, kwargs...))
+    return WaterData._read_parquet_file(path, WaterData.ParquetFilter(; dated, kwargs...), admit)
 end
 
 @testset "Parquet reader" begin
@@ -203,8 +203,8 @@ end
                 recovered = Ref(false)
                 queue!(fake, req -> recovered[] ? reply(b) : reply("down"; status=503);
                        match=url("USGS-02"), repeat=true)
-                call = WD._bulk_file_fanout([file("USGS-01"), file("USGS-02")], filt;
-                                            collection="daily")
+                call = WD._bulk_file_fanout(WD.BulkQuery("daily", ["USGS-01", "USGS-02"]))
+                append!(call, [file("USGS-01"), file("USGS-02")])
                 e = try resume!(call) catch e e end
                 @test e isa ServiceInterrupted
                 @test e.completed == 1

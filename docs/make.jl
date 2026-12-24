@@ -63,7 +63,8 @@ makedocs(
     repo = "",
     pages = [
         "index.md", "examples.md", "configuration.md", "chunking.md", "bulk.md",
-        "python-names.md", "contributing.md", "license.md", "disclaimer.md", "apiref.md"
+        "python-names.md", "contributing.md", "license.md", "disclaimer.md", "apiref.md",
+        "apiref-waterdata.md"
     ],
     format = Documenter.HTML(
         prettyurls = get(ENV, "CI", nothing) == "true",

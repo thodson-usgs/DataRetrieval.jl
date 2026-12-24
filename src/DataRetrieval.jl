@@ -33,7 +33,7 @@ export Configuration, with_config, load_profile, show_configuration, config_path
 export DataRetrievalError, HTTPError, HTTPStatusError, TransientError, RateLimited,
        ServiceUnavailable, NetworkError, ConnectionError, CertificateError,
        RequestTooLarge, URLTooLong, Unchunkable, LinkError, PaginationError,
-       ConfigurationError, FanOutInterrupted, QuotaExhausted, ServiceInterrupted, status_code,
+       ResultTooLarge, ConfigurationError, FanOutInterrupted, QuotaExhausted, ServiceInterrupted, status_code,
        retry_after, isretryable, Metadata
 export resume!, partial_results, completed_chunks
 

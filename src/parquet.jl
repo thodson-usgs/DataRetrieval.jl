@@ -51,25 +51,28 @@ _parquet_reader_loaded() =
 const _PARQUET_READER_MESSAGE =
     "Reading the published bulk files needs the Parquet reader, which is not loaded. " *
     "Add DuckDB to your environment (`import Pkg; Pkg.add(\"DuckDB\")`) and run " *
-    "`using DuckDB` before calling this function. To page the API instead, call " *
-    "`WaterData.daily` or `WaterData.continuous` with the same arguments."
+    "`using DuckDB` before calling this function."
 
 """
-    _require_parquet_reader()
+    _require_parquet_reader(alternative="")
 
 Throw a [`ConfigurationError`](@ref DataRetrieval.ConfigurationError) that names `using DuckDB` unless the Parquet reader is
 loaded. Called before any request, so a missing reader costs nothing.
 """
-function _require_parquet_reader()
-    _parquet_reader_loaded() || throw(ConfigurationError(_PARQUET_READER_MESSAGE))
+function _require_parquet_reader(alternative::AbstractString="")
+    _parquet_reader_loaded() ||
+        throw(ConfigurationError(rstrip("$_PARQUET_READER_MESSAGE $alternative")))
     return nothing
 end
 
 """
-    _read_parquet_file(path::AbstractString, filter::ParquetFilter) -> _ParquetContents
+    _read_parquet_file(path::AbstractString, filter::ParquetFilter, admit=Returns(nothing))
+        -> _ParquetContents
 
 Read the Parquet file at `path`. Its only method is in `ParquetDuckDBExt`, so it exists
-exactly when the reader is loaded: call `_require_parquet_reader` first.
+exactly when the reader is loaded: call `_require_parquet_reader` first. `admit(bytes)` is
+called with the memory the rows will take, before they are read, and may throw to refuse
+them.
 
 The rows are in the column types of the API functions: `time` a `Date` (daily) or a UTC
 `DateTime`, `last_modified` a UTC `DateTime`, `value` a `Float64` (`missing` where the text

@@ -65,6 +65,7 @@ end
             (Unchunkable("x"), nothing, nothing, false),
             (LinkError("x"), nothing, nothing, false),
             (ConfigurationError("x"), nothing, nothing, false),
+            (ResultTooLarge("x", 3, 9, 2), nothing, nothing, false),
             (ErrorException("not ours"), nothing, nothing, false),
         ]
         for (err, status, after, retryable) in cases

@@ -38,6 +38,9 @@ const _BULK_LAYOUTS = Dict(
 # The filters on columns that never change once a record is written.
 const _FIXED_FILTERS = (:parameter_code, :statistic_id, :time_series_id, :unit_of_measure)
 
+# The arguments that select locations in the catalog.
+const _LOCATION_FILTERS = (:state, Symbol.(_CATALOG_LOCATION_ARGUMENTS)...)
+
 # `current` holds about the last 150 days. `historical` is skipped only when the query starts
 # well inside that window.
 const _CURRENT_WINDOW = Day(120)
@@ -48,11 +51,16 @@ is written, and `revisable` those on columns that a revision can change, each `c
 accepted values`. `time` is the argument as given, and `start` and `stop` its inclusive
 bounds in UTC (whole days for `daily`), `nothing` for an open side. `now` is read once, so
 every step of the call agrees on it.
+
+`locations` are the ids the caller named. `selected_by` holds the arguments that select
+locations by a property the catalog has, such as `state`; with any, `locations` can be empty,
+and the catalog says which locations the query is for.
 """
 struct BulkQuery
     collection::String
     layout::_BulkLayout
     locations::Vector{String}
+    selected_by::Vector{Pair{String,Any}}
     fixed::Vector{Pair{String,Vector{String}}}
     revisable::Vector{Pair{String,Vector{String}}}
     time::Any
@@ -66,21 +74,25 @@ end
 function BulkQuery(collection::AbstractString, monitoring_location_id; time=nothing,
                    skip_geometry::Bool=false, ssl_check::Bool=true,
                    now::DateTime=Dates.now(UTC), filters...)
-    ids = _require_argument("monitoring_location_id", _catalog_ids(monitoring_location_id);
+    layout = _BULK_LAYOUTS[collection]
+    given(names) = _given_arguments([String(k) => get(filters, k, nothing) for k in names])
+    selected_by = given(_LOCATION_FILTERS)
+    # An empty list of ids is refused, also beside another argument: ignoring it would read
+    # every location that argument selects.
+    ids = _catalog_ids(monitoring_location_id)
+    isempty(selected_by) && _require_argument("monitoring_location_id", ids;
         context="because the files are published per location",
         remedy="Pass one or more ids, e.g., monitoring_location_id=\"USGS-01646500\", or " *
-               "find them with WaterData.monitoring_locations.")
-    layout = _BULK_LAYOUTS[collection]
+               "select locations with another argument, e.g., state=\"OH\".")
     start, stop = _bulk_bounds(time, collection, layout.dated)
-    return BulkQuery(collection, layout, ids, _given_filters(filters, _FIXED_FILTERS),
-                     _given_filters(filters, layout.revisable),
+    return BulkQuery(collection, layout, something(ids, String[]), selected_by,
+                     given(_FIXED_FILTERS), given(layout.revisable),
                      start === stop === nothing ? nothing : time, start, stop, skip_geometry,
                      ssl_check, now)
 end
 
-# The filters called `names` that hold a value.
-_given_filters(filters, names) = Pair{String,Vector{String}}[
-    p for p in _given_arguments([String(k) => get(filters, k, nothing) for k in names])]
+# Whether the catalog must first find the locations.
+_by_location(q::BulkQuery) = !isempty(q.selected_by)
 
 # The bounds of `time`. A `DateTime` holds milliseconds, so a bound with microseconds is
 # moved inward. The daily API reads the UTC date of a bound, so a time of day is dropped.

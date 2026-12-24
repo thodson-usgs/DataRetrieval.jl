@@ -61,6 +61,13 @@ end
 bk_daily!(fake, rows; site="USGS-01", kwargs...) =
     (bk_catalog!(fake, bk_item(site)); bk_file!(fake, bk_url(site), rows; kwargs...))
 
+# Several locations, each with a daily file of `rows(site)`, and an API without changes.
+function bk_sites!(fake, sites, rows)
+    bk_catalog!(fake, bk_item.(sites)...)
+    foreach(site -> bk_file!(fake, bk_url(site), rows(site)), sites)
+    bk_api!(fake)
+end
+
 # A location's two continuous files, each of one row with the given overrides.
 function bk_pair!(fake; site="USGS-01", historical, current)
     bk_catalog!(fake, bk_item(site, "continuous"))
@@ -79,6 +86,8 @@ end
 
 bk_items(fake, collection="daily") =
     filter(r -> occursin("/collections/$collection/items", r.url), requests(fake))
+
+bk_files(fake) = filter(r -> occursin("/stac-files/", r.url), requests(fake))
 
 # The change query's requests as sent beside the downloads, and as sent after them.
 function bk_rounds(fake, collection="daily")
@@ -706,7 +715,9 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
 
         @testset "a bulk getter takes only the arguments the files can answer" begin
             # Any other argument is an error at the call, not after a request.
-            common = [:monitoring_location_id, :parameter_code, :statistic_id, :time_series_id,
+            common = [:monitoring_location_id, :agency_code, :state, :state_code, :state_name,
+                      :county_code, :county_name, :site_type_code, :site_type,
+                      :hydrologic_unit_code, :parameter_code, :statistic_id, :time_series_id,
                       :unit_of_measure, :approval_status, :time, :skip_geometry, :ssl_check]
             for (f, own) in (daily => Symbol[], continuous => [:method_category])
                 @test Set(Base.kwarg_decl(only(methods(f)))) == Set([common; own])
@@ -776,7 +787,7 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
                 @test e isa ServiceInterrupted
                 @test first(resume!(e.call)).value == [1.0]
                 # The file was read once.
-                @test count(r -> occursin("/stac-files/", r.url), requests(fake)) == 1
+                @test length(bk_files(fake)) == 1
             end
         end
 
@@ -822,6 +833,208 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
         end
     end
 
+    @testset "the size limit" begin
+        limited(f, limit) = with_config(f, Configuration(:waterdata; max_result_size=limit))
+        caught(f) = try f(); nothing catch e e end
+        # Five locations with a file of 28 days each. The rows of one take 2,352 bytes.
+        sites = ["USGS-0$n" for n in 1:5]
+        month(site) = [bp_row(; site, ts=site, time=Date(2020, 1, d), value="1") for d in 1:28]
+
+        @testset "rows over the max_result_size raise and stop the downloads" begin
+            with_fake() do fake
+                bk_sites!(fake, sites, month)
+                # The first file's rows are under the limit.
+                e = caught(() -> limited(() -> daily(monitoring_location_id=sites), "4 KB"))
+                @test e isa ResultTooLarge && occursin("rows of 2 of 5 files", e.message)
+                @test length(bk_files(fake)) == 2
+                @test e.limit == 4_000 < e.size < e.estimate
+                # The remedy works as it is written.
+                remedy = replace(match(r"`(with_config.* end)`", e.message)[1], "..." => "\n f()")
+                empty!(fake.rules)
+                bk_sites!(fake, sites, month)
+                run = Core.eval(@__MODULE__, Meta.parse("f -> $remedy"))
+                df, _ = Base.invokelatest(run, () -> daily(monitoring_location_id=sites))
+                @test nrow(df) == 28 * 5
+            end
+        end
+
+        @testset "files that arrive together are counted before they are read" begin
+            size, q = BK._SizeLimit(1), BK.BulkQuery("daily", sites)
+            tried = [caught(() -> BK._count!(size, file, 100, q, 2)) for file in BK._guessed_files(q)[1:2]]
+            @test all(e -> e isa ResultTooLarge, tried)
+            @test tried[1].message == tried[2].message && occursin("rows of 1 of 2 files", tried[1].message)
+            @test (tried[1].size, tried[1].estimate, tried[1].limit) == (100, 200, 1)
+            # The reader asks before it reads a row.
+            @test caught(() -> bp_read(month("USGS-01"); admit=b -> error("$b bytes"))) isa ErrorException
+        end
+
+        @testset "the error for rows over the limit keeps no rows" begin
+            # A notebook keeps the exception.
+            @test all(T -> T <: Union{String,Int}, fieldtypes(ResultTooLarge))
+            withenv("API_USGS_CONCURRENT" => "8") do
+                with_fake() do fake
+                    bk_sites!(fake, sites, month)
+                    @test caught(() -> limited(() -> daily(monitoring_location_id=sites), 1)) isa ResultTooLarge
+                end
+            end
+        end
+
+        @testset "the size of the rows is close to the memory they take" begin
+            days = Date(2015, 1, 1):Day(1):Date(2020, 1, 1)
+            for qualifier in (nothing, ["ICE"], ["ICE", "e", "R"])
+                counted = Ref(0)
+                rows = bp_read([bp_row(; time, value="1", qualifier) for time in days]; admit=b -> counted[] = b).rows
+                # `summarysize` counts each distinct text once, and the two strings here are shared.
+                @test isapprox(counted[], Base.summarysize(rows); rtol=0.1)
+            end
+        end
+
+        @testset "an unbounded max_result_size reads every file" begin
+            with_fake() do fake
+                bk_sites!(fake, sites, month)
+                df, _ = limited(() -> daily(monitoring_location_id=sites), "unbounded")
+                @test nrow(df) == 28 * 5
+            end
+        end
+
+        @testset "a call resumed again after it finished counts each file once" begin
+            with_fake() do fake
+                queue!(fake, reply("down"; status=503); match="/collections/daily/items")
+                bk_sites!(fake, sites, month)
+                # All five files fit, but not twice.
+                e = caught(() -> limited(() -> daily(monitoring_location_id=sites), "15 KB"))
+                @test e isa ServiceInterrupted
+                @test nrow(first(resume!(e.call))) == 28 * 5
+                foreach(site -> bk_file!(fake, bk_url(site), month(site)), sites)
+                @test nrow(first(resume!(e.call))) == 28 * 5
+            end
+        end
+
+        @testset "rows over the limit in a query by state say how to select fewer" begin
+            with_fake() do fake
+                bk_sites!(fake, sites, month)
+                e = caught(() -> limited(() -> daily(state="OH"), "4 KB"))
+                @test e isa ResultTooLarge && occursin(r"of 5 files.*one county_code"s, e.message)
+            end
+        end
+    end
+
+    @testset "locations selected by argument" begin
+        sites = ["USGS-01", "USGS-02"]
+        rows(site) = [bp_row(; site, ts=site, time=Date(2020, 1, d), value="1") for d in 1:2]
+        condition(fake) = query_params(only(filter(r -> occursin("/search", r.url), requests(fake))))["filter"]
+
+        @testset "a location filter selects the locations in the catalog" begin
+            with_fake() do fake
+                bk_sites!(fake, sites, rows)
+                df, meta = daily(state="Ohio", site_type_code=["ST", "LK"], parameter_code="00060", skip_geometry=true)
+                @test unique(df.monitoring_location_id) == sites
+                searched = first(requests(fake))
+                @test condition(fake) == "state_code = '39' AND site_type_code IN ('ST', 'LK')"
+                @test occursin("/search", searched.url) && startswith(searched.full_url, meta.url)
+                # One search, and only the files it lists.
+                @test length(bk_files(fake)) == 2
+                # The API is asked by location.
+                asked = bk_items(fake)
+                @test !any(r -> occursin(r"state_code|site_type_code", bk_text(r)), asked)
+                @test all(r -> bk_ids(r) == sites, last(bk_rounds(fake)))
+            end
+        end
+
+        @testset "ids and a location filter select the locations that match both" begin
+            with_fake() do fake
+                bk_daily!(fake, rows("USGS-01"))
+                bk_api!(fake)
+                daily(monitoring_location_id=sites, state_code="39", skip_geometry=true)
+                @test condition(fake) == "monitoring_location_id IN ('USGS-01', 'USGS-02') AND state_code = '39'"
+                @test all(r -> bk_ids(r) == ["USGS-01"], bk_items(fake))
+            end
+        end
+
+        @testset "a location that the catalog lists twice is read once" begin
+            with_fake() do fake
+                bk_catalog!(fake, bk_item("USGS-01"), bk_item("USGS-01"))
+                foreach(_ -> bk_file!(fake, bk_url("USGS-01"), rows("USGS-01")), 1:2)
+                bk_api!(fake)
+                df, _ = daily(state="OH", skip_geometry=true)
+                @test nrow(df) == 2 && length(bk_files(fake)) == 1
+            end
+        end
+
+        @testset "a location filter that matches nothing raises" begin
+            with_fake() do fake
+                bk_catalog!(fake)
+                e = try daily(county_name="Franklin") catch e e end
+                @test e isa ArgumentError && occursin(r"county_name = 'Franklin'.*match exactly"s, e.msg)
+                @test length(requests(fake)) == 1
+            end
+        end
+
+        @testset "a selected location without a current file gets the whole query" begin
+            with_fake() do fake
+                bk_catalog!(fake, bk_item("USGS-01", "continuous"; assets=["historical"]))
+                bk_api!(fake; collection="continuous")
+                continuous(state="OH", time=[string(today() - Day(5)), nothing], skip_geometry=true)
+                # No file is listed that the query needs, so none is asked for.
+                @test isempty(bk_files(fake))
+                whole = last(bk_items(fake, "continuous"))
+                @test bk_ids(whole) == ["USGS-01"] && isempty(bk_since(whole))
+            end
+        end
+
+        @testset "a long time at selected locations is asked for in windows" begin
+            with_fake() do fake
+                bk_catalog!(fake, bk_item("USGS-01", "continuous"))
+                for suffix in ("", "-hot")
+                    bk_file!(fake, bk_url("USGS-01", "continuous", suffix),
+                             [bp_row(time=DateTime(2012, 1, 1), value="1")]; dated=false)
+                end
+                bk_first!(fake, "USGS-01" => "2010-01-01T00:00:00")
+                bk_api!(fake; collection="continuous")
+                continuous(state="OH", time="2010-01-01/2018-01-01", skip_geometry=true)
+                @test bk_windows(first(bk_rounds(fake, "continuous"))) == BK_2010_TO_2018
+            end
+        end
+
+        @testset "a query by location filter resumes where it stopped" begin
+            down = reply("down"; status=503)
+            for (match, repeated) in ("/stac/v0/search" => 1, bk_url("USGS-02") => 1, "/collections/daily/items" => 0)
+                with_fake() do fake
+                    queue!(fake, down; match)
+                    bk_sites!(fake, sites, rows)
+                    e = try daily(state="OH", skip_geometry=true) catch e e end
+                    @test e isa ServiceInterrupted
+                    df, _ = resume!(e.call)
+                    @test unique(df.monitoring_location_id) == sites
+                    # Only the request that failed is sent again.
+                    @test count(r -> !occursin("/ogcapi/", r.url), requests(fake)) == 3 + repeated
+                end
+            end
+        end
+
+        @testset "a rejected query by state names the argument the API getter has" begin
+            with_fake() do fake
+                queue!(fake, reply("bad"; status=400); match="/search")
+                e = try daily(state="OH") catch e e end
+                @test e isa HTTPStatusError && occursin("but state_code instead of state", e.message)
+                queue!(fake, reply("bad"; status=400); match="/search")
+                e = try daily(county_code="005") catch e e end
+                @test e isa HTTPStatusError && endswith(e.message, "WaterData.daily with the same arguments.")
+            end
+        end
+
+        @testset "arguments that cannot select locations raise before any request" begin
+            with_fake() do fake
+                @test_throws ArgumentError daily(state="OH", state_code="39")
+                @test_throws ArgumentError daily(state="Atlantis")
+                # Not ignored, which would select every location in the state.
+                @test_throws ArgumentError daily(monitoring_location_id=String[], state="OH")
+                @test_throws ArgumentError daily(state_code=String[])
+                @test isempty(requests(fake))
+            end
+        end
+    end
+
     @testset "metadata and progress" begin
         meta(seconds, remaining, path) = DataRetrieval.Metadata("https://api.waterdata.usgs.gov$path", seconds,
             ["x-ratelimit-remaining" => string(remaining)])
@@ -863,6 +1076,21 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
             end
             # The file's three rows and the catalog's one.
             @test occursin("4 rows", String(take!(buf)))
+        end
+
+        @testset "the progress line names the bulk getter" begin
+            line = mktemp() do path, io
+                with_fake() do fake
+                    bk_daily!(fake, [bp_row(time=Date(2020, 1, 1), value="1")])
+                    bk_api!(fake)
+                    with_config(Configuration(progress=true)) do
+                        redirect_stderr(() -> daily(monitoring_location_id="USGS-01", skip_geometry=true), io)
+                    end
+                end
+                close(io)
+                read(path, String)
+            end
+            @test occursin("Retrieving: bulk daily ·", line)
         end
     end
 end

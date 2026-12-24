@@ -45,8 +45,9 @@ const SETTINGS = (:api_key, :stac_api_key, :concurrency, :retries, :progress,
                   :target_chunks, :stall_timeout)
 # The settings that hold a credential: never printed, and never scoped to a service.
 const KEY_SETTINGS = (:api_key, :stac_api_key)
-# Settings that name one service, so they have no package-wide value.
-const ADAPTER_ONLY_SETTINGS = (:base_url, :api_version)
+# Settings that name one service, so they have no package-wide value. `max_result_size` is
+# one because only Water Data has getters that read whole files.
+const ADAPTER_ONLY_SETTINGS = (:base_url, :api_version, :max_result_size)
 # Adapter-only settings that only a block can set: a file that redirects the package
 # to another host is a supply-chain hazard, while a block keeps the redirect where a
 # reader of the script sees it.
@@ -59,7 +60,8 @@ const _ALL_SETTINGS = (SETTINGS..., ADAPTER_ONLY_SETTINGS...)
 # call has nothing to fan out, so `concurrency` is not a setting for it.
 const _RETRYING = (:retries, :stall_timeout)
 const _ADAPTER_SETTINGS = Dict{Symbol,Tuple{Vararg{Symbol}}}(
-    :waterdata => (:concurrency, _RETRYING..., :target_chunks, :base_url, :api_version),
+    :waterdata => (:concurrency, _RETRYING..., :target_chunks, :base_url, :api_version,
+                   :max_result_size),
     :ngwmn => (:concurrency, _RETRYING..., :target_chunks, :base_url),
     :nwdc => (:concurrency, _RETRYING..., :base_url),
     :wqp => (_RETRYING..., :base_url),
@@ -93,7 +95,10 @@ const DEFAULT_CONCURRENCY = 32
 const DEFAULT_RETRIES = 4
 const DEFAULT_TARGET_CHUNKS = 1
 const DEFAULT_STALL_TIMEOUT = 60.0
-const CONCURRENCY_UNBOUNDED = "unbounded"
+# The memory the rows of a bulk getter may take, in bytes.
+const DEFAULT_MAX_RESULT_SIZE = 1_000_000_000
+# The value of `concurrency` and of `max_result_size` that sets no limit.
+const UNBOUNDED = "unbounded"
 
 const _BUILT_IN = "built-in default"
 const _TOP_LEVEL = "top level"
@@ -145,7 +150,7 @@ end
 function _coerce_concurrency(value, label, optional)
     _is_count(value) && return string(value)
     if value isa AbstractString
-        lowercase(strip(value)) == CONCURRENCY_UNBOUNDED && return String(value)
+        lowercase(strip(value)) == UNBOUNDED && return String(value)
         throw(ConfigurationError("$label must be an integer or 'unbounded'."))
     end
     throw(_type_error(label, "an integer or 'unbounded'" * optional, value))
@@ -162,12 +167,19 @@ function _coerce_count(value, label, optional)
     return string(value)
 end
 
+function _coerce_size(value, label, optional)
+    (_is_count(value) || value isa AbstractString) ||
+        throw(_type_error(label, "a number of bytes or a string" * optional, value))
+    return string(value)
+end
+
 const _TYPES = Dict{Symbol,Function}(
     :api_key => _coerce_string, :stac_api_key => _coerce_string,
     :api_version => _coerce_string,
     :base_url => _coerce_string, :progress => _coerce_progress,
     :concurrency => _coerce_concurrency, :retries => _coerce_count,
-    :target_chunks => _coerce_count, :stall_timeout => _coerce_seconds)
+    :target_chunks => _coerce_count, :stall_timeout => _coerce_seconds,
+    :max_result_size => _coerce_size)
 
 _coerce_typed(name::Symbol, value, label::AbstractString; optional::AbstractString="") =
     _TYPES[name](value, label, optional)
@@ -203,12 +215,12 @@ function _parse_seconds(raw::AbstractString, label::AbstractString)
 end
 
 function _parse_concurrency(raw::AbstractString, label::AbstractString)
-    lowercase(strip(raw)) == CONCURRENCY_UNBOUNDED && return nothing
+    lowercase(strip(raw)) == UNBOUNDED && return nothing
     try
         return _parse_int(raw, label; default=DEFAULT_CONCURRENCY, minimum=1)
     catch e
         e isa ConfigurationError || rethrow()
-        throw(ConfigurationError("$(e.message) Use '$CONCURRENCY_UNBOUNDED' to disable the cap."))
+        throw(ConfigurationError("$(e.message) Use '$UNBOUNDED' to disable the cap."))
     end
 end
 
@@ -241,6 +253,30 @@ function _parse_api_version(raw::AbstractString, label::AbstractString)
     return String(value)
 end
 
+# The units a size can be written in, largest first, and their bytes.
+const _SIZE_UNITS = ("TB" => 10^12, "GB" => 10^9, "MB" => 10^6, "KB" => 10^3, "B" => 1)
+
+# A size in bytes, such as `4 GB`, or `nothing` for `unbounded`.
+function _parse_max_result_size(raw::AbstractString, label::AbstractString)
+    lowercase(strip(raw)) == UNBOUNDED && return nothing
+    m = match(r"^(\d+(?:\.\d+)?)\s*(TB|GB|MB|KB|B)?$", uppercase(strip(raw)))
+    size = m === nothing ? 0.0 :
+           parse(Float64, m[1]) * Dict(_SIZE_UNITS)[something(m[2], "B")]
+    1 <= size < typemax(Int) && return floor(Int, size)
+    throw(ConfigurationError(
+        "$label must be a positive size in B, KB, MB, GB or TB, such as '4 GB' (got " *
+        "$(repr(String(raw)))). Use '$UNBOUNDED' to disable the limit."))
+end
+
+# `size` bytes to three digits, as `_parse_max_result_size` reads it. It is rounded first, so
+# that 999.9 MB is written "1 GB".
+function _format_size(size::Real)
+    rounded = round(Float64(size); sigdigits=3)
+    unit, bytes = first(u for u in _SIZE_UNITS if rounded >= last(u))
+    value = rounded / bytes
+    return string(isinteger(value) ? Int(value) : value, " ", unit)
+end
+
 # `strict=false` keeps what the environment has always meant: any value outside the
 # false set turns progress on. A block or file value is a typed value written on
 # purpose, so a typo there is an error.
@@ -265,6 +301,7 @@ _validate(::Val{:target_chunks}, raw, label) = _parse_target_chunks(raw, label)
 _validate(::Val{:stall_timeout}, raw, label) = _parse_seconds(raw, label)
 _validate(::Val{:base_url}, raw, label) = _parse_base_url(raw, label)
 _validate(::Val{:api_version}, raw, label) = _parse_api_version(raw, label)
+_validate(::Val{:max_result_size}, raw, label) = _parse_max_result_size(raw, label)
 
 function _validated_raw(name::Symbol, value, label; optional::AbstractString="")
     raw = _coerce_typed(name, value, label; optional)
@@ -278,7 +315,7 @@ end
     Configuration(; api_key, stac_api_key, concurrency, retries, progress, target_chunks,
                   stall_timeout)
     Configuration(adapter::Symbol; concurrency, retries, stall_timeout, target_chunks,
-                  base_url, api_version)
+                  base_url, api_version, max_result_size)
 
 A set of settings, for the whole package or for one service. Pass it to
 [`with_config`](@ref) to apply it to a block of code.
@@ -300,6 +337,7 @@ left out inherits from the sources below the block; `nothing` ignores them.
 | `stall_timeout::Real` | Seconds without data before retrying stops; `0` for no limit. |
 | `base_url::String` | A service's root URL. Code only: neither the file nor the environment may set it. |
 | `api_version::String` | The version segment of a service's paths, such as `"v1"`. File or code. |
+| `max_result_size::Integer` or `String` | `:waterdata` only: the most memory the rows that a bulk getter reads from files may take, in bytes or as a size such as `"4 GB"`, or `"unbounded"`. The default is 1 GB. Past it the getter raises [`ResultTooLarge`](@ref). File or code. |
 
 Values are checked when the configuration is built, so a mistake raises where it was
 written, as a [`ConfigurationError`](@ref) that names the setting. `show` never
@@ -947,6 +985,13 @@ function _api_version(; adapter, default::Union{Nothing,String}=nothing)
     return raw === nothing ? default : _parse_api_version(raw, label)
 end
 
+# The most memory, in bytes, that the rows one call reads from files may take, or `nothing`
+# for no limit.
+function _max_result_size(; adapter)
+    raw, label, _ = _resolve(:max_result_size, adapter)
+    return raw === nothing ? DEFAULT_MAX_RESULT_SIZE : _parse_max_result_size(raw, label)
+end
+
 # A name a caller guesses a credential goes in, such as `api_key=`, is refused where a
 # function forwards unknown keywords to a service as query parameters, because a URL is
 # retained by proxies, logs and metadata. A usability check, not a security control: it
@@ -967,11 +1012,13 @@ _fmt_seconds(x::Real) = string(isinteger(x) ? Int(x) : x, "s")
 
 _display_key(name::Symbol) = adapter -> _resolved_key(name) === nothing ? "<not set>" : "<set>"
 _display_concurrency(adapter) =
-    (c = _concurrency(; adapter); c === nothing ? CONCURRENCY_UNBOUNDED : string(c))
+    (c = _concurrency(; adapter); c === nothing ? UNBOUNDED : string(c))
 _display_progress(adapter) =
     (p = _progress(); p === nothing ? "auto" : (p ? "on" : "off"))
 _display_base_url(adapter) = something(_base_url(; adapter), "<service default>")
 _display_api_version(adapter) = something(_api_version(; adapter), "<service default>")
+_display_max_result_size(adapter) =
+    (m = _max_result_size(; adapter); m === nothing ? UNBOUNDED : _format_size(m))
 
 # How each setting renders in the report. Every renderer takes the adapter to resolve
 # for, so the adapter-override rows use this same table. `api_key` and `progress`
@@ -986,6 +1033,7 @@ const _DISPLAYS = Dict{Symbol,Function}(
     :stall_timeout => adapter -> _fmt_seconds(_stall_timeout(; adapter)),
     :base_url => _display_base_url,
     :api_version => _display_api_version,
+    :max_result_size => _display_max_result_size,
 )
 
 # Renders a value, and prints a configuration error once: the broken configurations are
