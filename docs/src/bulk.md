@@ -70,8 +70,10 @@ It can also be set in the `[waterdata]` table of the configuration file. It is o
 because the files can return a record that has been deleted from the API.
 
 - The choice is made from the arguments, without a request: the package estimates how many
-  rows the API would page through. A `continuous` query whose `time` the API rejects (more
-  than 1,100 days, or an open start) is always read from the files.
+  rows the API would page through. At one location the files are faster from about 500 daily or
+  1,700 continuous rows, and more rows are needed with more locations. A `continuous` query
+  whose `time` the API rejects (more than 1,100 days, or an open start) is always read from the
+  files.
 - A query that only the API can answer goes there: one without `monitoring_location_id`, or
   with an argument that the bulk getters do not take, such as `filter`, `properties` or
   `max_rows`. So does a `continuous` query without a `time`, for which the API returns the last

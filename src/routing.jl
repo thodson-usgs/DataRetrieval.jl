@@ -7,29 +7,38 @@
 # alone: the rows the API would page through are estimated, and a query with more than the
 # files are worth is read from them. A query the files cannot answer goes to the API.
 
-# The terms of a collection's estimate.
+# What a collection's records are like, to estimate how many a query has.
 Base.@kwdef struct _RouteEstimate
-    # The rows the API pages in the time the files take before the first one is read.
-    base_rows::Int
     # The values of one series in a day.
     values_per_day::Int
     # The series of a location when the query names no parameter.
     series_per_location::Int
-    # The days in a `time` with an open start, or none: a typical record.
-    record_days::Int
 end
 
 const _ROUTE_ESTIMATES = Dict(
-    "daily" => _RouteEstimate(base_rows=3_000, values_per_day=1, series_per_location=2,
-                              record_days=40 * 365),
+    "daily" => _RouteEstimate(values_per_day=1, series_per_location=2),
     # Mostly 15-minute values.
-    "continuous" => _RouteEstimate(base_rows=4_000, values_per_day=96, series_per_location=3,
-                                   record_days=20 * 365))
+    "continuous" => _RouteEstimate(values_per_day=96, series_per_location=3))
 
-# The rows the API pages in the time one more location takes: a daily or `current` file is
-# small, and a `historical` one is 5 to 15 MB.
-const _ROWS_PER_SMALL_FILE = 100
-const _ROWS_PER_HISTORICAL_FILE = 10_000
+# The days of a `daily` record when `time` has no start. A `continuous` query without one is
+# read from the files whatever its size.
+const _RECORD_DAYS = 40 * 365
+
+# The rows the API pages in the time that the files take, for a query of `n` locations:
+# `base + per_location * n`. Measured on 2026-12-24 with Julia 1.13 and round trips of about
+# 0.09 s, from 61 queries of parameter 00060 at 666 stream gages, each query timed once
+# through the API and once through the files, at different gages. The seconds, fitted to them:
+#
+#   read from     the API            the files
+#   daily         0.32 + rows/7600   0.34 + 0.04n
+#   current       0.12 + rows/7000   0.29 + 0.06n + rows/156000
+#   historical    0.19 + rows/7000   0.93 + 0.87n + rows/222000
+#
+# A `current` file has the last months of a continuous record, and `historical` the rest, 5 to
+# 15 MB for each location.
+const _BREAK_EVEN = (daily=(base=200, per_location=300),
+                     current=(base=1_300, per_location=400),
+                     historical=(base=5_000, per_location=6_500))
 
 # A query of any collection, answered by the path that `auto_routing` chooses for `daily` and
 # `continuous`. With the setting, the API's result has no id column unless `properties` names
@@ -73,12 +82,12 @@ function _files_query(collection, now::DateTime; monitoring_location_id=nothing,
 end
 
 # Whether to read the files: when one API request cannot cover the query's `time`, or when the
-# API would page through more rows than the files are worth.
+# API would page through more rows than it does in the time the files take.
 function _prefers_files(q::BulkQuery)
     _needs_windows(q) && return true
-    per_location = _needs_historical(q) ? _ROWS_PER_HISTORICAL_FILE : _ROWS_PER_SMALL_FILE
-    return _estimated_rows(q) >=
-           _ROUTE_ESTIMATES[q.collection].base_rows + per_location * length(q.locations)
+    file = !q.layout.has_historical ? :daily : _needs_historical(q) ? :historical : :current
+    (; base, per_location) = _BREAK_EVEN[file]
+    return _estimated_rows(q) >= base + per_location * length(q.locations)
 end
 
 # The rows the API would page through. A value given twice, as in a column of
@@ -94,6 +103,6 @@ function _estimated_rows(q::BulkQuery)
     else
         locations * estimate.series_per_location
     end
-    days = q.start === nothing ? estimate.record_days : max((_last_record(q) - q.start) / Day(1), 1)
+    days = q.start === nothing ? _RECORD_DAYS : max((_last_record(q) - q.start) / Day(1), 1)
     return series * estimate.values_per_day * days
 end

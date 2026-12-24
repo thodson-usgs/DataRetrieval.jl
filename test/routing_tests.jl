@@ -38,9 +38,11 @@ rt_auto(f) = with_config(f, Configuration(:waterdata; auto_routing=true))
         # The days after now have no rows.
         @test api("daily"; monitoring_location_id=one, time=["2026-11-01", "2099-12-31"])
         @test api("continuous"; monitoring_location_id=one, time=["2026-11-18", "2027-01-31"])
-        # A month of one continuous series is small. Five years need the `historical` file,
-        # but are worth it.
-        @test api("continuous"; monitoring_location_id=one, parameter_code="00060", time=["2026-10-22", nothing])
+        # A week of one continuous series is small, and a month is not. Three years need the
+        # `historical` file, but are worth it, and a week of them is not.
+        @test api("continuous"; monitoring_location_id=one, parameter_code="00060", time=["2026-11-15", nothing])
+        @test files("continuous"; monitoring_location_id=one, parameter_code="00060", time=["2026-10-22", nothing])
+        @test api("continuous"; monitoring_location_id=one, parameter_code="00060", time=["2024-03-01", "2024-03-08"])
         @test files("continuous"; monitoring_location_id=one, parameter_code="00060", time=["2023-12-01", "2026-11-01"])
         # The API rejects a wide `time`, or one with an open start, whatever the size.
         for time in (["2020-01-01", "2026-01-01"], "../2026-01-01")
