@@ -184,7 +184,7 @@ function bulk_urls(collection; monitoring_location_id=nothing, agency_code=nothi
     _require_one_of(collection, _PARQUET_COLLECTIONS; name="collection")
     function finalize(items, metadata, condition)
         _require_locations(items, condition, collection; bounded=!(time === bbox === nothing))
-        return _bulk_files_frame(items), metadata
+        return _annotated(_bulk_files_frame(items), metadata)
     end
     call = _catalog_call(collection; monitoring_location_id, agency_code, state, state_code,
                          state_name, county_code, county_name, site_type_code, site_type,

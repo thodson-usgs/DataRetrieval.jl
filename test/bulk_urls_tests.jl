@@ -65,7 +65,7 @@ end
             @test all(==("data"), df.asset)
             @test df.start_datetime[1] == DateTime(2000, 1, 1)
             @test df.end_datetime[1] == DateTime(2026, 11, 20)
-            @test startswith(meta.url, CAT_SEARCH)
+            @test startswith(meta.url, CAT_SEARCH) && metadata(df, "url") == meta.url
         end
     end
 

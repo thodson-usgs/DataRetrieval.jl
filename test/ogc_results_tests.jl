@@ -383,6 +383,42 @@ end
         end
     end
 
+    @testset "the table carries its URL, through selecting, filtering and sorting" begin
+        rows = [_feature("f$i", Dict("monitoring_location_id" => "USGS-1", "time" => "2025-01-0$i",
+                                     "value" => "$i", "unit_of_measure" => "ft^3/s")) for i in 1:3]
+        with_fake() do fake
+            queue!(fake, reply(_service_page(rows)))
+            df, meta = WaterData.daily(monitoring_location_id="USGS-1")
+            @test metadata(df, "url") == meta.url == last_request(fake).full_url
+            changed = sort(filter(:value => >(1), select(df, :time, :value)), :value; rev=true)
+            @test changed.value == [3.0, 2.0]
+            @test metadata(changed, "url") == meta.url
+        end
+    end
+
+    @testset "the value column carries its unit when every value has the same" begin
+        ft, m = "ft^3/s", "m"
+        cases = [([("1", ft), ("2", ft)], ft),
+                 # A row without a value does not count, whatever its unit.
+                 ([("1", ft), (nothing, m)], ft),
+                 ([("1", ft), (nothing, nothing)], ft),
+                 ([("1", ft), ("2", m)], nothing),
+                 ([("1", ft), ("2", nothing)], nothing),
+                 ([(nothing, ft)], nothing)]
+        for (rows, unit) in cases, convert_type in (true, false)
+            features = [_feature("f$i", Dict("monitoring_location_id" => "USGS-1", "time" => "2025-01-0$i",
+                                             "value" => value, "unit_of_measure" => of))
+                        for (i, (value, of)) in enumerate(rows)]
+            with_fake() do fake
+                queue!(fake, reply(_service_page(features)))
+                df, _ = WaterData.daily(; monitoring_location_id="USGS-1", convert_type)
+                @test colmetadata(df, :value, "unit", nothing) == unit
+                changed = sort(filter(:value => !ismissing, select(df, :time, :value)), :time; rev=true)
+                @test colmetadata(changed, :value, "unit", nothing) == unit
+            end
+        end
+    end
+
     @testset "an empty result has the schema's columns and types" begin
         schema = JSON.json(Dict("properties" => Dict("monitoring_location_id" => Dict(),
                                                     "time" => Dict(), "value" => Dict())))

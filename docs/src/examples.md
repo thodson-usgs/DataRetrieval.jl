@@ -35,6 +35,14 @@ response headers.
 response.url
 ```
 
+The table carries that URL too, as [metadata of DataFrames.jl](https://dataframes.juliadata.org/stable/lib/metadata/),
+so it is still there when only the table is kept.
+
+```@example 01491000
+using DataFrames
+metadata(df, "url")
+```
+
 Now we can get daily discharge values. We will obtain data for the first three days of January 1980.
 
 ```@example 01491000
@@ -74,11 +82,22 @@ pcodedf
 
 Now we plot the discharge data. Note that column names in the modern API are standardized (e.g., `time` and `value`).
 
+The table also says what `value` is measured in: the `"unit"` metadata of the column is the
+`unit_of_measure` of every value, as the service writes it. Selecting columns, filtering and
+sorting keep it, and `unit(df, :value)` of
+[TableMetadataTools.jl](https://github.com/JuliaData/TableMetadataTools.jl) reads it. When the
+values are in several units, as those of several parameters are, the column has no `"unit"`.
+
+DataFrames.jl also keeps the `"unit"` when you convert the values in `value` itself. Give the
+converted values a new column, or set the new unit with
+`colmetadata!(df, :value, "unit", "m^3/s"; style=:note)`.
+
 ```@example 01646500
 using Plots
+unit = colmetadata(df, :value, "unit")
 plot(df.time, df.value,
      title="Discharge at Potomac River near Washington D.C.",
-     ylabel="Discharge (ft³/s)",
+     ylabel="Discharge ($unit)",
      xlabel="Time",
      xrotation=60,
      label="Discharge",
@@ -115,10 +134,10 @@ Plot the groundwater levels:
 
 ```@example 393617075380403
 using Plots
-# Use the value column directly
+unit = colmetadata(df, :value, "unit")
 plot(df.time, df.value,
      title="Groundwater Levels at Site 393617075380403",
-     ylabel="Depth (ft below land surface)",
+     ylabel="Depth below land surface ($unit)",
      xlabel="Time",
      xrotation=60,
      label="Groundwater Level",

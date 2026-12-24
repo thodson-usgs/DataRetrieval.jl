@@ -284,6 +284,7 @@ const _BEGIN_AND_END = ("combined-metadata", "field-measurements-metadata",
             @test only(row.title) == "State name"
             @test only(row.description) == "The name of the state."  # trailing \n stripped
             @test only(requests(fake)).url == "$_V1/collections/daily/queryables"
+            @test metadata(df, "url") == meta.url
         end
     end
 

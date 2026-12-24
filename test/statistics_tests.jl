@@ -59,7 +59,8 @@ _stats_data(; values, parameter_code="00060", series="ts-1", statistic=("00003",
             @test all(==("00003"), df.parent_statistic_id)
             @test all(==("Mean"), df.parent_statistic_name)
             @test all(==("USGS-12451000"), df.monitoring_location_id)
-            @test meta.url == req.full_url
+            @test metadata(df, "url") == meta.url == req.full_url
+            @test colmetadata(df, :value, "unit") == "ft^3/s"
         end
     end
 
@@ -159,7 +160,7 @@ _stats_data(; values, parameter_code="00060", series="ts-1", statistic=("00003",
                   occursin("monitoring_location_id=USGS-01&monitoring_location_id=USGS-02", second_request.full_url)
             @test df.monitoring_location_id == ["USGS-01", "USGS-02"]
             @test df.value == [1.0, 2.0]
-            @test meta.url == first_request.full_url
+            @test metadata(df, "url") == meta.url == first_request.full_url
         end
     end
 

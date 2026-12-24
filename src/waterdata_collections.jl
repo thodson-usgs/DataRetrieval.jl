@@ -269,7 +269,10 @@ would give, with each row once. `concurrency` caps the requests in flight and
 raises a [`FanOutInterrupted`](@ref DataRetrieval.FanOutInterrupted) that keeps the finished pieces; `resume!(e.call)`
 sends only the rest.
 
-Returns a `DataFrame` and a `Metadata`.
+Returns a `DataFrame` and a `Metadata`. The table's own metadata has the request URL,
+`metadata(df, "url")`. When every `value` of the result has the same `unit_of_measure`,
+`colmetadata(df, :value, "unit")` is that unit; otherwise, or when `properties` leaves out
+either column, there is none, and `colmetadata(df, :value, "unit", nothing)` is `nothing`.
 """
 
 const _ROUTING_NOTE = """
@@ -564,5 +567,5 @@ function queryables(collection; ssl_check=true)
                    type=Union{Missing,String}[field(n, "type") for n in names],
                    title=Union{Missing,String}[field(n, "title") for n in names],
                    description=String[description(n) for n in names])
-    return df, meta
+    return _annotated(df, meta)
 end

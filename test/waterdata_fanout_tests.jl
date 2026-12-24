@@ -71,6 +71,22 @@ _fanout_clauses(n=300) = join(("(time >= '2023-01-$(lpad(i % 28 + 1, 2, '0'))T00
         end
     end
 
+    @testset "the URL of a query carries no password, split or not" begin
+        sites = ["USGS-$(lpad(i, 8, '0'))" for i in 1:4]
+        for target_chunks in (1, 4)
+            with_fake() do fake
+                queue!(fake, req -> reply(_fanout_page([("$s-row", s) for s in _fanout_sites(req)])); repeat=true)
+                df, meta = with_config(Configuration(:waterdata; target_chunks,
+                                                     base_url="https://user:hunter2@mirror.example")) do
+                    WaterData.daily(monitoring_location_id=sites)
+                end
+                @test length(requests(fake)) == target_chunks
+                @test metadata(df, "url") == meta.url
+                @test startswith(meta.url, "https://mirror.example/") && !occursin("hunter2", meta.url)
+            end
+        end
+    end
+
     @testset "concurrency caps the requests in flight" begin
         sites = ["USGS-$(lpad(i, 8, '0'))" for i in 1:8]
         running, peak = Threads.Atomic{Int}(0), Threads.Atomic{Int}(0)
@@ -109,6 +125,7 @@ _fanout_clauses(n=300) = join(("(time >= '2023-01-$(lpad(i % 28 + 1, 2, '0'))T00
             @test length(requests(fake)) == sent + 1            # only the failed chunk again
             @test sort(df.monitoring_location_id) == sites && nrow(df) == 6
             @test df isa DataFrame && meta isa Metadata
+            @test metadata(df, "url") == meta.url == err.call.canonical_url
             # resuming again after completion sends nothing more
             @test nrow(first(resume!(err.call))) == 6 && length(requests(fake)) == sent + 1
         end

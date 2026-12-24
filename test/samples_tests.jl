@@ -39,7 +39,7 @@ _csv_reply(text) = reply(text; headers=["Content-Type" => "text/csv", "mock_head
             # 181 source columns and 6 derived <prefix>DateTime columns
             @test size(df) == (79, 187)
             @test meta isa Metadata
-            @test meta.url == req.full_url
+            @test metadata(df, "url") == meta.url == req.full_url
             @test meta.elapsed >= 0
             @test meta["mock_header"] == "value"
             @test meta.comment === nothing
@@ -77,7 +77,7 @@ _csv_reply(text) = reply(text; headers=["Content-Type" => "text/csv", "mock_head
             @test df.Activity_StartTime == [Time(9), Time(13)]
             @test df.Activity_StartTimeZone == ["UTC", "UTC"]
             @test df.Activity_StartDateTime == [DateTime(2025, 1, 1, 9), DateTime(2025, 2, 2, 13)]
-            @test meta.url == req.full_url
+            @test metadata(df, "url") == meta.url == req.full_url
             @test meta["mock_header"] == "value"
         end
     end
@@ -196,7 +196,7 @@ _csv_reply(text) = reply(text; headers=["Content-Type" => "text/csv", "mock_head
             # The summary adds no derived column and does not reorder rows.
             @test "Activity_StartDateTime" ∉ names(df)
             @test df.Activity_StartDate == [Date(2025, 2, 2), Date(2025, 1, 1)]
-            @test meta.url == req.full_url
+            @test metadata(df, "url") == meta.url == req.full_url
             @test meta["mock_header"] == "value"
         end
     end
@@ -248,7 +248,7 @@ _csv_reply(text) = reply(text; headers=["Content-Type" => "text/csv", "mock_head
             @test query_params(req) == Dict("mimeType" => "application/json")
             @test names(df) == ["stateAbbrev", "stateName"]
             @test df.stateName == ["Wisconsin", "Ohio"]
-            @test meta.url == req.full_url
+            @test metadata(df, "url") == meta.url == req.full_url
         end
         e = try WaterData.codes("invalid_service") catch e e end
         @test e isa ArgumentError

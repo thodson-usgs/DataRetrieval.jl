@@ -271,6 +271,12 @@ function (sel::NearestSelector)(df::AbstractDataFrame)
     return out
 end
 
+# The nearest rows of a continuous result. Their unit is found again, because the rows that
+# were not chosen can be in another. Not for `:mean`: a mean can be of values in two units, and
+# its row names only one. Its column keeps the unit that all the values of `df` have, if any.
+_nearest_result(selector::NearestSelector, df, meta) =
+    _annotated(selector(df), meta, selector.on_tie == :mean ? () : OGC_COLUMNS.unit_cols)
+
 # ── An interrupted query ─────────────────────────────────────────────────────
 
 """
@@ -294,17 +300,19 @@ function partial_results(call::NearestCall)
     # Nothing finished, or nothing found: no request is needed to name the columns, which
     # are only `target_time`.
     if !any(r -> nrow(first(r)) > 0, done)
-        meta = Metadata(something(call.inner.canonical_url, ""), 0.0, Pair{String,String}[])
-        return Any[(_empty_nearest(DataFrame()), meta)]
+        # Only a split query has a URL of its own; one request has it once it is answered.
+        url = something(call.inner.canonical_url, isempty(done) ? "" : last(first(done)).url)
+        meta = Metadata(url, 0.0, Pair{String,String}[])
+        return Any[_nearest_result(call.selector, DataFrame(), meta)]
     end
     df, meta = call.inner.finalize(done)
-    return Any[(call.selector(df), meta)]
+    return Any[_nearest_result(call.selector, df, meta)]
 end
 
 function resume!(call::NearestCall; kwargs...)
     try
         df, meta = resume!(call.inner; kwargs...)
-        return call.selector(df), meta
+        return _nearest_result(call.selector, df, meta)
     catch e
         e isa FanOutInterrupted || rethrow()
         throw(_shaped_interruption(e, call.selector))
@@ -393,5 +401,5 @@ function nearest_continuous(targets; window="PT7M30S", on_tie=:first, kwargs...)
         e isa FanOutInterrupted && e.call isa FanOut && throw(_shaped_interruption(e, selector))
         rethrow()
     end
-    return selector(df), meta
+    return _nearest_result(selector, df, meta)
 end

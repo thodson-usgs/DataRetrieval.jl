@@ -18,7 +18,7 @@
             end
             @test df isa DataFrame
             @test df.geometry[1] isa AbstractDict      # raw GeoJSON
-            @test isempty(DataFrames.metadatakeys(df))
+            @test only(DataFrames.metadatakeys(df)) == "url"
         end
     end
 

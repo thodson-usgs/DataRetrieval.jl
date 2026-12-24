@@ -61,6 +61,9 @@ computation: 0 for the minimum, 50 for the median, 100 for the maximum and `miss
 the rest. A percentile whose value is `nan` is dropped. With `false` the lists stay as
 the service sent them and there is no `percentile` column.
 
+`metadata(df, "url")` is the request URL, and `colmetadata(df, :value, "unit")` the unit of
+the values when they all have the same, as for the OGC getters.
+
 `geometry` holds each location's GeoJSON coordinates, or with GeoDataFrames loaded,
 GeoInterface geometries with the CRS EPSG:4326, as for the OGC getters.
 
@@ -135,7 +138,8 @@ function _stats_get(endpoint::String, valid, function_name::String;
         name in ("geometry", "value", "percentile") || (df[!, name] = _narrow(df[!, name]))
     end
     df = _shape_geometry(_share_repeats!(df), mode)
-    return (mode.geo ? Base.invokelatest(_with_crs, df) : df), meta
+    mode.geo && (df = Base.invokelatest(_with_crs, df))
+    return _annotated(df, meta, OGC_COLUMNS.unit_cols)
 end
 
 # The statistics API writes a number it has no value for as `"nan"`.
