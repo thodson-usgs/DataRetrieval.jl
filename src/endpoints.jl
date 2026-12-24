@@ -31,3 +31,11 @@ end
 _samples_url() = _waterdata_endpoint(_SAMPLES_PATH)
 _statistics_api_url() = _waterdata_endpoint(_STATISTICS_API_PATH)
 _stac_url() = _waterdata_endpoint(_STAC_API_PATH)
+
+# NGWMN is a second OGC API on the Water Data host, at its own unversioned path. Its root is
+# the configured `base_url` for the `:ngwmn` adapter (a block can redirect it; the file and
+# the environment cannot), and a Water Data redirect does not move it.
+const _NGWMN_API_PATH = "/ngwmn/ogcapi"
+
+_ngwmn_api_url() =
+    _base_url(; adapter=:ngwmn, default=string(WATERDATA_ROOT, _NGWMN_API_PATH))
