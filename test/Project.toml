@@ -11,8 +11,8 @@ Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [compat]
 CSV = "1"
-DataFrames = "1"
-GeoDataFrames = "0.3.8, 0.4"
-HTTP = "2"
-JSON = "0.21, 1"
+DataFrames = "1.4"
+GeoDataFrames = "0.4"
+HTTP = "2.1"
+JSON = "1.8"
 julia = "1.10"
