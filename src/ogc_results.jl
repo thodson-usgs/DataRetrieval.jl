@@ -180,13 +180,14 @@ end
 # ── Typing a column ──────────────────────────────────────────────────────────
 
 # The one type that holds every value of `col`, or `Any`. Integers and floats together
-# are floats; anything else mixed is `Any`.
+# are floats, and lists of text are `Vector{String}`; anything else mixed is `Any`.
 function _common_type(col::AbstractVector)
     kind = nothing
     for x in col
         ismissing(x) && continue
         k = x isa AbstractString ? String : x isa Bool ? Bool :
-            x isa Int64 ? Int64 : x isa Float64 ? Float64 : Any
+            x isa Int64 ? Int64 : x isa Float64 ? Float64 :
+            x isa AbstractVector && all(v -> v isa AbstractString, x) ? Vector{String} : Any
         kind = kind === nothing || kind === k ? k :
                (kind in (Int64, Float64) && k in (Int64, Float64)) ? Float64 : Any
         kind === Any && return Any
@@ -344,9 +345,14 @@ end
 
 # `df` sorted by the columns of `columns.sort_cols` that it has, if it has the first.
 function _sort_rows(df::AbstractDataFrame, columns::OgcColumns)
-    (isempty(columns.sort_cols) || !(first(columns.sort_cols) in names(df))) && return df
-    present = [c for c in columns.sort_cols if c in names(df)]
-    return sort(df, present; alg=MergeSort)
+    order = _sort_order(df, columns)
+    return order === nothing ? df : df[order, :]
+end
+
+# The permutation that `_sort_rows` applies, or `nothing` for none.
+function _sort_order(df::AbstractDataFrame, columns::OgcColumns)
+    (isempty(columns.sort_cols) || !(first(columns.sort_cols) in names(df))) && return nothing
+    return sortperm(df, [c for c in columns.sort_cols if c in names(df)]; alg=MergeSort)
 end
 
 """

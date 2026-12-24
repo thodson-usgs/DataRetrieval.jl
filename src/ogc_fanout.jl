@@ -27,15 +27,10 @@ function _canonical_url(request, args)
     end
 end
 
-# Fetch each chunk of `items` (argument lists, `request(args)` builds one request) as a
-# `FanOut` and join them. A transient failure raises a `FanOutInterrupted` that holds the
-# finished chunks; `resume!` on it sends the rest and returns this function's result.
-_fan_out_ogc(items, request, whole; kwargs...) =
-    resume!(_ogc_call(items, request, whole; kwargs...))
-
-# The `FanOut` that `_fan_out_ogc` runs, for a caller that runs it beside others. Nothing is
-# sent until it is run. `shape(joined)` is the adapter's last step, run in `scope`;
-# `max_rows` stops a query early once that many rows are held.
+# The `FanOut` that fetches each chunk of `items` (argument lists, `request(args)` builds one
+# request) and joins them. Nothing is sent until `resume!` runs it. `shape(joined)` is the
+# adapter's last step, run in `scope`; `max_rows` stops a query early once that many rows are
+# held.
 function _ogc_call(items, request, whole; adapter::Symbol, service, ssl_check, no_paging,
                    max_rows, shape, scope=_unscoped)
     fetch_chunk(args) = scope() do
@@ -53,8 +48,7 @@ function _ogc_call(items, request, whole; adapter::Symbol, service, ssl_check, n
             # after every chunk has been fetched.
             cause = _transient_cause(e)
             cause === nothing && rethrow()
-            throw(_interruption(cause; completed=length(results), total=length(results),
-                                partial=Any[results...]))
+            throw(_interruption(cause))
         end
     end
     # Two pieces of a split filter can match the same feature, and joining drops the repeat,

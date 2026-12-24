@@ -19,10 +19,11 @@
 # Limits: the files hold no record id, so the result has none, and a record deleted from the
 # API is returned until its file is next written.
 
-import .._key_for, .._combine_chunk_metadata, .._sort_rows, .._shape_geometry, .._with_crs,
-       ..OgcResultMode, ..Gate, ..run_together!, .._finalized, ..with_progress,
-       ..completed_chunks, ..partial_results, ..FanOutInterrupted
-import DataFrames: AbstractDataFrame
+import .._key_for, .._combine_chunk_metadata, .._sort_rows, .._sort_order,
+       .._shape_geometry, .._with_crs,
+       ..OgcResultMode, ..Gate, ..with_gate, ..run_together!, .._finalized, ..with_progress,
+       ..completed_chunks, ..partial_results
+import DataFrames: AbstractDataFrame, Not
 
 # ── The merge ────────────────────────────────────────────────────────────────
 
@@ -61,39 +62,33 @@ function _mark_overlap!(keep_new, new::_FileRead, keep_old, old::_FileRead)
     from <= to || return nothing
     a, b = new.contents.rows, old.contents.rows
     held = Dict{Any,Int}()
-    for i in findall(>=(from), b.time)
+    for i in findall(t -> !ismissing(t) && t >= from, b.time)
         held[(b.time[i], b.time_series_id[i])] = i
     end
-    for i in findall(<=(to), a.time)
+    for i in findall(t -> !ismissing(t) && t <= to, a.time)
         j = get(held, (a.time[i], a.time_series_id[i]), 0)
         j == 0 && continue
-        a.last_modified[i] >= b.last_modified[j] ? (keep_old[j] = false) : (keep_new[i] = false)
+        newer = coalesce(a.last_modified[i] >= b.last_modified[j], true)
+        newer ? (keep_old[j] = false) : (keep_new[i] = false)
     end
     return nothing
 end
 
-# The rows of each file that `api` has no copy of, each record once.
-function _unrevised(reads, api::DataFrame)
+# Which rows of each of `files` are in the result: those that `api` has no copy of, each
+# record once.
+function _unrevised(files::Vector{_FileRead}, api::DataFrame)
     index = _record_index(api)
-    used = [r for r in reads if r.contents !== nothing && nrow(r.contents.rows) > 0]
-    keeps = [_mark_revised!(trues(nrow(r.contents.rows)), r.contents.rows.time,
-                            r.contents.rows.time_series_id, index) for r in used]
-    current = Dict(r.file.monitoring_location_id => k
-                   for (k, r) in enumerate(used) if r.file.asset == "current")
-    for (j, old) in enumerate(used)
+    keeps = [_mark_revised!(trues(nrow(f.contents.rows)), f.contents.rows.time,
+                            f.contents.rows.time_series_id, index) for f in files]
+    current = Dict(f.file.monitoring_location_id => k
+                   for (k, f) in enumerate(files) if f.file.asset == "current")
+    for (j, old) in enumerate(files)
         old.file.asset == "historical" || continue
         k = get(current, old.file.monitoring_location_id, 0)
-        k == 0 || _mark_overlap!(keeps[k], used[k], keeps[j], old)
+        k == 0 || _mark_overlap!(keeps[k], files[k], keeps[j], old)
     end
-    return [(r.file.monitoring_location_id, all(keep) ? r.contents.rows : r.contents.rows[keep, :])
-            for (r, keep) in zip(used, keeps)]
+    return keeps
 end
-
-# `col` of the API's answer with the type `T` the files give the column, where it has none of
-# its own: no value (few records change, so a column can be all `missing`), or lists.
-_typed_as(::Type{T}, col) where {T} = all(ismissing, col) ? T[missing for _ in col] : col
-_typed_as(::Type{T}, col) where {T>:Vector{String}} =
-    T[ismissing(x) ? missing : String[string(v) for v in x] for x in col]
 
 # Each location's geometry in the form the API functions return, from its catalog item. The
 # catalog rounds coordinates to 9 decimal places, under a millimeter from the API's.
@@ -108,40 +103,63 @@ function _catalog_geometry(items, mode::OgcResultMode)
 end
 
 """
-    _merge_bulk(q, reads, api, items) -> DataFrame
+    _merge_bulk!(q, reads, api, items) -> DataFrame
 
 The result of the query `q`: the rows of the files `reads` and those of `api`, the change
 query's answer, each record once. The API's copy takes precedence over a file's, and a newer
 file's over an older one's. The filters on revisable columns are applied last, to the copy
 that was kept. The columns are the API's, in its order. `items` are the catalog's, for the
-geometry of the file rows.
+geometry of the file rows. `reads` is emptied: the files can hold most of the memory, and
+each of their columns is released once it is merged.
 """
-function _merge_bulk(q::BulkQuery, reads, api::DataFrame, items)
+function _merge_bulk!(q::BulkQuery, reads::Vector{_FileRead}, api::DataFrame, items)
     mode = _result_mode(spatial=true, skip_geometry=q.skip_geometry)
-    columns = names(api)
     api = _within(api, q)
-    files = _unrevised(reads, api)
-    if !isempty(files)
-        geometry = _catalog_geometry(items, mode)
-        parts = DataFrame[]
-        for (location, rows) in files
-            rows = copy(rows; copycols=false)
-            mode.include_geometry &&
-                (rows[!, "geometry"] = Any[get(geometry, location, missing) for _ in 1:nrow(rows)])
-            push!(parts, rows)
-        end
-        template = first(parts)
-        api = copy(api; copycols=false)
-        for name in intersect(columns, names(template))
-            name == "geometry" || (api[!, name] = _typed_as(eltype(template[!, name]), api[!, name]))
-        end
-        api = select!(reduce(vcat, push!(parts, api); cols=:union), columns)
+    files = filter(r -> r.contents !== nothing && nrow(r.contents.rows) > 0, reads)
+    keeps = push!(_unrevised(files, api), trues(nrow(api)))
+    geometry = _catalog_geometry(items, mode)
+    parts = DataFrame[_with_geometry(f, geometry, mode) for f in files]
+    push!(parts, copy(api; copycols=false))
+    empty!(reads); empty!(files)
+    for (part, keep) in zip(parts, keeps), (column, accepted) in q.revisable
+        keep .&= in.(part[!, column], Ref(Set(accepted)))
     end
-    for (column, accepted) in q.revisable
-        api = api[in.(api[!, column], Ref(Set(accepted))), :]
+    merged = _join_rows!(parts, keeps, names(api))
+    return mode.geo ? Base.invokelatest(_with_crs, merged) : merged
+end
+
+# The rows of a file, with its location's geometry when the query asks for one.
+function _with_geometry(read::_FileRead, geometry, mode::OgcResultMode)
+    rows = copy(read.contents.rows; copycols=false)
+    mode.include_geometry || return rows
+    point = get(geometry, read.file.monitoring_location_id, missing)
+    rows[!, "geometry"] = fill!(Vector{Any}(undef, nrow(rows)), point)
+    return rows
+end
+
+# The rows of `parts` that `keeps` marks, as one sorted table of `columns`. It is built a
+# column at a time, and each part gives up a column once it is copied, so the rows are never
+# held twice. The last part is the API's answer.
+function _join_rows!(parts::Vector{DataFrame}, keeps, columns)
+    length(parts) == 1 && return _sort_rows(parts[1][keeps[1], :], OGC_COLUMNS)
+    column(name) = reduce(vcat, [_kept(part, keep, name) for (part, keep) in zip(parts, keeps)])
+    order = _sort_order(DataFrame([n => column(n) for n in OGC_COLUMNS.sort_cols if n in columns];
+                                  copycols=false), OGC_COLUMNS)
+    merged = DataFrame()
+    for name in columns
+        merged[!, name] = column(name)[something(order, :)]
+        foreach(part -> name in names(part) && select!(part, Not(name)), parts)
     end
-    api = _sort_rows(api, OGC_COLUMNS)
-    return mode.geo ? Base.invokelatest(_with_crs, api) : api
+    return merged
+end
+
+# The rows of one column that `keep` marks. A column without a type, because it has no value
+# (few records change, so one of the API's can be all `missing`), takes the other parts'.
+function _kept(part::DataFrame, keep, name)
+    name in names(part) || return Vector{Missing}(missing, count(keep))
+    values = part[keep, name]
+    untyped = name != "geometry" && eltype(values) === Any && all(ismissing, values)
+    return untyped ? Vector{Missing}(missing, length(values)) : values
 end
 
 # The metadata of the whole call: the URL of the catalog search, its first request; the time
@@ -181,12 +199,10 @@ end
 
 function BulkCall(q::BulkQuery)
     _require_parquet_reader()
-    service = "bulk $(q.collection)"
     catalog = _catalog_call(q.collection; monitoring_location_id=q.locations,
-                            ssl_check=q.ssl_check, finalize=(items, meta, _) -> (items, meta))
-    files = _bulk_file_fanout(_guessed_files(q), _file_filter(q); service, ssl_check=q.ssl_check)
-    catalog.fetch = _with_remedy(catalog.fetch, q.collection)
-    files.fetch = _with_remedy(files.fetch, q.collection)
+                            ssl_check=q.ssl_check, finalize=(items, meta, _) -> (items, meta),
+                            wrap_fetch=fetch -> _with_remedy(fetch, q.collection))
+    files = _bulk_file_fanout(_guessed_files(q), _file_filter(q); q.collection, q.ssl_check)
     request = _request_builder(q.collection, _OUTPUT_ID_BY_COLLECTION[q.collection];
                                base=_ogc_api_url())
     return BulkCall(q, catalog, files, _first_records_call(q), request, nothing, false)
@@ -195,54 +211,56 @@ end
 _parts(call::BulkCall) =
     FanOut[c for c in (call.first_records, call.catalog, call.changes, call.files) if c !== nothing]
 
+Base.length(call::BulkCall) = sum(length, _parts(call))
 completed_chunks(call::BulkCall) = sum(completed_chunks, _parts(call))
 
 partial_results(call::BulkCall) =
     Any[(r.contents.rows, r.metadata) for r in partial_results(call.files) if r.contents !== nothing]
 
 function resume!(call::BulkCall; gate::Union{Nothing,Gate}=nothing)
-    try
-        return with_progress(; service=call.files.service, target_url=call.catalog.canonical_url) do _
-            _run_bulk!(call, gate)
-        end
-    catch e
-        e isa FanOutInterrupted || rethrow()
-        throw(_interruption(e.cause; completed=completed_chunks(call),
-                            total=sum(length, _parts(call)), partial=partial_results(call), call))
-    end
+    gate === nothing || return with_gate(() -> resume!(call), gate)
+    with_progress(_ -> _run_bulk!(call); service=call.files.service,
+                  target_url=call.catalog.canonical_url)
 end
 
 # Every step can run again: a part sends only what it has not finished.
-function _run_bulk!(call::BulkCall, gate)
+function _run_bulk!(call::BulkCall)
     q = call.query
+    run!(parts...) = run_together!(parts...; whole=call)
+    result(part) = _finalized(part; whole=call)
+    starts, others = Dict{String,DateTime}(), Metadata[]
     if call.first_records !== nothing
-        run_together!(call.catalog, call.first_records; gate)
+        run!(call.catalog, call.first_records)
+        series, meta = result(call.first_records)
+        starts = _first_records(series)
+        push!(others, meta)
     end
-    starts, first_meta = call.first_records === nothing ? (Dict{String,DateTime}(), nothing) :
-                         _finalized(call.first_records)
     if call.changes === nothing
         guess = Dict(id => _changes_guess(q) for id in q.locations)
         call.changes = _changes_call(q, _change_requests(q, guess, starts), call.request)
     end
     # The change query goes first because it usually takes the longest.
-    run_together!(call.changes, call.catalog, call.files; gate)
+    run!(call.changes, call.catalog, call.files)
 
-    items, searched = _finalized(call.catalog)
+    items, searched = result(call.catalog)
     listed = _listed_files(q, items)
     append!(call.files, setdiff(listed, call.files.items))
-    run_together!(call.files; gate)
-    reads = _FileRead[r for r in _finalized(call.files) if r.file in listed]
+    run!(call.files)
+    counted = Set(listed)
+    reads = _FileRead[r for r in result(call.files) if r.file in counted]
 
     if !call.complete
         append!(call.changes, _divided(q, _second_round(q, _complete_locations(reads), starts),
                                        call.request))
         call.complete = true
     end
-    run_together!(call.changes; gate)
-    api, changes = _finalized(call.changes)
-    others = Metadata[r.metadata for r in _finalized(call.files)]
-    first_meta === nothing || push!(others, first_meta)
-    return _merge_bulk(q, reads, api, items), _bulk_metadata(searched, others, changes)
+    run!(call.changes)
+    api, changes = result(call.changes)
+    append!(others, (r.metadata for r in result(call.files)))
+    # Nothing after this sends a request, so nothing can interrupt it. Let the merge release
+    # the files' rows as it goes.
+    empty!(call.files.completed)
+    return _merge_bulk!(q, reads, api, items), _bulk_metadata(searched, others, changes)
 end
 
 # The requests for what the first round left out, once the files are read.
@@ -338,8 +356,8 @@ function bulk_daily(; monitoring_location_id=nothing, parameter_code=nothing,
                     approval_status=nothing, time=nothing, skip_geometry::Bool=false,
                     ssl_check::Bool=true)
     return resume!(BulkCall(BulkQuery("daily", monitoring_location_id;
-        fixed=(; parameter_code, statistic_id, time_series_id, unit_of_measure),
-        revisable=(; approval_status), time, skip_geometry, ssl_check)))
+        parameter_code, statistic_id, time_series_id, unit_of_measure, approval_status, time,
+        skip_geometry, ssl_check)))
 end
 
 """
@@ -400,6 +418,6 @@ function bulk_continuous(; monitoring_location_id=nothing, parameter_code=nothin
                          approval_status=nothing, method_category=nothing, time=nothing,
                          skip_geometry::Bool=false, ssl_check::Bool=true)
     return resume!(BulkCall(BulkQuery("continuous", monitoring_location_id;
-        fixed=(; parameter_code, statistic_id, time_series_id, unit_of_measure),
-        revisable=(; approval_status, method_category), time, skip_geometry, ssl_check)))
+        parameter_code, statistic_id, time_series_id, unit_of_measure, approval_status,
+        method_category, time, skip_geometry, ssl_check)))
 end

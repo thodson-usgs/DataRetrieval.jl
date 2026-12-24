@@ -105,15 +105,26 @@ A daily change request carries no `time`, so its answer can hold records outside
 which the merge drops.
 """
 function _change_requests(q::BulkQuery, cutoffs, starts; without_file=String[], gaps=())
-    _needs_windows(q) && return _windowed_requests(q, cutoffs, starts, without_file, gaps)
+    windowed = _needs_windows(q)
+    windows = windowed ? _change_windows(q, starts) : [(q.start, q.stop)]
+    step = windowed ? _windowed_step(length(cutoffs), length(windows)) : _change_step(cutoffs)
+    whole_step = windowed ? _LOCATIONS_PER_CHANGE_REQUEST : _LOCATIONS_PER_REQUEST
     requests = _RequestArgs[]
-    for part in Iterators.partition(sort!(collect(keys(cutoffs))), _change_step(cutoffs))
-        args = _changed_since(cutoffs, collect(part))
-        q.layout.bounds_changes && push!(args, "time" => q.time)
-        push!(requests, args)
+    for (k, (start, stop)) in enumerate(windows)
+        # A window names only the locations whose records begin before it ends, because the
+        # others have nothing in it. The newest names every location, because the first record
+        # of some may not be known.
+        reached(id) = k == 1 || (haskey(starts, id) && starts[id] <= stop)
+        time = windowed ? [start, stop] : q.time
+        for part in Iterators.partition(sort!(filter(reached, collect(keys(cutoffs)))), step)
+            args = _changed_since(cutoffs, collect(part))
+            q.layout.bounds_changes && push!(args, "time" => time)
+            push!(requests, args)
+        end
+        append!(requests, _gap_requests(gaps, start, stop))
+        append!(requests, _whole_query(q, filter(reached, without_file), whole_step, time))
     end
-    append!(requests, _gap_requests(gaps, q.start, q.stop))
-    return append!(requests, _whole_query(q, without_file, _LOCATIONS_PER_REQUEST, q.time))
+    return requests
 end
 
 # The query's `time` in windows that one request can cover, newest first. An open end is a day
@@ -131,53 +142,29 @@ function _change_windows(q::BulkQuery, starts)
     return windows
 end
 
-# `_change_requests` repeated for each window. A window names only the locations whose records
-# begin before it ends, because the others have nothing in it. The newest names every
-# location, because the first record of some may not be known.
-function _windowed_requests(q::BulkQuery, cutoffs, starts, without_file, gaps)
-    windows = _change_windows(q, starts)
-    step = _windowed_step(length(cutoffs), length(windows))
-    requests = _RequestArgs[]
-    for (k, (start, stop)) in enumerate(windows)
-        reached(id) = k == 1 || (haskey(starts, id) && starts[id] <= stop)
-        time = [start, stop]
-        for part in Iterators.partition(sort!(filter(reached, collect(keys(cutoffs)))), step)
-            push!(requests, push!(_changed_since(cutoffs, collect(part)), "time" => time))
-        end
-        append!(requests, _gap_requests(gaps, start, stop))
-        append!(requests, _whole_query(q, filter(reached, without_file),
-                                       _LOCATIONS_PER_CHANGE_REQUEST, time))
-    end
-    return requests
-end
-
 # ── The calls ────────────────────────────────────────────────────────────────
 
-# The arguments every request of the change query shares.
-_shared_arguments(q::BulkQuery) =
-    q.skip_geometry ? Pair{String,Any}[q.fixed; "skip_geometry" => true] :
-                      Pair{String,Any}[q.fixed;]
+# `requests` with the arguments that every request of the change query shares. One over the
+# service's size limit is split. The caller's `target_chunks` does not apply, because they are
+# divided already.
+function _divided(q::BulkQuery, requests, request)
+    shared = Pair{String,Any}[q.fixed;]
+    q.skip_geometry && push!(shared, "skip_geometry" => true)
+    return _fit_requests([[args; shared] for args in requests], args -> _request_bytes(request(args)))
+end
 
-# `requests` with the shared arguments. One over the service's size limit is split. The
-# caller's `target_chunks` does not apply, because they are divided already.
-_divided(q::BulkQuery, requests, request) =
-    _fit_requests([[args; _shared_arguments(q)] for args in requests],
-                  args -> _request_bytes(request(args)))
-
-# The change query as one unstarted call, for `requests`; more can be appended to it.
-# `request(args)` builds one request.
+# The change query as one unstarted call, for `requests`, at least one; more can be appended
+# to it. `request(args)` builds one request.
 function _changes_call(q::BulkQuery, requests, request)
-    whole = Pair{String,Any}["monitoring_location_id" => q.locations; q.revisable;
-                             "time" => q.time; _shared_arguments(q)]
-    return _waterdata_call(_divided(q, requests, request), request, whole;
-                           service=q.collection, output_id=_OUTPUT_ID_BY_COLLECTION[q.collection],
+    items = _divided(q, requests, request)
+    return _waterdata_call(items, request, first(items); service=q.collection,
+                           output_id=_OUTPUT_ID_BY_COLLECTION[q.collection],
                            ssl_check=q.ssl_check,
                            finish=(; skip_geometry=q.skip_geometry, include_id=false))
 end
 
-# The call for the first `time` of each series the query asks for, whose result is
-# `location => first record`; `nothing` when one request can cover the query's `time`. A
-# location without a series, or without a first time, is not in the result.
+# The call for the first `time` of each series the query asks for (see `_first_records`), or
+# `nothing` when one request can cover the query's `time`.
 function _first_records_call(q::BulkQuery)
     _needs_windows(q) || return nothing
     columns = ["monitoring_location_id", "begin"]
@@ -185,17 +172,17 @@ function _first_records_call(q::BulkQuery)
                             "statistic_id" => q.layout.metadata_statistic,
                             "properties" => columns, "skip_geometry" => true]
     append!(args, (f for f in q.fixed if first(f) == "parameter_code"))
-    call = _planned_call("time-series-metadata", "time_series_id", args; ssl_check=q.ssl_check,
+    return _planned_call("time-series-metadata", "time_series_id", args; ssl_check=q.ssl_check,
                          finish=(; properties=columns, skip_geometry=true))
-    shape = call.finalize
-    call.finalize = function (results)
-        df, meta = shape(results)
-        starts = Dict{String,DateTime}()
-        for (id, begins) in zip(df.monitoring_location_id, df[!, "begin"])
-            (ismissing(id) || ismissing(begins)) && continue
-            starts[id] = min(get(starts, id, DateTime(begins)), DateTime(begins))
-        end
-        return starts, meta
+end
+
+# `location => first record` from the rows of that call. A location without a series, or
+# without a first time, is not in it.
+function _first_records(series::DataFrame)
+    starts = Dict{String,DateTime}()
+    for (id, begins) in zip(series.monitoring_location_id, series[!, "begin"])
+        (ismissing(id) || ismissing(begins)) && continue
+        starts[id] = min(get(starts, id, DateTime(begins)), DateTime(begins))
     end
-    return call
+    return starts
 end

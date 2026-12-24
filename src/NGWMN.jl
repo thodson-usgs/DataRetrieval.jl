@@ -21,7 +21,7 @@ import JSON
 
 import .._ogc_args, .._ogc_request, .._result_mode, .._finalize_ogc, ..OgcDialect, ..OgcColumns,
        .._refuse_credential_keywords, .._lookup
-import .._plan_ogc, .._fan_out_ogc, .._ngwmn_api_url
+import .._plan_ogc, .._ogc_call, ..resume!, .._ngwmn_api_url
 import .._custom_get as _transport_get
 
 # Every request this module makes is for the `:ngwmn` adapter, so its table in the
@@ -124,8 +124,9 @@ function _ngwmn_get(collection::AbstractString, function_name::AbstractString;
                              columns=OGC_COLUMNS, convert_type=convert_type,
                              schema=() -> _schema_columns(collection; ssl_check=ssl_check))
     end
-    return _fan_out_ogc(plan, request, args; adapter=:ngwmn, service=collection,
-                        ssl_check=ssl_check, no_paging=false, max_rows=nothing, shape=shape)
+    return resume!(_ogc_call(plan, request, args; adapter=:ngwmn, service=collection,
+                             ssl_check=ssl_check, no_paging=false, max_rows=nothing,
+                             shape=shape))
 end
 
 const _GETTER_ARGUMENTS = """

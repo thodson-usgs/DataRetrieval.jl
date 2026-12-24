@@ -99,6 +99,13 @@ function _backoff(p::RetryPolicy, attempt::Integer, retry_after)
     return min(retry_after + nudge, p.retry_after_cap)
 end
 
+# The moment an HTTP date header names (`Mon, 23 Nov 2026 04:00:00 GMT`), as a UTC
+# `DateTime`, or `nothing` when there is none or it is unreadable.
+function _parse_http_datetime(value::Union{Nothing,AbstractString})
+    value === nothing && return nothing
+    return tryparse(DateTime, replace(strip(value), r"\s*GMT$" => ""), dateformat"e, d u y H:M:S")
+end
+
 """
     _parse_retry_after(value) -> Union{Nothing,Float64}
 
@@ -114,7 +121,7 @@ function _parse_retry_after(value::Union{Nothing,AbstractString})
     isempty(raw) && return nothing
     seconds = tryparse(Float64, raw)
     seconds !== nothing && return isfinite(seconds) ? max(0.0, seconds) : nothing
-    when = tryparse(DateTime, replace(raw, r"\s*GMT$" => ""), dateformat"e, d u y H:M:S")
+    when = _parse_http_datetime(raw)
     when === nothing && return nothing
     delay = Dates.value(when - Dates.now(Dates.UTC)) / 1000
     return delay > 0 ? delay : nothing

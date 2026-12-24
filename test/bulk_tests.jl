@@ -102,7 +102,7 @@ const BK_2010_TO_2018 = [("2014-12-28", "2018-01-01"), ("2011-12-24", "2014-12-2
                          ("2010-01-01", "2011-12-24")]
 
 bk_query(collection, ids; now=DateTime(2026, 12, 24, 15), kwargs...) =
-    BK.BulkQuery(collection, ids; fixed=(;), revisable=(;), now, kwargs...)
+    BK.BulkQuery(collection, ids; now, kwargs...)
 bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
 
 @testset "Bulk getters" begin
@@ -290,7 +290,7 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
             sites = ["OH015-" * lpad(i, 15, '0') for i in 0:249]
             with_fake() do fake
                 bk_catalog!(fake)
-                queue!(fake, reply("gone"; status=404); match="/stac-files/", repeat=true)
+                bk_absent!(fake, "/stac-files/")
                 bk_api!(fake)
                 daily(monitoring_location_id=sites, skip_geometry=true)
                 searches = filter(r -> occursin("/stac/", r.url), requests(fake))
@@ -350,21 +350,13 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
 
         @testset "a cutoff keeps its microseconds" begin
             # Rounding it down would send again every row stamped in the last millisecond.
-            path = tempname() * ".parquet"
-            con = DUCKDB.DBInterface.connect(DUCKDB.DB)
-            DUCKDB.DBInterface.execute(con, "COPY (SELECT 'a' AS time_series_id, 'USGS-01' AS monitoring_location_id, " *
-                "'00060' AS parameter_code, '00003' AS statistic_id, DATE '2020-01-01' AS time, '1' AS value, " *
-                "'ft^3/s' AS unit_of_measure, 'Approved' AS approval_status, []::VARCHAR[] AS qualifier, " *
-                "TIMESTAMPTZ '2026-11-21 04:00:00.679070+00' AS last_modified) TO '$path' (FORMAT parquet)")
-            DUCKDB.DBInterface.close!(con)
             with_fake() do fake
-                bk_catalog!(fake, bk_item("USGS-01"))
-                queue!(fake, reply(read(path); headers=BK_WRITTEN); match=bk_url("USGS-01"))
+                bk_daily!(fake, [bp_row(time=Date(2020, 1, 1), value="1",
+                                        modified="2026-11-21 04:00:00.679070+00")])
                 bk_api!(fake)
                 daily(monitoring_location_id="USGS-01", skip_geometry=true)
                 @test bk_since(only(last(bk_rounds(fake)))) == ["2026-11-21T04:00:00.67907Z"]
             end
-            rm(path; force=true)
         end
 
         @testset "a file newer than the guess needs no second query" begin
@@ -615,7 +607,7 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
             begin_ = floor(Dates.now(UTC), Second) - Day(1500)
             with_fake() do fake
                 bk_catalog!(fake)
-                queue!(fake, reply("gone"; status=404); match="/stac-files/", repeat=true)
+                bk_absent!(fake, "/stac-files/")
                 bk_first!(fake, "USGS-01" => string(begin_), "USGS-02" => nothing)
                 bk_api!(fake; collection="continuous")
                 continuous(monitoring_location_id=["USGS-01", "USGS-02"], skip_geometry=true)
@@ -641,7 +633,7 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
             # Without it, a continuous change query is far slower.
             with_fake() do fake
                 bk_catalog!(fake)
-                queue!(fake, reply("gone"; status=404); match="/stac-files/", repeat=true)
+                bk_absent!(fake, "/stac-files/")
                 bk_api!(fake; collection="continuous")
                 continuous(monitoring_location_id="USGS-01", time="2026-01-01/2026-06-01", skip_geometry=true)
                 @test bk_ask.(last(bk_rounds(fake, "continuous"))) ==
@@ -656,8 +648,8 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
                 queue!(fake, bk_page(bk_feature(time="2020-01-02T00:00:00+00:00")); match="/collections/continuous/items")
                 from_2010!(fake)
                 e = try continuous(monitoring_location_id="USGS-01", skip_geometry=true) catch e e end
-                @test e isa ServiceInterrupted
-                @test nrow(first(resume!(e.call))) == 3
+                @test e isa ServiceInterrupted && e.call isa WaterData.BulkCall
+                @test nrow(first(resume!(e.call; gate=DataRetrieval.Gate(1)))) == 3
             end
         end
     end

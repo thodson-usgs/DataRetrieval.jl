@@ -8,9 +8,7 @@
 # only the rest. This file is included into `WaterData`, after bulk_query.jl; it needs no
 # Parquet reader until a file is read.
 
-import ..ParquetFilter, ..HTTPStatusError, .._ParquetContents, .._read_parquet_file,
-       .._require_parquet_reader, .._parse_http_datetime, .._file_cutoff, .._PROGRESS,
-       .._add_rows!, .._Instant, .._published_files_url
+import ..HTTPStatusError, .._parse_http_datetime, .._report_page, .._published_files_url
 
 """
 One Parquet file to download: the location it describes, its URL, and the catalog's name for
@@ -31,27 +29,6 @@ struct _FileRead
     metadata::Metadata
 end
 
-# The cutoff of a file read: the time up to which it has every change, or `nothing` for a
-# file that was absent or has no records.
-function _read_cutoff(read::_FileRead)
-    (read.contents === nothing || read.contents.stats === nothing) && return nothing
-    return _file_cutoff(read.contents.stats.newest, read.written)
-end
-
-# A status of 404 means the file is gone. Any other failure (a refused key, a firewall) is
-# raised, so a refused file never turns into a download of the whole query from the API.
-_is_missing_file(e) = e isa HTTPStatusError && e.status == 404
-
-# The reply of a GET of `url` through the package transport, or `nothing` for a 404.
-function _fetch_file_bytes(url::AbstractString; ssl_check::Bool=true)
-    try
-        return _request("GET", url; ssl_check=ssl_check)
-    catch e
-        _is_missing_file(e) && return nothing
-        rethrow()
-    end
-end
-
 """
     _read_bulk_file(file::BulkFile, filter::ParquetFilter; ssl_check=true) -> _FileRead
 
@@ -61,8 +38,12 @@ temporary file, also when the download or the read fails. A 404 is a file that i
 read.
 """
 function _read_bulk_file(file::BulkFile, filter::ParquetFilter; ssl_check::Bool=true)
-    reply = _fetch_file_bytes(file.url; ssl_check)
-    if reply === nothing
+    reply = try
+        _request("GET", file.url; ssl_check)
+    catch e
+        # Only a 404 means that the file is gone. Any other failure (a refused key, a
+        # firewall) must not become a download of the whole query from the API.
+        e isa HTTPStatusError && e.status == 404 || rethrow()
         return _FileRead(file, nothing, nothing, Metadata(file.url, 0.0, Pair{String,String}[]))
     end
     metadata = _metadata(reply)
@@ -73,26 +54,20 @@ function _read_bulk_file(file::BulkFile, filter::ParquetFilter; ssl_check::Bool=
         close(io)
         _read_parquet_file(path, filter)
     end
-    reporter = _PROGRESS[]
-    reporter === nothing || _add_rows!(reporter, nrow(contents.rows))
+    _report_page(nrow(contents.rows), metadata.headers; pages=0)
     return _FileRead(file, contents, written, metadata)
 end
 
 """
-    _bulk_file_fanout(files, filter; service, ssl_check=true, finalize=identity) -> FanOut
+    _bulk_file_fanout(files, filter; collection, ssl_check=true) -> FanOut
 
-The downloads of `files` as the chunks of one fan-out, one chunk per file, in order. Each
-chunk's result is a `_FileRead`. The Parquet reader is checked here, before any request.
-`resume!` after an interruption fetches only the files not yet read.
+The downloads of `files`, at least one, as the chunks of one fan-out, one chunk per file, in
+order. Each chunk's result is a `_FileRead`. `resume!` after an interruption fetches only the
+files not yet read.
 """
-function _bulk_file_fanout(files::AbstractVector{BulkFile}, filter::ParquetFilter;
-                           service::AbstractString, ssl_check::Bool=true, finalize=identity)
-    _require_parquet_reader()
-    isempty(files) && throw(ArgumentError("a bulk download needs at least one file."))
-    return FanOut(files, file -> _read_bulk_file(file, filter; ssl_check);
-                  finalize=finalize, adapter=:waterdata, service=service,
-                  canonical_url=first(files).url)
-end
+_bulk_file_fanout(files, filter::ParquetFilter; collection::AbstractString, ssl_check::Bool=true) =
+    FanOut(files, _with_remedy(file -> _read_bulk_file(file, filter; ssl_check), collection);
+           adapter=:waterdata, service="bulk $collection", canonical_url=first(files).url)
 
 # ── The files a query needs ──────────────────────────────────────────────────
 
@@ -159,9 +134,9 @@ end
 # every night and `historical` only after one of its records changes, so `current` says when
 # the pair was last brought up to date.
 _cutoffs(complete) =
-    Dict(id => haskey(files, "current") ? _read_cutoff(files["current"]) :
-               maximum(_read_cutoff, values(files))
+    Dict(id => haskey(files, "current") ? _cutoff(files["current"]) : maximum(_cutoff, values(files))
          for (id, files) in complete)
+_cutoff(read::_FileRead) = _file_cutoff(read.contents.stats.newest, read.written)
 
 # `(location, after, before)` where a location's two files leave a gap.
 function _gaps(complete)

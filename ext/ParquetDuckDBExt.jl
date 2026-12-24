@@ -1,20 +1,22 @@
 module ParquetDuckDBExt
 
 # The Parquet reader of the bulk getters, with DuckDB.jl (docs/src/parquet-reader.md). It
-# adds the one method of `DataRetrieval._read_parquet_file`. Rules from that page:
+# adds the one method of `WaterData._read_parquet_file`. Rules from that page:
 #   - every connection runs in UTC, or a `DateTime` bound is read in the local zone;
+#   - the connections share one in-memory database, because opening one takes longer than
+#     reading a small file;
 #   - the file is a downloaded path, never a URL (DuckDB's `httpfs` is not available);
 #   - the row filter is a `WHERE` clause with `?` parameters, never interpolated values;
 #   - `value` is `TRY_CAST` to DOUBLE, and a text that is not a number becomes `missing`, as
 #     the API functions return it.
 
-using DataRetrieval
 using DuckDB
 using DuckDB: Tables
 using DataFrames: DataFrame
 using Dates
 
-import DataRetrieval: _read_parquet_file, ParquetFilter, _ParquetContents, _ParquetStats, _Instant
+import DataRetrieval: _Instant
+import DataRetrieval.WaterData: _read_parquet_file, ParquetFilter, _ParquetContents, _ParquetStats
 
 # A column name goes into the SQL text, so only a plain identifier is accepted.
 function _identifier(name::AbstractString)
@@ -22,6 +24,10 @@ function _identifier(name::AbstractString)
         throw(ArgumentError("not a column name: $(repr(name))"))
     return "\"" * name * "\""
 end
+
+# `time` is a date in the daily files and a UTC timestamp in the others. It is read and
+# compared in that type, so a bound is not read in the session's zone.
+_time(dated::Bool) = "CAST(\"time\" AS $(dated ? "DATE" : "TIMESTAMP"))"
 
 # The `WHERE` clause and its parameters for `filter`.
 function _where(filter::ParquetFilter)
@@ -32,13 +38,10 @@ function _where(filter::ParquetFilter)
         push!(clauses, isempty(values) ? "FALSE" : "$(_identifier(column)) IN ($marks)")
         append!(params, values)
     end
-    # `time` is a date in the daily files and a UTC timestamp in the others; compare in
-    # that type, so the bound is not read in the session zone.
-    kind = filter.dated ? "DATE" : "TIMESTAMP"
     for (op, bound) in ((">=", filter.start), ("<=", filter.stop))
         bound === nothing && continue
-        push!(clauses, "CAST(\"time\" AS $kind) $op ?")
-        push!(params, filter.dated ? Date(bound) : DateTime(bound))
+        push!(clauses, "$(_time(filter.dated)) $op ?")
+        push!(params, filter.dated ? Date(bound) : bound)
     end
     return isempty(clauses) ? "" : " WHERE " * join(clauses, " AND "), params
 end
@@ -78,18 +81,16 @@ function _column(name::AbstractString, dated::Bool)
     return _text_column()
 end
 
-_time_type(dated::Bool) = dated ? "DATE" : "TIMESTAMP"
-
 # The rows of the file at `path` that pass `filter`. They are read in DuckDB's pieces of
 # about 2,000 rows, so the file is never held twice, and other tasks (the downloads still
 # arriving) run between pieces.
-function _rows(db, path::AbstractString, filter::ParquetFilter)
+function _rows(connection, path::AbstractString, filter::ParquetFilter)
     where, params = _where(filter)
     sql = "SELECT * REPLACE (TRY_CAST(\"value\" AS DOUBLE) AS \"value\", " *
-          "CAST(\"time\" AS $(_time_type(filter.dated))) AS \"time\", " *
+          "$(_time(filter.dated)) AS \"time\", " *
           "CAST(\"last_modified\" AS TIMESTAMP) AS \"last_modified\") " *
           "FROM read_parquet(?)" * where
-    statement = DBInterface.prepare(db, sql, DuckDB.StreamResult)
+    statement = DBInterface.prepare(connection, sql, DuckDB.StreamResult)
     result = DBInterface.execute(statement, Any[path; params])
     names = String.(result.names)
     columns = [_column(name, filter.dated) for name in names]
@@ -101,9 +102,9 @@ function _rows(db, path::AbstractString, filter::ParquetFilter)
 end
 
 # The statistics of the whole file, or `nothing` when it has no rows.
-function _stats(db, path::AbstractString, dated::Bool)
-    time = "CAST(\"time\" AS $(_time_type(dated)))"
-    row = only(DataFrame(DBInterface.execute(db,
+function _stats(connection, path::AbstractString, dated::Bool)
+    time = _time(dated)
+    row = only(DataFrame(DBInterface.execute(connection,
         "SELECT count(*) AS n, min($time) AS first, max($time) AS last, " *
         "epoch_us(max(\"last_modified\")) AS newest FROM read_parquet(?)", Any[path])) |> eachrow)
     row.n == 0 && return nothing
@@ -111,13 +112,27 @@ function _stats(db, path::AbstractString, dated::Bool)
     return _ParquetStats(row.first, row.last, _Instant(unix2datetime(seconds), micro))
 end
 
+# The database of every read, opened by the first. DuckDB would otherwise keep blocks of the
+# temporary files, whose names can come back.
+const _DATABASE = Ref{Union{Nothing,DuckDB.DB}}(nothing)
+const _DATABASE_LOCK = ReentrantLock()
+_database() = lock(_DATABASE_LOCK) do
+    if _DATABASE[] === nothing
+        db = DuckDB.DB()
+        DBInterface.execute(db, "SET GLOBAL enable_external_file_cache = false")
+        _DATABASE[] = db
+    end
+    return _DATABASE[]
+end
+
 function _read_parquet_file(path::AbstractString, filter::ParquetFilter)
-    db = DBInterface.connect(DuckDB.DB)
+    connection = DBInterface.connect(_database())
     try
-        DBInterface.execute(db, "SET TimeZone='UTC'")
-        return _ParquetContents(_rows(db, path, filter), _stats(db, path, filter.dated))
+        DBInterface.execute(connection, "SET TimeZone='UTC'")
+        return _ParquetContents(_rows(connection, path, filter),
+                                _stats(connection, path, filter.dated))
     finally
-        DBInterface.close!(db)
+        DBInterface.close!(connection)
     end
 end
 

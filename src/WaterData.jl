@@ -156,7 +156,7 @@ end
 _ogc_fetch(service::String, output_id::String, args::AbstractVector; kwargs...) =
   resume!(_planned_call(service, output_id, args; kwargs...))
 
-# The `FanOut` that `_ogc_fetch` runs, for a caller that runs it beside others.
+# The `FanOut` that `_ogc_fetch` runs, unstarted.
 function _planned_call(service::String, output_id::String, args::AbstractVector;
                        ssl_check=true, no_paging=false, extra_query=(), finish=(;),
                        scope=_unscoped)
@@ -172,12 +172,8 @@ end
 _request_builder(service, output_id; base, extra_query=()) =
   args -> _ogc_request(service, output_id, args; base_url=base, dialect=OGC_DIALECT, extra_query)
 
-# Fetch each chunk of `items` (argument lists, `request(args)` builds one request) as a
-# `FanOut` and join them (see `_fan_out_ogc`), shaping the result as Water Data does.
-_ogc_run(items, request, whole; kwargs...) =
-  resume!(_waterdata_call(items, request, whole; kwargs...))
-
-# The `FanOut` that `_ogc_run` runs, for a caller that runs it beside others.
+# The unstarted `FanOut` that fetches each chunk of `items` (argument lists, `request(args)`
+# builds one request) and joins them (see `_ogc_call`), shaping the result as Water Data does.
 function _waterdata_call(items, request, whole; service, output_id, ssl_check, no_paging=false,
                          finish, scope=_unscoped)
   shape(joined) = _finish_ogc(joined, output_id; collection=service, ssl_check=ssl_check,
@@ -210,6 +206,7 @@ include("samples.jl")
 include("statistics.jl")
 include("catalog.jl")
 include("bulk_urls.jl")
+include("parquet.jl")
 include("bulk_query.jl")
 include("bulk_files.jl")
 include("bulk_changes.jl")

@@ -2,7 +2,7 @@
 # as files. Ported from python-dataretrieval's `waterdata/bulk/_query.py` (PR #479, as
 # changed by #506). Included into `WaterData`, after catalog.jl. No I/O.
 
-import .._OPEN_BOUND, .._to_instant
+import .._date_sides, .._is_open_bound
 
 # How a collection is published as files, and how its API rows differ. Everything the bulk
 # getters do differently for `daily` and `continuous` is a field here, so no later step tests
@@ -19,6 +19,8 @@ Base.@kwdef struct _BulkLayout
     # Whether the change requests carry the query's `time`. Without it a daily change query is
     # faster and a continuous one far slower (measured 2026-11-24, the same).
     bounds_changes::Bool
+    # The filters on columns that a revision can change.
+    revisable::Tuple{Vararg{Symbol}}
     # The statistic of the collection's series in `time-series-metadata`, for a collection
     # whose `time` can need more than one request.
     metadata_statistic::Union{Nothing,String}
@@ -26,9 +28,15 @@ end
 
 const _BULK_LAYOUTS = Dict(
     "daily" => _BulkLayout(dated=true, has_historical=false, max_days=nothing,
-                           bounds_changes=false, metadata_statistic=nothing),
+                           bounds_changes=false, revisable=(:approval_status,),
+                           metadata_statistic=nothing),
     "continuous" => _BulkLayout(dated=false, has_historical=true, max_days=1100,
-                                bounds_changes=true, metadata_statistic="00011"))
+                                bounds_changes=true,
+                                revisable=(:approval_status, :method_category),
+                                metadata_statistic="00011"))
+
+# The filters on columns that never change once a record is written.
+const _FIXED_FILTERS = (:parameter_code, :statistic_id, :time_series_id, :unit_of_measure)
 
 # `current` holds about the last 150 days. `historical` is skipped only when the query starts
 # well inside that window.
@@ -55,42 +63,36 @@ struct BulkQuery
     now::DateTime
 end
 
-function BulkQuery(collection::AbstractString, monitoring_location_id; fixed, revisable,
-                   time=nothing, skip_geometry::Bool=false, ssl_check::Bool=true,
-                   now::DateTime=Dates.now(UTC))
+function BulkQuery(collection::AbstractString, monitoring_location_id; time=nothing,
+                   skip_geometry::Bool=false, ssl_check::Bool=true,
+                   now::DateTime=Dates.now(UTC), filters...)
     ids = _require_argument("monitoring_location_id", _catalog_ids(monitoring_location_id);
         context="because the files are published per location",
         remedy="Pass one or more ids, e.g., monitoring_location_id=\"USGS-01646500\", or " *
                "find them with WaterData.monitoring_locations.")
     layout = _BULK_LAYOUTS[collection]
     start, stop = _bulk_bounds(time, collection, layout.dated)
-    return BulkQuery(collection, layout, ids, _given_filters(fixed), _given_filters(revisable),
+    return BulkQuery(collection, layout, ids, _given_filters(filters, _FIXED_FILTERS),
+                     _given_filters(filters, layout.revisable),
                      start === stop === nothing ? nothing : time, start, stop, skip_geometry,
                      ssl_check, now)
 end
 
-# The filters that hold a value. `nothing` and an empty list filter nothing, as in the other
-# getters.
-function _given_filters(named)
-    given = Pair{String,Vector{String}}[]
-    for (name, value) in pairs(named)
-        list = _as_str_list(value, String(name))
-        (list === nothing || isempty(list)) || push!(given, String(name) => list)
-    end
-    return given
-end
+# The filters called `names` that hold a value.
+_given_filters(filters, names) = Pair{String,Vector{String}}[
+    p for p in _given_arguments([String(k) => get(filters, k, nothing) for k in names])]
 
 # The bounds of `time`. A `DateTime` holds milliseconds, so a bound with microseconds is
 # moved inward. The daily API reads the UTC date of a bound, so a time of day is dropped.
 function _bulk_bounds(time, collection::AbstractString, dated::Bool)
-    text = _bulk_interval(time; service="bulk $collection")
-    text === nothing && return nothing, nothing
+    _refuse_duration(time; service="bulk $collection")
+    sides = _date_sides(time; name="time", single_value_hint=_INSTANT_HINT)
+    sides === nothing && return nothing, nothing
     function bound(side, div)
-        side == _OPEN_BOUND && return nothing
+        _is_open_bound(side) && return nothing
         t = _to_instant(side, "time")
         return dated ? floor(t.seconds, Day) : t.seconds + Millisecond(div(t.micro, 1000))
     end
-    sides = split(text, '/')
     return bound(first(sides), cld), bound(last(sides), fld)
 end
 

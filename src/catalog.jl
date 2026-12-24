@@ -85,23 +85,26 @@ function _catalog_ids(ids)
     return list
 end
 
-# `time` as "start/end" or one instant, in UTC, or `nothing` for no time filter. `service`
-# names the caller's service in the error for a duration, which neither the catalog nor the
-# files accept.
-function _bulk_interval(time; service::AbstractString, kwargs...)
-    time === nothing && return nothing
-    any(i -> i isa AbstractString && occursin(_DURATION_RE, i), _date_items(time, "time")) &&
+const _INSTANT_HINT = "an instant ('2020-01-01')"
+
+# Refuse a duration in `time`, which neither the catalog nor the files accept. `service`
+# names the caller's service in the error.
+function _refuse_duration(time; service::AbstractString)
+    time !== nothing &&
+        any(i -> i isa AbstractString && occursin(_DURATION_RE, i), _date_items(time, "time")) &&
         throw(ArgumentError(
             "ISO 8601 durations (e.g. 'P7D') are not supported in `time` for the $service " *
             "service. Provide a date or interval instead."))
-    return _format_api_dates(time; name="time",
-                             single_value_hint="an instant ('2020-01-01')", kwargs...)
+    return nothing
 end
 
-# The STAC `datetime` parameter for `time`. The STAC firewall rejects
-# `datetime=../2026-01-01` with HTTP 403, and STAC reads an empty start (`/2026-01-01`) as
-# open, so that is sent.
-_catalog_datetime(time; service::AbstractString) = _bulk_interval(time; service, open_start="")
+# The STAC `datetime` parameter for `time`, or `nothing` for no time filter. The STAC
+# firewall rejects `datetime=../2026-01-01` with HTTP 403, and STAC reads an empty start
+# (`/2026-01-01`) as open, so that is sent.
+function _catalog_datetime(time; service::AbstractString)
+    _refuse_duration(time; service)
+    return _format_api_dates(time; name="time", single_value_hint=_INSTANT_HINT, open_start="")
+end
 
 _catalog_bbox(bbox) = bbox === nothing ? nothing : join(string.(bbox), ",")
 
@@ -121,9 +124,9 @@ function _catalog_clause(name::AbstractString, values::AbstractVector{String})
     return _cql_in_clause(name, values, remedy)
 end
 
-# The location arguments that have a value, as `name => value`. A `nothing` or empty value
-# is not given.
-function _catalog_given_locations(named::AbstractVector{<:Pair})
+# The arguments that have a value, as `name => value`. A `nothing` or empty value is not
+# given.
+function _given_arguments(named::AbstractVector{<:Pair})
     given = Pair{String,Any}[]
     for (name, value) in named
         value === nothing && continue
@@ -146,7 +149,7 @@ caller's filter are joined by `AND`; the filter is parenthesized so an `OR` in i
 inside it. A `nothing` or empty value counts as not given.
 """
 function _catalog_condition(user_filter, named::AbstractVector{<:Pair})
-    given = _apply_state(_catalog_given_locations(named); to="fips", into="state_code",
+    given = _apply_state(_given_arguments(named); to="fips", into="state_code",
                          reject=("state_code", "state_name"))
     clauses = String[]
     for name in _CATALOG_LOCATION_ARGUMENTS
@@ -162,7 +165,7 @@ end
 # Refuse the location arguments the `ratings` collection cannot be queried by, before any
 # request, so a search the catalog would reject, or answer with nothing, uses no quota.
 function _require_ratings_filters(named::AbstractVector{<:Pair})
-    unsupported = [name for (name, _) in _catalog_given_locations(named)
+    unsupported = [name for (name, _) in _given_arguments(named)
                    if name ∉ _RATINGS_LOCATION_ARGUMENTS]
     isempty(unsupported) && return nothing
     names = join(("`$n`" for n in unsupported), ", ")
@@ -308,7 +311,7 @@ end
 
 """
     _catalog_fanout(collections, ids, condition, limit, datetime, bbox, ssl_check;
-                    service, remedy, finalize) -> FanOut
+                    service, remedy, finalize, wrap_fetch=identity) -> FanOut
 
 The searches of one call as chunks of one fan-out: one search per collection and per chunk of
 `ids`, run concurrently, each following its own `next` links until they run out. Nothing is
@@ -317,12 +320,13 @@ request.
 
 `finalize(items, metadata)` shapes the result: `items` are the catalog's items of every
 search in collection order, each kept once, and `metadata` is the first search's URL, the summed time and the
-headers of the response with the lowest quota left. An interruption raises a resumable
+headers of the response with the lowest quota left. `wrap_fetch` wraps the function that
+sends one search. An interruption raises a resumable
 `FanOutInterrupted` as everywhere else.
 """
 function _catalog_fanout(collections, ids, condition, limit::Int, datetime, bbox,
                          ssl_check::Bool; service::AbstractString, remedy::AbstractString,
-                         finalize)
+                         finalize, wrap_fetch=identity)
     # The root is read once, so a `resume!` outside the original configuration block still
     # sends every search to the catalog the first ones went to.
     url = string(_stac_url(), "/search")
@@ -335,7 +339,7 @@ function _catalog_fanout(collections, ids, condition, limit::Int, datetime, bbox
         length(results) > 1 && (items = _catalog_unique_items(items))
         return finalize(items, _combine_chunk_metadata(Metadata[last(r) for r in results]))
     end
-    return FanOut(queries, query -> _fetch_catalog_search(url, query, ssl_check, service);
+    return FanOut(queries, wrap_fetch(query -> _fetch_catalog_search(url, query, ssl_check, service));
                   finalize=combine, adapter=:waterdata, service=service, canonical_url=url)
 end
 
@@ -349,7 +353,8 @@ function _catalog_call(collection; monitoring_location_id=nothing, agency_code=n
                        site_type=nothing, hydrologic_unit_code=nothing, time=nothing,
                        bbox=nothing, user_filter=nothing, limit=_CATALOG_PAGE_LIMIT,
                        ssl_check::Bool=true, service_for_time::AbstractString="catalog search",
-                       remedy::AbstractString=_CATALOG_SHORTEN_REMEDY, finalize)
+                       remedy::AbstractString=_CATALOG_SHORTEN_REMEDY, finalize,
+                       wrap_fetch=identity)
     collections = _catalog_collections(collection)
     ids = _catalog_ids(monitoring_location_id)
     named = Pair{String,Any}["state" => state, "state_code" => state_code,
@@ -365,7 +370,8 @@ function _catalog_call(collection; monitoring_location_id=nothing, agency_code=n
     condition = _catalog_condition(user_filter, named)
     return _catalog_fanout(collections, ids, condition, _catalog_limit(limit), datetime,
                            _catalog_bbox(bbox), ssl_check; service=join(collections, ", "),
-                           remedy, finalize=(items, metadata) -> finalize(items, metadata, condition))
+                           remedy, wrap_fetch,
+                           finalize=(items, metadata) -> finalize(items, metadata, condition))
 end
 
 """

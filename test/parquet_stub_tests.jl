@@ -5,17 +5,12 @@
 
 @testset "Parquet reader absent" begin
     WD = DataRetrieval.WaterData
-    @test !DataRetrieval._parquet_reader_loaded()
+    @test !WD._parquet_reader_loaded()
 
     @testset "the check names `using DuckDB`" begin
-        e = try DataRetrieval._require_parquet_reader() catch e e end
+        e = try WD._require_parquet_reader() catch e e end
         @test e isa ConfigurationError
         @test occursin("using DuckDB", e.message)
-    end
-
-    @testset "reading a file raises the same error" begin
-        @test_throws ConfigurationError DataRetrieval._read_parquet_file(
-            "no-such-file.parquet", DataRetrieval.ParquetFilter())
     end
 
     @testset "without the Parquet reader a bulk getter raises before any request" begin
@@ -24,15 +19,6 @@
                 e = try getter(monitoring_location_id="USGS-01") catch e e end
                 @test e isa ConfigurationError && occursin("using DuckDB", e.message)
             end
-            @test isempty(requests(fake))
-        end
-    end
-
-    @testset "a download fan-out raises before any request" begin
-        with_fake() do fake
-            files = [WD.BulkFile("USGS-01", "https://api.waterdata.usgs.gov/stac-files/daily/USGS-01/USGS-01.parquet", "data")]
-            @test_throws ConfigurationError WD._bulk_file_fanout(files, DataRetrieval.ParquetFilter();
-                                                                 service="bulk daily")
             @test isempty(requests(fake))
         end
     end
