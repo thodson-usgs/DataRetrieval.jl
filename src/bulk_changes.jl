@@ -130,9 +130,10 @@ end
 # The query's `time` in windows that one request can cover, newest first. An open start is
 # the earliest of `starts`, or one full window before the end if that is earlier, because the
 # newest window is all that is asked of a location whose first record is not known. There is
-# always one window, so the answer has the API's columns when no record is in it.
+# always one window, so the answer has the API's columns when no record is in it. They end where
+# the records can, or the newest would be in the future and miss them.
 function _change_windows(q::BulkQuery, starts)
-    stop = _last_instant(q)
+    stop = _last_record(q)
     start = something(q.start, minimum(values(starts); init=stop - Day(q.layout.max_days)))
     windows = Tuple{DateTime,DateTime}[]
     while isempty(windows) || stop > start

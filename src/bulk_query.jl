@@ -133,6 +133,10 @@ _needs_historical(q::BulkQuery) =
 # its own clock, and a record can be newer than this one.
 _last_instant(q::BulkQuery) = something(q.stop, q.now + Day(1))
 
+# The latest `time` a record of the query can have: its end, or a day from now if that is
+# earlier, because no record is in the future.
+_last_record(q::BulkQuery) = min(_last_instant(q), q.now + Day(1))
+
 # Whether one API request cannot cover the query's `time`.
 _needs_windows(q::BulkQuery) =
     q.layout.max_days !== nothing &&

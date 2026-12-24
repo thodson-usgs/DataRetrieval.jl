@@ -649,6 +649,20 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
             @test BK._change_windows(q, Dict{String,DateTime}()) == [newest]
         end
 
+        @testset "a time that ends in the future is windowed from now" begin
+            # Else the newest window, the only one that names a location of unknown first
+            # record, would hold no record.
+            q = bk_query("continuous", ["USGS-01", "UNKNOWN-1"]; time=["2020-01-01", "2100-01-01"])
+            starts = Dict("USGS-01" => DateTime(2007))
+            windows = BK._change_windows(q, starts)
+            @test first(windows) == (q.now + Day(1) - Day(1100), q.now + Day(1))
+            @test first(last(windows)) == DateTime(2020) && length(windows) == 3
+            whole = BK._change_requests(q, Dict{String,DataRetrieval._Instant}(), starts; without_file=["UNKNOWN-1"])
+            @test [last(last(args)) for args in whole] == [collect(first(windows))]
+            # One that also starts there still has a window, which holds no record.
+            @test length(BK._change_windows(bk_query("continuous", "USGS-01"; time=["2030-01-01", "2100-01-01"]), starts)) == 1
+        end
+
         @testset "a time before every record still sends a request" begin
             with_fake() do fake
                 from_2010!(fake); first_2010!(fake)

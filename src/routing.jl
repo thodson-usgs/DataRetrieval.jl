@@ -55,6 +55,8 @@ function _files_query(collection, now::DateTime; monitoring_location_id=nothing,
                       max_rows=nothing, no_paging=false, filters...)
     convert_type === true && max_rows === nothing && no_paging === false &&
         skip_geometry isa Union{Nothing,Bool} && ssl_check isa Bool || return nothing
+    # `BulkQuery` has a `now` of its own, which a caller's would replace. The API path refuses it.
+    haskey(filters, :now) && return nothing
     q = try
         BulkQuery(collection, monitoring_location_id; time, ssl_check, now,
                   skip_geometry=something(skip_geometry, false), filters...)
@@ -79,17 +81,19 @@ function _prefers_files(q::BulkQuery)
            _ROUTE_ESTIMATES[q.collection].base_rows + per_location * length(q.locations)
 end
 
-# The rows the API would page through.
+# The rows the API would page through. A value given twice, as in a column of
+# `series_metadata`, adds no rows, and neither do the days of `time` in the future.
 function _estimated_rows(q::BulkQuery)
     estimate, locations = _ROUTE_ESTIMATES[q.collection], length(q.locations)
     ids, parameters = _lookup(q.fixed, "time_series_id"), _lookup(q.fixed, "parameter_code")
     series = if ids !== nothing
-        length(ids)
+        length(unique(ids))
     elseif parameters !== nothing
-        locations * length(parameters) * length(_lookup(q.fixed, "statistic_id", ("any",)))
+        locations * length(unique(parameters)) *
+            length(unique(_lookup(q.fixed, "statistic_id", ("any",))))
     else
         locations * estimate.series_per_location
     end
-    days = q.start === nothing ? estimate.record_days : max((_last_instant(q) - q.start) / Day(1), 1)
+    days = q.start === nothing ? estimate.record_days : max((_last_record(q) - q.start) / Day(1), 1)
     return series * estimate.values_per_day * days
 end

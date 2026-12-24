@@ -30,6 +30,14 @@ rt_auto(f) = with_config(f, Configuration(:waterdata; auto_routing=true))
         # Each statistic is a series, and `time_series_id` counts them directly.
         @test files("daily"; monitoring_location_id=one, parameter_code="00060", statistic_id=["00001", "00002", "00003"])
         @test api("daily"; monitoring_location_id=one, time_series_id="abc", time=["2025-11-01", "2026-11-01"])
+        # A value given twice, as in a column of `series_metadata`, is one series.
+        for repeated in ((; parameter_code=fill("00060", 50)), (; time_series_id=fill("abc", 50)),
+                         (; parameter_code="00060", statistic_id=fill("00003", 50)))
+            @test api("daily"; monitoring_location_id=one, time=["2025-01-01", "2026-01-01"], repeated...)
+        end
+        # The days after now have no rows.
+        @test api("daily"; monitoring_location_id=one, time=["2026-11-01", "2099-12-31"])
+        @test api("continuous"; monitoring_location_id=one, time=["2026-11-18", "2027-01-31"])
         # A month of one continuous series is small. Five years need the `historical` file,
         # but are worth it.
         @test api("continuous"; monitoring_location_id=one, parameter_code="00060", time=["2026-10-22", nothing])
@@ -115,7 +123,10 @@ rt_auto(f) = with_config(f, Configuration(:waterdata; auto_routing=true))
 
     @testset "auto still refuses an unknown argument" begin
         with_fake() do fake
-            @test_throws ArgumentError rt_auto(() -> daily(monitoring_location_id=RT_HUNDRED, not_an_argument=1))
+            # `now` is a keyword of `BulkQuery`, but not of a getter.
+            for unknown in ((; not_an_argument=1), (; now=DateTime(2000)), (; now=1))
+                @test_throws ArgumentError rt_auto(() -> daily(; monitoring_location_id=RT_HUNDRED, unknown...))
+            end
             @test isempty(requests(fake))
         end
     end
