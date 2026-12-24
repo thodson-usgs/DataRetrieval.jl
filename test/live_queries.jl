@@ -284,6 +284,34 @@ function v0_series_metadata()
                                      skip_geometry=true, limit=3, no_paging=true)
 end
 
+# A query too long for one request, so it is split and fanned out: 600 location ids (a
+# few real, the rest absent) are about 10,000 bytes. The answer is the real locations, each once.
+const CHUNKED_REAL_SITES = [GAGE, "USGS-06904500", "USGS-01646500"]
+chunked_locations_call() = WaterData.monitoring_locations(
+    monitoring_location_id=[CHUNKED_REAL_SITES; ["USGS-9$(lpad(i, 7, '0'))" for i in 1:600]],
+    skip_geometry=true)
+
+function chunked_locations_check(df)
+    ids = df.monitoring_location_id
+    sort(ids) == sort(CHUNKED_REAL_SITES) ||
+        return "expected the $(length(CHUNKED_REAL_SITES)) real locations once each, got $(ids)"
+    return nothing
+end
+
+# A short query split into two by `target_chunks`, with its time column typed as in one request.
+chunked_daily_call() = with_config(Configuration(:waterdata; target_chunks=2)) do
+    WaterData.daily(monitoring_location_id=[GAGE, "USGS-06904500"], parameter_code="00060",
+                    time="2025-01-01/2025-01-03", limit=10)
+end
+
+function chunked_daily_check(df)
+    allunique(df.daily_id) || return "a row came back twice"
+    Set(df.monitoring_location_id) == Set([GAGE, "USGS-06904500"]) ||
+        return "a location is missing: $(unique(df.monitoring_location_id))"
+    eltype(df.time) <: Union{Missing,Date} || return "time is $(eltype(df.time)), not Date"
+    return nothing
+end
+
 const SMOKE_QUERIES = SmokeQuery[
     # ── WaterData: OGC collections ────────────────────────────────────────────
     SmokeQuery(WaterData.daily,
@@ -291,6 +319,10 @@ const SMOKE_QUERIES = SmokeQuery[
                               time="2025-01-01/2025-01-07", limit=10),
         typed_frame(OGC_MONITORING_COLUMNS..., "time";
                     types=("value" => Float64, "time" => Date, "last_modified" => DateTime))),
+    SmokeQuery(WaterData.monitoring_locations, chunked_locations_call, chunked_locations_check;
+               label="over the URL limit, split and joined"),
+    SmokeQuery(WaterData.daily, chunked_daily_call, chunked_daily_check;
+               label="target_chunks=2"),
     SmokeQuery(WaterData.continuous,
         () -> WaterData.continuous(monitoring_location_id="USGS-06904500",
                                    parameter_code="00065",
