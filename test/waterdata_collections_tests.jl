@@ -88,6 +88,10 @@ const _GETTERS = Dict(
 
 const _NONSPATIAL = ("time-series-methods", "time-series-revisions")
 
+# The collections that can be filtered by when a record begins and ends.
+const _BEGIN_AND_END = ("combined-metadata", "field-measurements-metadata",
+                        "time-series-metadata", "time-series-methods", "time-series-revisions")
+
 @testset "Water Data collection getters" begin
 
     # ── The public surface ───────────────────────────────────────────────────────
@@ -521,6 +525,16 @@ const _NONSPATIAL = ("time-series-methods", "time-series-revisions")
         end
     end
 
+    @testset "the warning for a dropped time names the filter and the column to use" begin
+        for (dropped, filter, column) in ((:begin_utc, "start", "begin"), (:end_utc, "stop", "end"))
+            with_fake() do fake
+                _serve!(fake, "time-series-metadata")
+                pattern = Regex("use `$filter=\\.\\.\\.` \\(the column is `$column`\\) instead")
+                @test_logs (:warn, pattern) WaterData.series_metadata(; dropped => "2020-01-01/..")
+            end
+        end
+    end
+
     @testset "the warning for state names the argument the caller passed" begin
         # (Python test_time_series_metadata_state_warning_points_to_the_same_argument)
         # combined_metadata takes both names, so the remedy repeats the caller's.
@@ -611,6 +625,73 @@ const _NONSPATIAL = ("time-series-methods", "time-series-revisions")
             @test all(startswith.(df.revision_note, "Revisions"))
             @test eltype(df.begin) == Union{Missing,DateTime}
             @test meta.url isa String
+        end
+    end
+
+    @testset "start and stop send the filters begin and end" begin
+        # `begin` and `end` are reserved words in Julia, so each has a second name.
+        for collection in _BEGIN_AND_END,
+            getter in (_GETTERS[collection], (; query...) -> WaterData.data(collection; query...))
+            with_fake() do fake
+                _serve!(fake, collection)
+                getter(start="../2020-01-01", stop=[Date(2018, 1, 1), nothing])
+                getter(var"begin"="../2020-01-01", var"end"=[Date(2018, 1, 1), nothing])
+                new, old = requests(fake)
+                @test query_params(new)["begin"] == "../2020-01-01T00:00:00Z"
+                @test query_params(new)["end"] == "2018-01-01T00:00:00Z/.."
+                @test (new.method, new.full_url, new.body) == (old.method, old.full_url, old.body)
+            end
+        end
+    end
+
+    @testset "both names of one filter are refused, unless one is not given" begin
+        with_fake() do fake
+            for both in ((; start="2020-01-01", var"begin"="2020-01-01"),
+                         (; var"end"="2020-01-01", stop="2021-01-01"))
+                e = try WaterData.series_metadata(; both...) catch e e end
+                @test e isa ArgumentError
+                @test all(name -> occursin("`$name`", e.msg), keys(both))
+            end
+            @test isempty(requests(fake))
+            # An argument that is `nothing` is not given, whichever name comes first.
+            _serve!(fake, "time-series-metadata")
+            for one in ((; start="2020-01-01", var"begin"=nothing), (; var"begin"="2020-01-01", start=nothing),
+                        (; start=nothing, var"begin"="2020-01-01"), (; var"begin"=nothing, start="2020-01-01"))
+                WaterData.series_metadata(; one...)
+                @test query_params(last_request(fake))["begin"] == "2020-01-01T00:00:00Z"
+            end
+        end
+    end
+
+    @testset "an unreadable date is reported under the name the caller passed" begin
+        with_fake() do fake
+            for name in (:start, :stop, :begin, :end), bad in ("tomorrow", Day(0), ["2024-01-01", "x"])
+                e = try WaterData.series_metadata(; name => bad) catch e e end
+                @test e isa ArgumentError
+                @test startswith(e.msg, "$name ")
+            end
+            @test isempty(requests(fake))
+        end
+    end
+
+    @testset "properties and the result keep the names begin and end" begin
+        with_fake() do fake
+            _serve!(fake, "time-series-metadata")
+            df, _ = WaterData.series_metadata(start="2020-01-01/..", properties=["begin", "end"],
+                                              skip_geometry=true)
+            @test query_params(only(requests(fake)))["properties"] == "begin,end"
+            @test names(df) == ["begin", "end"]
+        end
+    end
+
+    @testset "a collection without begin and end refuses start and stop" begin
+        for collection in setdiff(keys(_SNAPSHOT), _BEGIN_AND_END)
+            with_fake() do fake
+                e = try WaterData.data(collection; start="2020-01-01", stop="2021-01-01") catch e e end
+                @test e isa ArgumentError
+                @test occursin("\"start\", \"stop\" are not arguments of the $collection collection", e.msg)
+                @test isempty(requests(fake))
+            end
         end
     end
 
