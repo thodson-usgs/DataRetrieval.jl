@@ -82,6 +82,11 @@ end
   of `monitoring_location_id` values is split into searches that each fit, and the searches
   are the pieces. A search that cannot be split to fit raises [`Unchunkable`](@ref) before
   any request.
+- [`WaterData.bulk_daily`](@ref) and [`WaterData.bulk_continuous`](@ref) send several kinds of
+  request, and every one is a piece: the catalog search, each file and each request for the
+  API's changes. `resume!` repeats no finished download. The error's `partial` and
+  `partial_results(e.call)` are the `(DataFrame, Metadata)` of each *file* read so far, in
+  which revisions are not yet applied. `target_chunks` does not apply to them.
 
 ## Progress
 

@@ -151,6 +151,23 @@ end
         @test occursin("API_USGS_PAT", e.message) && occursin("server limits", e.message)
     end
 
+    @testset "a 403 names the key the request was sent" begin
+        # A file request is sent `stac_api_key` first, so that is the key to check.
+        invalid = """{"error": {"code": "API_KEY_INVALID", "message": "An invalid key."}}"""
+        for (path, named) in (
+                ("/ogcapi/v1/collections/daily/items", "API_USGS_PAT"),
+                ("/stac-files/daily/USGS-01/USGS-01.parquet",
+                 "STAC_USGS_PAT, or API_USGS_PAT when it is not set"))
+            url = "https://api.waterdata.usgs.gov$path"
+            @test occursin("(see $named)", error_message(403; url))
+            @test occursin("($named)", error_message(429; url))
+            msg = error_message(403, invalid; url)
+            @test startswith(msg, "403: API_KEY_INVALID. An invalid key. Check $named.")
+        end
+        # Another host is never sent a key.
+        @test !occursin("Check", error_message(403, invalid; url="https://example.com/x"))
+    end
+
     @testset "Retry-After is attached to the typed error" begin
         e = error_from(503, ""; headers=["Retry-After" => "120"], reason="Service Unavailable")
         @test e isa ServiceUnavailable && retry_after(e) == 120.0

@@ -15,6 +15,8 @@ const _OGC_API_PATH = "/ogcapi"
 const _SAMPLES_PATH = "/samples-data"
 const _STATISTICS_API_PATH = "/statistics/v0"
 const _STAC_API_PATH = "/stac/v0"
+# The Parquet files the STAC catalog indexes.
+const _PUBLISHED_FILES_PATH = "/stac-files"
 
 # `path` beneath the Water Data root in effect for this call.
 _waterdata_endpoint(path::AbstractString) =
@@ -31,6 +33,7 @@ end
 _samples_url() = _waterdata_endpoint(_SAMPLES_PATH)
 _statistics_api_url() = _waterdata_endpoint(_STATISTICS_API_PATH)
 _stac_url() = _waterdata_endpoint(_STAC_API_PATH)
+_published_files_url() = _waterdata_endpoint(_PUBLISHED_FILES_PATH)
 
 # NGWMN is a second OGC API on the Water Data host, at its own unversioned path. Its root is
 # the configured `base_url` for the `:ngwmn` adapter (a block can redirect it; the file and

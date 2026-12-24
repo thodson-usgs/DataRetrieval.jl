@@ -5,14 +5,16 @@ module ParquetDuckDBExt
 #   - every connection runs in UTC, or a `DateTime` bound is read in the local zone;
 #   - the file is a downloaded path, never a URL (DuckDB's `httpfs` is not available);
 #   - the row filter is a `WHERE` clause with `?` parameters, never interpolated values;
-#   - `value` is `TRY_CAST` to DOUBLE, and a text that is not a number becomes `NaN`.
+#   - `value` is `TRY_CAST` to DOUBLE, and a text that is not a number becomes `missing`, as
+#     the API functions return it.
 
 using DataRetrieval
 using DuckDB
+using DuckDB: Tables
 using DataFrames: DataFrame
 using Dates
 
-import DataRetrieval: _read_parquet_file, ParquetFilter, _ParquetContents, _ParquetStats
+import DataRetrieval: _read_parquet_file, ParquetFilter, _ParquetContents, _ParquetStats, _Instant
 
 # A column name goes into the SQL text, so only a plain identifier is accepted.
 function _identifier(name::AbstractString)
@@ -41,62 +43,79 @@ function _where(filter::ParquetFilter)
     return isempty(clauses) ? "" : " WHERE " * join(clauses, " AND "), params
 end
 
-_text(x) = ismissing(x) ? missing : String(x)
+# One column of the result, built a piece at a time: `convert` gives each value as DuckDB
+# has it the type the API functions return.
+struct _Column{T,F}
+    values::Vector{T}
+    convert::F
+end
 
-# An empty `qualifier` list is `missing`, as the API returns it.
-_qualifier(x) = (ismissing(x) || isempty(x)) ? missing : String[String(q) for q in x if !ismissing(q)]
-
-# `value` is a number or `NaN`: the text that is not a number is `NaN`, as `TRY_CAST`
-# leaves a null.
-_number(x) = ismissing(x) ? NaN : Float64(x)
-
-function _shape!(rows::DataFrame, dated::Bool)
-    for name in names(rows)
-        column = rows[!, name]
-        if name == "value"
-            rows[!, name] = Float64[_number(x) for x in column]
-        elseif name == "qualifier"
-            rows[!, name] = Union{Missing,Vector{String}}[_qualifier(x) for x in column]
-        elseif name == "time"
-            rows[!, name] = dated ? Union{Missing,Date}[ismissing(x) ? missing : Date(x) for x in column] :
-                            Union{Missing,DateTime}[ismissing(x) ? missing : DateTime(x) for x in column]
-        elseif name == "last_modified"
-            rows[!, name] = Union{Missing,DateTime}[ismissing(x) ? missing : DateTime(x) for x in column]
-        elseif eltype(column) <: Union{Missing,AbstractString}
-            rows[!, name] = Union{Missing,String}[_text(x) for x in column]
-        end
+function _extend!(column::_Column, piece::AbstractVector)
+    for x in piece
+        push!(column.values, column.convert(x))
     end
-    return rows
+    return column
 end
 
-# The query over `path` as a frame. The path is bound, not interpolated.
-function _frame(con, sql::AbstractString, params)
-    return DataFrame(DBInterface.execute(con, sql, params))
+# Text, each distinct string held once: a file repeats a few ids and codes on every row, and
+# a string of its own for each would triple the memory of a long record.
+function _text_column()
+    seen = Dict{String,String}()
+    return _Column(Union{Missing,String}[], x -> ismissing(x) ? missing : get!(seen, x, x))
 end
 
-_scalar(x) = ismissing(x) ? nothing : x
+# An empty list of qualifiers is `missing`, as the API returns it.
+_qualifier(x) = (ismissing(x) || isempty(x)) ? missing : String[q for q in x if !ismissing(q)]
 
-function _stats(con, path::AbstractString, dated::Bool)
-    row = only(eachrow(_frame(con,
-        "SELECT count(*) AS n, min(CAST(\"time\" AS $(dated ? "DATE" : "TIMESTAMP"))) AS first, " *
-        "max(CAST(\"time\" AS $(dated ? "DATE" : "TIMESTAMP"))) AS last, " *
-        "max(CAST(\"last_modified\" AS TIMESTAMP)) AS newest FROM read_parquet(?)", Any[path])))
+# `TRY_CAST` leaves a null for text that is not a number, and reads "NaN" as one.
+_number(x) = (ismissing(x) || isnan(x)) ? missing : x
+
+function _column(name::AbstractString, dated::Bool)
+    name == "value" && return _Column(Union{Missing,Float64}[], _number)
+    name == "qualifier" && return _Column(Union{Missing,Vector{String}}[], _qualifier)
+    name == "time" && dated && return _Column(Union{Missing,Date}[], identity)
+    name in ("time", "last_modified") && return _Column(Union{Missing,DateTime}[], identity)
+    return _text_column()
+end
+
+_time_type(dated::Bool) = dated ? "DATE" : "TIMESTAMP"
+
+# The rows of the file at `path` that pass `filter`. They are read in DuckDB's pieces of
+# about 2,000 rows, so the file is never held twice, and other tasks (the downloads still
+# arriving) run between pieces.
+function _rows(db, path::AbstractString, filter::ParquetFilter)
+    where, params = _where(filter)
+    sql = "SELECT * REPLACE (TRY_CAST(\"value\" AS DOUBLE) AS \"value\", " *
+          "CAST(\"time\" AS $(_time_type(filter.dated))) AS \"time\", " *
+          "CAST(\"last_modified\" AS TIMESTAMP) AS \"last_modified\") " *
+          "FROM read_parquet(?)" * where
+    statement = DBInterface.prepare(db, sql, DuckDB.StreamResult)
+    result = DBInterface.execute(statement, Any[path; params])
+    names = String.(result.names)
+    columns = [_column(name, filter.dated) for name in names]
+    for piece in Tables.partitions(result)
+        foreach(_extend!, columns, Tables.columns(piece))
+        yield()
+    end
+    return DataFrame([c.values for c in columns], names; copycols=false)
+end
+
+# The statistics of the whole file, or `nothing` when it has no rows.
+function _stats(db, path::AbstractString, dated::Bool)
+    time = "CAST(\"time\" AS $(_time_type(dated)))"
+    row = only(DataFrame(DBInterface.execute(db,
+        "SELECT count(*) AS n, min($time) AS first, max($time) AS last, " *
+        "epoch_us(max(\"last_modified\")) AS newest FROM read_parquet(?)", Any[path])) |> eachrow)
     row.n == 0 && return nothing
-    return _ParquetStats(dated ? Date(row.first) : DateTime(row.first),
-                         dated ? Date(row.last) : DateTime(row.last), DateTime(row.newest))
+    seconds, micro = fldmod(row.newest, 1_000_000)
+    return _ParquetStats(row.first, row.last, _Instant(unix2datetime(seconds), micro))
 end
 
 function _read_parquet_file(path::AbstractString, filter::ParquetFilter)
-    where, params = _where(filter)
     db = DBInterface.connect(DuckDB.DB)
     try
         DBInterface.execute(db, "SET TimeZone='UTC'")
-        sql = "SELECT * REPLACE (TRY_CAST(\"value\" AS DOUBLE) AS \"value\", " *
-              "CAST(\"time\" AS $(filter.dated ? "DATE" : "TIMESTAMP")) AS \"time\", " *
-              "CAST(\"last_modified\" AS TIMESTAMP) AS \"last_modified\") " *
-              "FROM read_parquet(?)" * where
-        rows = _shape!(_frame(db, sql, Any[path; params]), filter.dated)
-        return _ParquetContents(rows, _stats(db, path, filter.dated))
+        return _ParquetContents(_rows(db, path, filter), _stats(db, path, filter.dated))
     finally
         DBInterface.close!(db)
     end

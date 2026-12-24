@@ -30,11 +30,13 @@ Base.@kwdef struct ParquetFilter
 end
 
 # What the whole file holds, whichever of its rows the filter kept: its smallest and largest
-# `time` and its newest `last_modified`. `nothing` stands for a file with no rows.
+# `time` and its newest `last_modified`. The last is kept to the microsecond, which a
+# `DateTime` cannot hold: USGS can stamp a whole record with one time, and asking for the
+# changes after a rounded-down time would send all of that record again.
 struct _ParquetStats
     first::Union{Date,DateTime}
     last::Union{Date,DateTime}
-    newest::DateTime
+    newest::_Instant
 end
 
 # One file as read: the rows that pass the filter, in the getter's column types, and the
@@ -73,8 +75,8 @@ Read the Parquet file at `path`. Its only method is in `ParquetDuckDBExt`; calli
 without the extension raises the error of [`_require_parquet_reader`](@ref).
 
 The rows are in the column types of the API functions: `time` a `Date` (daily) or a UTC
-`DateTime`, `last_modified` a UTC `DateTime`, `value` a `Float64` (`NaN` where the text is
-not a number), `qualifier` a vector of strings or `missing`, every other column text.
+`DateTime`, `last_modified` a UTC `DateTime`, `value` a `Float64` (`missing` where the text
+is not a number), `qualifier` a vector of strings or `missing`, every other column text.
 """
 function _read_parquet_file(path, filter)
     _require_parquet_reader()
@@ -89,15 +91,15 @@ end
 const _WRITE_MARGIN = Day(1)
 
 """
-    _file_cutoff(newest, written) -> DateTime
+    _file_cutoff(newest::_Instant, written) -> _Instant
 
 The time up to which a file has every change: its `newest` change, unless the file was
 `written` (`nothing` when its response does not say) too soon after it. The margin applies
 only then, because USGS can reload a location's whole record in an hour, and a margin
 before that change would send most of it again.
 """
-_file_cutoff(newest::DateTime, written::Union{Nothing,DateTime}) =
-    min(newest, something(written, newest) - _WRITE_MARGIN)
+_file_cutoff(newest::_Instant, written::Union{Nothing,DateTime}) =
+    min(newest, (written === nothing ? newest : _to_instant(written, "Last-Modified")) - _WRITE_MARGIN)
 
 # The moment an HTTP date header names (`Mon, 23 Nov 2026 04:00:00 GMT`), as a UTC
 # `DateTime`, or `nothing` when there is none or it is unreadable.

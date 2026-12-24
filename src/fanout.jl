@@ -283,6 +283,10 @@ end
 
 Base.length(call::FanOut) = length(call.items)
 
+# Add chunks to `call`, after the ones it has. Those that completed are kept, so running it
+# again sends only the new ones.
+Base.append!(call::FanOut, items) = (lock(() -> append!(call.items, items), call.lock); call)
+
 "The number of chunks of `call` that have completed."
 completed_chunks(call::FanOut) = lock(() -> length(call.completed), call.lock)
 
@@ -323,48 +327,86 @@ that are not transient, else among the transient ones, so it does not depend on 
 failed first. An interrupt (Ctrl-C) is rethrown as it is.
 """
 function resume!(call::FanOut; gate::Union{Nothing,Gate}=nothing)
+    _with_run(call, gate) do cap, reporter
+        _run_chunks!((call,), cap, reporter)
+        return _finalized(call)
+    end
+end
+
+"""
+    run_together!(calls::FanOut...; gate=nothing)
+
+Send every unfinished chunk of several fan-outs side by side, under one cap and on one
+progress line (those of the first call). Returns `nothing`, without running any `finalize`:
+`_finalized(call)` then gives each call's result, with no request of its own.
+
+A failure raises as [`resume!`](@ref) describes, in the order the calls are given, once
+every chunk has finished or failed. A [`FanOutInterrupted`](@ref) from here counts the
+chunks of all the calls and, for more than one, has no `call` to resume: running the same
+calls again sends only the rest, so a caller that wraps several attaches its own.
+"""
+function run_together!(calls::FanOut...; gate::Union{Nothing,Gate}=nothing)
+    _with_run(first(calls), gate) do cap, reporter
+        _run_chunks!(calls, cap, reporter)
+    end
+    return nothing
+end
+
+# Call `f(cap, reporter)` with the cap and the progress line that `call` runs under.
+function _with_run(f, call::FanOut, gate::Union{Nothing,Gate})
     with_progress(; service=call.service, target_url=call.canonical_url) do reporter
         cap = gate !== nothing ? gate :
               _GATE[] !== nothing ? _GATE[] :
               _configured_gate(; adapter=call.adapter, default=call.default_concurrency)
-        return _run!(call, cap, reporter)
+        return f(cap, reporter)
     end
 end
 
-function _run!(call::FanOut, gate::Gate, reporter::ProgressReporter)
-    set_chunks!(reporter, length(call))
-    ex = Executor(gate)
-    submitted = Pair{Int,Task}[]
-    for (i, item) in enumerate(call.items)
+# Run the unfinished chunks of `calls`, each call on an executor of its own, so one that has
+# the rows it needs does not stop the others.
+function _run_chunks!(calls, gate::Gate, reporter::ProgressReporter)
+    set_chunks!(reporter, sum(length, calls))
+    report() = start_chunk!(reporter, sum(completed_chunks, calls))
+    runs = map(call -> (call, Executor(gate), Task[]), calls)
+    for (call, ex, tasks) in runs, (i, item) in enumerate(call.items)
         done = lock(call.lock) do
             haskey(call.completed, i)
         end
-        done && continue
-        push!(submitted, i => submit!(ex, () -> _run_chunk!(call, ex, reporter, i, item)))
+        done || push!(tasks, submit!(ex, () -> _run_chunk!(call, ex, report, i, item)))
     end
-    wait_all!(ex)
-
-    prefix = _satisfied_prefix(call)
-    prefix === nothing || return _finish(call, Any[call.completed[i] for i in 1:prefix])
-
-    failures = Pair{Int,Any}[]
-    for (i, task) in submitted
-        outcome = fetch(task)
-        outcome isa _Failed && push!(failures, i => outcome.exception)
+    try
+        foreach(run -> wait_all!(run[2]), runs)
+    catch
+        foreach(run -> stop!(run[2]), runs)
+        rethrow()
     end
-    isempty(failures) || _raise_failure(call, sort!(failures; by=first))
-    return _finish(call, Any[call.completed[i] for i in 1:length(call)])
+    failures = Any[]
+    for (call, _, tasks) in runs
+        _satisfied_prefix(call) === nothing || continue
+        for task in tasks
+            outcome = fetch(task)
+            outcome isa _Failed && push!(failures, outcome.exception)
+        end
+    end
+    isempty(failures) || _raise_failure(calls, failures)
+    return nothing
 end
 
-function _run_chunk!(call::FanOut, ex::Executor, reporter, i::Int, item)
+function _run_chunk!(call::FanOut, ex::Executor, report, i::Int, item)
     result = call.fetch(item)
-    done = lock(call.lock) do
+    lock(call.lock) do
         call.completed[i] = result
-        length(call.completed)
     end
-    start_chunk!(reporter, done)
+    report()
     _satisfied_prefix(call) === nothing || stop!(ex)
     return result
+end
+
+# The result of a call whose chunks have run: `finalize` on all of them, or on the first
+# ones that hold `max_rows` rows.
+function _finalized(call::FanOut)
+    count = something(_satisfied_prefix(call), length(call))
+    return _finish(call, Any[call.completed[i] for i in 1:count])
 end
 
 # `finalize` on `results`; an interruption it raises without a call gets this one.
@@ -377,17 +419,18 @@ function _finish(call::FanOut, results::Vector{Any})
     end
 end
 
-# Precedence among failures, lowest chunk first: an interrupt, then a failure that is
-# not transient (a bug or a refusal, which a resume cannot fix), then the first
-# transient one as a resumable interruption.
-function _raise_failure(call::FanOut, failures::Vector{Pair{Int,Any}})
-    for (_, e) in failures
+# Precedence among failures, which are in call then chunk order: an interrupt, then a
+# failure that is not transient (a bug or a refusal, which a resume cannot fix), then the
+# first transient one as a resumable interruption.
+function _raise_failure(calls, failures::Vector{Any})
+    for e in failures
         e isa InterruptException && throw(e)
     end
-    for (_, e) in failures
+    for e in failures
         _transient_cause(e) === nothing && throw(e)
     end
-    cause = _transient_cause(last(first(failures)))
-    partial = partial_results(call)
-    throw(_interruption(cause; completed=length(partial), total=length(call), partial, call))
+    partial = reduce(vcat, map(partial_results, calls))
+    throw(_interruption(_transient_cause(first(failures)); completed=length(partial),
+                        total=sum(length, calls), partial,
+                        call=length(calls) == 1 ? only(calls) : nothing))
 end

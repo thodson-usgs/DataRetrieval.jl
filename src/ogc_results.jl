@@ -315,16 +315,17 @@ function _deal_with_empty(frame::DataFrame, properties, collection::AbstractStri
 end
 
 """
-    _arrange_cols(df, properties, output_id; extra_id_cols=()) -> DataFrame
+    _arrange_cols(df, properties, output_id; extra_id_cols=(), include_id=true) -> DataFrame
 
 A copy of `df` with the API's `id` column renamed to `output_id` (the name callers use for
 it, such as `daily_id`) and the columns put in order. Without `properties`, any of
-`extra_id_cols` (internal ids that mean nothing to a caller) move to the end. With
+`extra_id_cols` (internal ids that mean nothing to a caller) move to the end, and
+`include_id=false` leaves `output_id` out. With
 `properties`, only those columns are kept, in that order, with `geometry` added if the
 frame has it; `"id"` in the list means `output_id`. `properties` is not changed.
 """
 function _arrange_cols(df::AbstractDataFrame, properties, output_id::AbstractString;
-                       extra_id_cols=())
+                       extra_id_cols=(), include_id::Bool=true)
     out = copy(df)
     if "id" in names(out) && !(output_id in names(out))
         rename!(out, "id" => output_id)
@@ -333,6 +334,7 @@ function _arrange_cols(df::AbstractDataFrame, properties, output_id::AbstractStr
         extra = Set(extra_id_cols)
         ordered = [n for n in names(out) if !(n in extra)]
         append!(ordered, (n for n in names(out) if n in extra))
+        include_id || filter!(!=(output_id), ordered)
         return select(out, ordered; copycols=false)
     end
     wanted = String[p == "id" ? String(output_id) : String(p) for p in properties]
@@ -349,8 +351,8 @@ end
 
 """
     _finalize_ogc(frame, meta; mode, output_id, collection="", properties=nothing,
-                  columns=OgcColumns(), extra_id_cols=(), convert_type=true,
-                  max_rows=nothing, schema=nothing) -> (DataFrame, Metadata)
+                  columns=OgcColumns(), extra_id_cols=(), include_id=true,
+                  convert_type=true, max_rows=nothing, schema=nothing) -> (DataFrame, Metadata)
 
 The one place the result of an OGC call is shaped, from the joined pages `frame`:
 
@@ -369,7 +371,7 @@ the combined frame, so it bounds the total however the result was paged.
 function _finalize_ogc(frame::DataFrame, meta::Metadata; mode::OgcResultMode,
                        output_id::AbstractString, collection::AbstractString="",
                        properties=nothing, columns::OgcColumns=OgcColumns(),
-                       extra_id_cols=(), convert_type::Bool=true,
+                       extra_id_cols=(), include_id::Bool=true, convert_type::Bool=true,
                        max_rows::Union{Nothing,Integer}=nothing, schema=nothing)
     df = _deal_with_empty(frame, properties, collection; mode, schema)
     df = copy(df)
@@ -378,7 +380,7 @@ function _finalize_ogc(frame::DataFrame, meta::Metadata; mode::OgcResultMode,
         name == "geometry" || (df[!, name] = _narrow(df[!, name]))
     end
     convert_type && _type_cols!(df, columns)
-    df = _arrange_cols(_shape_geometry(df, mode), properties, output_id; extra_id_cols)
+    df = _arrange_cols(_shape_geometry(df, mode), properties, output_id; extra_id_cols, include_id)
     df = _sort_rows(df, columns)
     max_rows === nothing || (df = first(df, max_rows))
     return (mode.geo ? Base.invokelatest(_with_crs, df) : df), meta

@@ -86,14 +86,13 @@ end
         end
     end
 
-    @testset "a value no float spells is NaN" begin
-        path = bp_file([bp_row(time=Date(2020, 1, 1), value="1.5"),
-                        bp_row(time=Date(2020, 1, 2), value="")])
+    @testset "a value no float spells is missing" begin
+        # As the API functions return it, in the same column type.
+        path = bp_file([bp_row(time=Date(2020, 1, d), value=v) for (d, v) in enumerate(["1.5", "", "NaN"])])
         try
             got = DataRetrieval._read_parquet_file(path, PF(dated=true)).rows
-            @test got.value[1] == 1.5
-            @test isnan(got.value[2])
-            @test eltype(got.value) === Float64
+            @test isequal(got.value, [1.5, missing, missing])
+            @test eltype(got.value) == Union{Missing,Float64}
         finally
             rm(path; force=true)
         end
@@ -113,7 +112,7 @@ end
             @test got.qualifier[1] == ["ICE", "ESTIMATED"]
             @test ismissing(got.qualifier[2])      # an empty list is missing, as the API returns it
             @test read.stats.first == Date(2020, 1, 1) && read.stats.last == Date(2020, 1, 2)
-            @test read.stats.newest == BP_SNAPSHOT
+            @test read.stats.newest == DataRetrieval._Instant(BP_SNAPSHOT, 0)
         finally
             rm(path; force=true)
         end
@@ -154,13 +153,14 @@ end
     end
 
     @testset "the cutoff of a file" begin
-        newest = DateTime(2026, 11, 21, 4)
+        at(t, micro=0) = DataRetrieval._Instant(t, micro)
+        newest = at(DateTime(2026, 11, 21, 4), 679070)
         # No write time: the margin applies, as Python's `(written or newest) - margin`.
-        @test DataRetrieval._file_cutoff(newest, nothing) == DateTime(2026, 11, 20, 4)
+        @test DataRetrieval._file_cutoff(newest, nothing) == at(DateTime(2026, 11, 20, 4), 679070)
         # Written long after its newest change: the change itself.
         @test DataRetrieval._file_cutoff(newest, DateTime(2026, 11, 23, 4)) == newest
         # Written soon after it: a day before the write.
-        @test DataRetrieval._file_cutoff(newest, DateTime(2026, 11, 21, 5)) == DateTime(2026, 11, 20, 5)
+        @test DataRetrieval._file_cutoff(newest, DateTime(2026, 11, 21, 5)) == at(DateTime(2026, 11, 20, 5))
         @test DataRetrieval._parse_http_datetime("Mon, 23 Nov 2026 04:00:00 GMT") == DateTime(2026, 11, 23, 4)
         @test DataRetrieval._parse_http_datetime("garbage") === nothing
         @test DataRetrieval._parse_http_datetime(nothing) === nothing
@@ -181,7 +181,7 @@ end
                 got = WD._read_bulk_file(file("USGS-01"), filt)
                 @test got.contents.rows.value == [1.0]
                 @test got.written == DateTime(2026, 11, 23, 4)
-                @test DataRetrieval._file_cutoff(got.contents.stats.newest, got.written) == BP_SNAPSHOT
+                @test DataRetrieval._file_cutoff(got.contents.stats.newest, got.written) == DataRetrieval._Instant(BP_SNAPSHOT, 0)
                 req = only(requests(fake))
                 @test req.url == url("USGS-01")
             end

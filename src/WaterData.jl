@@ -23,7 +23,7 @@ import .._query_value, .._header, .._metadata,
 # Chunking and fan-out (chunking.jl, fanout.jl, combining.jl).
 import .._request_bytes, .._url_with_query, .._target_chunks, .._combine_chunks, .._interruption,
        .._transient_cause, ..plan_chunks, ..ChunkPlan, ..FanOut, ..resume!, ..URLTooLong,
-       .._unscoped, .._plan_ogc, .._fan_out_ogc, .._next_link, .._parse_ogc_page
+       .._unscoped, .._plan_ogc, .._ogc_call, .._next_link, .._parse_ogc_page
 
 # Configuration (config.jl) and the endpoint roots (endpoints.jl).
 import .._lookup, .._require_one_of
@@ -153,36 +153,46 @@ end
 # and the result is the one the unsplit query would give. `finish` holds the caller's
 # keyword arguments that shape the result (`properties`, `skip_geometry`). `scope(f)` runs
 # `f` in the configuration the call needs, and is applied again on a resume.
-function _ogc_fetch(service::String, output_id::String, args::AbstractVector;
-                  ssl_check=true, no_paging=false, extra_query=(), finish=(;),
-                  scope=_unscoped)
+_ogc_fetch(service::String, output_id::String, args::AbstractVector; kwargs...) =
+  resume!(_planned_call(service, output_id, args; kwargs...))
+
+# The `FanOut` that `_ogc_fetch` runs, for a caller that runs it beside others.
+function _planned_call(service::String, output_id::String, args::AbstractVector;
+                       ssl_check=true, no_paging=false, extra_query=(), finish=(;),
+                       scope=_unscoped)
   # The root is read once, so a `resume!` outside the original configuration block still
   # sends every chunk to the API version the first ones went to.
-  base = scope(_ogc_api_url)
-  request(a) = _ogc_request(service, output_id, a; base_url=base,
-                            dialect=OGC_DIALECT, extra_query=extra_query)
+  request = _request_builder(service, output_id; base=scope(_ogc_api_url), extra_query)
   plan = _plan_ogc(args, request; adapter=:waterdata, scope=scope)
-  return _ogc_run(plan, request, args; service=service, output_id=output_id,
-                  ssl_check=ssl_check, no_paging=no_paging, finish=finish, scope=scope)
+  return _waterdata_call(plan, request, args; service=service, output_id=output_id,
+                         ssl_check=ssl_check, no_paging=no_paging, finish=finish, scope=scope)
 end
+
+# `request(args)`: the request for one chunk's arguments, to the API at `base`.
+_request_builder(service, output_id; base, extra_query=()) =
+  args -> _ogc_request(service, output_id, args; base_url=base, dialect=OGC_DIALECT, extra_query)
 
 # Fetch each chunk of `items` (argument lists, `request(args)` builds one request) as a
 # `FanOut` and join them (see `_fan_out_ogc`), shaping the result as Water Data does.
-function _ogc_run(items, request, whole; service, output_id, ssl_check, no_paging, finish,
-                  scope=_unscoped)
+_ogc_run(items, request, whole; kwargs...) =
+  resume!(_waterdata_call(items, request, whole; kwargs...))
+
+# The `FanOut` that `_ogc_run` runs, for a caller that runs it beside others.
+function _waterdata_call(items, request, whole; service, output_id, ssl_check, no_paging=false,
+                         finish, scope=_unscoped)
   shape(joined) = _finish_ogc(joined, output_id; collection=service, ssl_check=ssl_check,
                               finish...)
-  return _fan_out_ogc(items, request, whole; adapter=:waterdata, service=service,
-                      ssl_check=ssl_check, no_paging=no_paging,
-                      max_rows=get(finish, :max_rows, nothing), shape=shape, scope=scope)
+  return _ogc_call(items, request, whole; adapter=:waterdata, service=service,
+                   ssl_check=ssl_check, no_paging=no_paging,
+                   max_rows=get(finish, :max_rows, nothing), shape=shape, scope=scope)
 end
 
 # Shape the joined pages (see `_finalize_ogc`). `properties`, `skip_geometry`,
-# `convert_type` and `max_rows` are the caller's own arguments. A result with no rows gets
-# its columns from the collection schema.
+# `convert_type` and `max_rows` are the caller's own arguments; `include_id=false` leaves
+# out the record id. A result with no rows gets its columns from the collection schema.
 function _finish_ogc(result, output_id; collection="", properties=nothing,
                      skip_geometry=false, convert_type=true, max_rows=nothing,
-                     ssl_check=true)
+                     include_id=true, ssl_check=true)
   df, meta = result
   mode = _result_mode(spatial=_is_spatial(collection), skip_geometry=skip_geometry === true)
   function schema()
@@ -191,7 +201,7 @@ function _finish_ogc(result, output_id; collection="", properties=nothing,
   end
   return _finalize_ogc(df, meta; mode=mode, output_id=output_id, collection=collection,
                        properties=properties isa AbstractVector ? properties : nothing,
-                       columns=OGC_COLUMNS, extra_id_cols=_EXTRA_ID_COLS,
+                       columns=OGC_COLUMNS, extra_id_cols=_EXTRA_ID_COLS, include_id,
                        convert_type=convert_type, max_rows=max_rows, schema=schema)
 end
 
@@ -200,7 +210,10 @@ include("samples.jl")
 include("statistics.jl")
 include("catalog.jl")
 include("bulk_urls.jl")
+include("bulk_query.jl")
 include("bulk_files.jl")
+include("bulk_changes.jl")
+include("bulk.jl")
 include("ratings.jl")
 include("waterdata_measurements.jl")
 include("waterdata_nearest.jl")

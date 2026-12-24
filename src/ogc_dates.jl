@@ -29,6 +29,9 @@ struct _Instant
     micro::Int
 end
 
+Base.isless(a::_Instant, b::_Instant) = isless((a.seconds, a.micro), (b.seconds, b.micro))
+Base.:-(t::_Instant, p::Period) = _Instant(t.seconds - p, t.micro)
+
 # `s` as an instant in UTC (a string without an offset is UTC), or `nothing` when it
 # matches no supported form or is not a real date.
 function _parse_instant(s::AbstractString)
@@ -66,6 +69,7 @@ _to_instant(x::DateTime, ::AbstractString) =
                       Dates.minute(x), Dates.second(x)),
              Dates.millisecond(x) * 1000)
 _to_instant(x::Date, ::AbstractString) = _Instant(DateTime(x), 0)
+_to_instant(x::_Instant, ::AbstractString) = x
 function _to_instant(x, name::AbstractString)
     parsed = x isa AbstractString ? _parse_instant(x) : nothing
     parsed === nothing && throw(ArgumentError(

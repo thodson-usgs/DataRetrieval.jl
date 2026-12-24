@@ -85,19 +85,23 @@ function _catalog_ids(ids)
     return list
 end
 
-# The STAC `datetime` parameter for `time`, or `nothing` for no time filter. `service` names
-# the caller's service in the error for a duration, which the catalog does not accept. The
-# STAC firewall rejects `datetime=../2026-01-01` with HTTP 403, and STAC reads an empty
-# start (`/2026-01-01`) as open, so that is sent.
-function _catalog_datetime(time; service::AbstractString)
+# `time` as "start/end" or one instant, in UTC, or `nothing` for no time filter. `service`
+# names the caller's service in the error for a duration, which neither the catalog nor the
+# files accept.
+function _bulk_interval(time; service::AbstractString, kwargs...)
     time === nothing && return nothing
     any(i -> i isa AbstractString && occursin(_DURATION_RE, i), _date_items(time, "time")) &&
         throw(ArgumentError(
             "ISO 8601 durations (e.g. 'P7D') are not supported in `time` for the $service " *
             "service. Provide a date or interval instead."))
     return _format_api_dates(time; name="time",
-                             single_value_hint="an instant ('2020-01-01')", open_start="")
+                             single_value_hint="an instant ('2020-01-01')", kwargs...)
 end
+
+# The STAC `datetime` parameter for `time`. The STAC firewall rejects
+# `datetime=../2026-01-01` with HTTP 403, and STAC reads an empty start (`/2026-01-01`) as
+# open, so that is sent.
+_catalog_datetime(time; service::AbstractString) = _bulk_interval(time; service, open_start="")
 
 _catalog_bbox(bbox) = bbox === nothing ? nothing : join(string.(bbox), ",")
 

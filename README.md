@@ -155,7 +155,11 @@ julia> samples, samples_response = WaterData.samples(
 julia> files, _ = WaterData.bulk_urls("daily", state="Ohio", site_type_code="ST",
                                       time=["2004-01-01", nothing])
 
-# 6) Daily statistics
+# 6) A long record, from those files and the API's changes since (needs `using DuckDB`)
+julia> df, _ = WaterData.bulk_daily(monitoring_location_id="USGS-01646500",
+                                    parameter_code="00060")
+
+# 7) Daily statistics
 julia> stats_por, _ = WaterData.stats_por(
            monitoring_location_id="USGS-12451000",
            parameter_code="00060",

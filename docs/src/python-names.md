@@ -28,6 +28,8 @@ argument names are Python's.
 | `get_ratings` | `ratings` |
 | `catalog.search_items` | `search_items` |
 | `bulk.get_urls` | `bulk_urls` |
+| `bulk.get_daily` | `bulk_daily` |
+| `bulk.get_continuous` | `bulk_continuous` |
 
 ## NGWMN functions
 

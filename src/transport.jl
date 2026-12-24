@@ -256,9 +256,9 @@ _reason(status::Integer, given::AbstractString="") =
 
 # What a 403 means when the service sends no error envelope. Both causes are
 # named because the credential one is more common.
-const _FORBIDDEN_CAUSES =
+_forbidden_causes(url) =
     "Query request denied. The API key may be missing, expired, or revoked " *
-    "(see API_USGS_PAT), or the query may exceed server limits."
+    "(see $(_key_variables(url))), or the query may exceed server limits."
 
 # The first 200 characters of the body, or "".
 _snippet(body::AbstractVector{UInt8}) = first(strip(String(copy(body))), 200)
@@ -312,10 +312,13 @@ function _error_message(status::Integer, body::AbstractVector{UInt8}, url::Abstr
     # A reason the adapter read from the response (`detail_from`) outranks the generic ones.
     detail === nothing || return "$status: $detail"
     detail = _json_error_detail(body)
-    detail === nothing || return "$status: $detail"
+    if detail !== nothing
+        advice = status == 403 && _is_token_host(url) ? " Check $(_key_variables(url))." : ""
+        return "$status: $detail$advice"
+    end
     snippet = _snippet(body)
     isempty(snippet) || return "$status: $(_reason(status, reason)). $snippet"
-    status == 403 && return "403: $_FORBIDDEN_CAUSES"
+    status == 403 && return "403: $(_forbidden_causes(url))"
     return "$status: $(_reason(status, reason))."
 end
 
