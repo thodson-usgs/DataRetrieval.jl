@@ -74,6 +74,11 @@ This is equivalent to the following code using the Julia REPL:
 > Pkg.add(url="https://github.com/thodson-usgs/DataRetrieval.jl.git")
 ```
 
+The installation also compiles the code that queries use, so the first query of a session
+takes little longer than the next. It does this by running two queries on replies that come
+with the package, which adds about 8 seconds. It sends no request and does not read your
+[settings](configuration.md).
+
 ### Developer Installation
 
 When developing in Julia, we recommend using an [environment](https://pkgdocs.julialang.org/v1/environments/#Using-someone-else's-project) as well as the [Revise](https://timholy.github.io/Revise.jl/stable/) package so that you do not need to keep track of individual dependencies or re-compile the package every time you make a change.
@@ -92,4 +97,13 @@ To use `Revise` to help streamline development and avoid having to re-compile th
 ```julia
 using Revise
 using DataRetrieval
+```
+
+Julia compiles the package again after each change to its source. Most of that time goes to the
+two queries that make the first query of a session fast. To leave them out, add the Preferences
+package to the environment and run this once:
+
+```julia
+using DataRetrieval, Preferences
+set_preferences!(DataRetrieval, "precompile_workload" => false; force=true)
 ```

@@ -12,9 +12,11 @@ const AR_LAYERS = [
     "OGC" => ["ogc_dates.jl", "ogc_filters.jl", "ogc_request.jl", "ogc_results.jl", "ogc_fanout.jl",
               "chunking.jl"],
     # Where each service is. The adapters use it, and each of them is a module of its own.
-    "endpoints" => ["endpoints.jl"]]
+    "endpoints" => ["endpoints.jl"],
+    # The queries run at precompilation use every layer and the adapters, and nothing uses them.
+    "precompilation" => ["precompile.jl"]]
 const AR_SHARED = reduce(vcat, last.(AR_LAYERS))
-const AR_CORE = setdiff(AR_SHARED, ["endpoints.jl"])
+const AR_CORE = setdiff(AR_SHARED, ["endpoints.jl", "precompile.jl"])
 
 ar_code(file) = Meta.parseall(read(joinpath(AR_SRC, file), String); filename=file)
 ar_is(ex, heads...) = ex isa Expr && ex.head in heads

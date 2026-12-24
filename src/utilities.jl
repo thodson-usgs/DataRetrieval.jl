@@ -145,7 +145,7 @@ _now() = (@atomic _HANDLERS.clock)()::Float64
 Call `f()` with the HTTP, sleep and clock handlers replaced, then restore the
 previous ones. A `nothing` argument leaves that handler as it is. The replacement
 is visible to every task, including tasks started by `f`. Scopes may nest but
-must not overlap in time. Used by the tests only.
+must not overlap in time. Used by the tests and by precompile.jl only.
 """
 function _with_handlers(f; http=nothing, sleep=nothing, clock=nothing)
     old_http = @atomic _HANDLERS.http
