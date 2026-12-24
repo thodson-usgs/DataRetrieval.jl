@@ -133,7 +133,7 @@ Every filter is a keyword argument named as in the service. A list of values is 
 comma-joined value and returns the rows of each. A `monitoring_location_id` is
 `AGENCY-ID`, as in `"USGS-423114090161101"` or `"MBMG-102486"`; the agency is not always
 USGS. A query too long for one request is split, fetched concurrently and joined (see
-[`WaterData.daily`](@ref) and the configuration guide); `with_config(Configuration(:ngwmn;
+[`WaterData.daily`](@ref DataRetrieval.WaterData.daily) and the configuration guide); `with_config(Configuration(:ngwmn;
 target_chunks=8))` splits one that would fit.
 
 - `properties`: the columns to return, in order. `"id"` is the service's feature id.

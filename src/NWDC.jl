@@ -217,7 +217,7 @@ fanned out into one request per value, at most `concurrency` at a time (4 for th
 service unless configured: `Configuration(:nwdc; concurrency=2)`, an `[nwdc]` table in the
 configuration file, or `API_USGS_CONCURRENT`), and the results are joined in the order
 given. A fan-out that a rate limit or an upstream fault interrupts raises a
-[`FanOutInterrupted`](@ref); `resume!(e.call)` sends only the locations that did not finish.
+[`FanOutInterrupted`](@ref DataRetrieval.FanOutInterrupted); `resume!(e.call)` sends only the locations that did not finish.
 
 # Arguments
 - `model`: the water-use category, one of `NWDC.MODELS` (for example
