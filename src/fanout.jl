@@ -190,11 +190,14 @@ isretryable(::FanOutInterrupted) = true
 
 # The transient failure behind `e`, looking through the paginator's wrapper: the error
 # a later attempt could get past. `nothing` when `e` is not transient, so a permanent
-# failure is never offered as resumable.
-function _transient_cause(e)
-    e isa PaginationError && return _transient_cause(e.cause)
+# failure is never offered as resumable. One exception: a next-page URL that grew too
+# long (`URLTooLong` after the first page) is offered as resumable, so the chunks that
+# did finish are not lost with it.
+function _transient_cause(e; paged::Bool=false)
+    e isa PaginationError && return _transient_cause(e.cause; paged=true)
     e isa TransientError && return e
     e isa ConnectionError && !e.permanent && return e
+    paged && e isa URLTooLong && return e
     return nothing
 end
 

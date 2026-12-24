@@ -490,6 +490,16 @@ end
         @test (try FO.resume!(FO.FanOut(plan(2), item -> throw(permanent))) catch e e end) isa PaginationError
     end
 
+    @testset "a next-page URL that grew too long is resumable, and keeps the partial result" begin
+        too_long = PaginationError("page 2 failed", 1, URLTooLong("next link is 66000 bytes"))
+        call = FO.FanOut(plan(5), item -> item == 3 ? throw(too_long) : item)
+        err = try FO.resume!(call) catch e e end
+        @test err isa ServiceInterrupted && err.completed == 4
+        @test err.cause isa URLTooLong && occursin("URLTooLong: next link", sprint(showerror, err))
+        # a first request that is too long is not: the planner keeps requests under the limit
+        @test (try FO.resume!(FO.FanOut(plan(2), item -> throw(URLTooLong("x")))) catch e e end) isa URLTooLong
+    end
+
     @testset "a failure that is not transient wins over a transient sibling" begin
         call = FO.FanOut(plan(4), item -> item == 3 ? error("deterministic bug") :
                                           throw(ServiceUnavailable("503: transient")))
