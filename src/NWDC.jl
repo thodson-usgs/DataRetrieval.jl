@@ -23,7 +23,7 @@ import DataFrames: DataFrame
 import .._request as _transport_request, .._header, .._resolve_next_url, .._read_code_csv,
        .._paginate, .._combine_chunks, .._nwdc_url, .._render_options,
        .._require_exactly_one, .._UNVERIFIED_TLS_WARNING, ..NWDC_URL
-import ..to_state, ..FanOut, ..resume!, ..DataRetrievalError, ..LinkError, ..Metadata
+import ..to_state, ..FanOut, ..resume!, ..DataRetrievalError, ..LinkError, ..PaginationError, ..Metadata
 
 #: Water-use models (categories) served by the NWDC. The catalog at
 #: https://water.usgs.gov/nwaa-data/ lists the variables available within each.
@@ -189,10 +189,15 @@ function _fetch_location(url, query, location, host, ssl_check)
                               detail_from=_nwdc_error_detail)
     first_page() = _request("GET", url; query=vcat(query, "location" => location),
                             ssl_check, warn=false, detail_from=_nwdc_error_detail)
-    return _paginate(first_page, reply -> (_read_wateruse_page(reply),
-                                           _next_page_url(reply.headers, reply.url;
-                                                          service_host=host)),
-                     follow)
+    parse(reply) = (_read_wateruse_page(reply),
+                    _next_page_url(reply.headers, reply.url; service_host=host))
+    try
+        return _paginate(first_page, parse, follow)
+    catch e
+        # A first page that cannot be read is not "a later page", so name its own cause.
+        e isa PaginationError && e.pages == 0 && throw(e.cause)
+        rethrow()
+    end
 end
 
 """

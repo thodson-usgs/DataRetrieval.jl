@@ -24,6 +24,14 @@ argument names are Python's.
 | `get_queryables` | `queryables` |
 | `get_reference_table` | `reference_table` |
 
+## Other services
+
+| Python | Julia |
+|:--- |:--- |
+| `nwdc.get_wateruse` | `NWDC.wateruse` |
+
+Python's deprecated `dataretrieval.wateruse` alias is not ported.
+
 ## Arguments
 
 Every filter has the name the service gives it, and a list of values returns the rows of

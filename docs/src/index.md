@@ -25,11 +25,12 @@ For broader upstream migration and status context from the R package, see:
 
 ## Service Modules
 
-DataRetrieval.jl provides data from three USGS services, each represented by a module:
+DataRetrieval.jl provides data from these USGS services, each represented by a module:
 
 * **[`WaterData`](@ref)**: The modernized USGS Water Data API and Samples API. Provides generic OGC API retrieval, daily values, continuous values, monitoring locations, field measurements, series metadata, and chemical sample results. This is the recommended module for new workflows.
 * **[`WQP`](@ref)**: The Water Quality Portal. Provides water quality data including results, sites, organizations, projects, activities, and detection limits.
 * **[`NLDI`](@ref)**: The Network Linked Data Index API. Provides functions to navigate flowlines, find upstream/downstream basin boundaries, and discover linked features.
+* **[`NWDC`](@ref)**: Modeled water use (public supply, thermoelectric, irrigation) on a HUC12 grid, for a state, county or hydrologic unit: `NWDC.wateruse`.
 
 The legacy **[`NWIS`](@ref)** module has been removed. Each of its former
 functions throws an error naming its `WaterData` replacement.

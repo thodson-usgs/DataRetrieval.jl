@@ -19,6 +19,7 @@ WQP
 WaterData
 NLDI
 StreamStats
+NWDC
 ```
 
 ## Errors and metadata
@@ -171,4 +172,17 @@ sample_watershed
 basin
 Watershed
 StreamStatsResponseError
+```
+
+## NWDC Functions
+Modeled water-use data from the National Water Availability Assessment Data Companion,
+on a HUC12 grid, for any state, county or hydrologic unit.
+
+```@meta
+CurrentModule = DataRetrieval.NWDC
+```
+
+```@docs
+wateruse
+NWDCResponseError
 ```

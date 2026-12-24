@@ -617,4 +617,14 @@ const SMOKE_QUERIES = SmokeQuery[
     SmokeQuery(StreamStats.sample_watershed,
         () -> StreamStats.sample_watershed(),
         ws -> ws isa StreamStats.Watershed ? nothing : "expected a Watershed, got $(typeof(ws))"),
+    # ── NWDC: modeled water use on a HUC12 grid ───────────────────────────────
+    SmokeQuery(NWDC.wateruse,
+        () -> NWDC.wateruse(model="wu-public-supply-wd", variable="pswdtot", state="RI",
+                            time_resolution="annualcy", start_date="2020", end_date="2020"),
+        frame("huc12_id", "year", "pswdtot_mgd")),
+    SmokeQuery(NWDC.wateruse,
+        () -> NWDC.wateruse(model="wu-public-supply-wd", variable="pswdtot",
+                            state=["RI", "CT"], time_resolution="annualcy",
+                            start_date="2020", end_date="2020"),
+        frame("huc12_id", "pswdtot_mgd"); label="two states fan out"),
 ]
