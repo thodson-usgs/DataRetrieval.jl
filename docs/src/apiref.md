@@ -19,6 +19,7 @@ WQP
 WaterData
 NLDI
 StreamStats
+NGWMN
 ```
 
 ## Errors and metadata
@@ -154,6 +155,22 @@ basin
 features
 features_by_data_source
 search
+```
+
+## NGWMN Functions
+Sites, water levels, lithology, well construction and providers of the
+[National Ground-Water Monitoring Network](https://api.waterdata.usgs.gov/ngwmn/ogcapi).
+
+```@meta
+CurrentModule = DataRetrieval.NGWMN
+```
+
+```@docs
+sites
+water_level
+lithology
+well_construction
+providers
 ```
 
 ## StreamStats Functions

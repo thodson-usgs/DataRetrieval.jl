@@ -24,6 +24,18 @@ argument names are Python's.
 | `get_queryables` | `queryables` |
 | `get_reference_table` | `reference_table` |
 
+## NGWMN functions
+
+| Python (`dataretrieval.ngwmn`) | Julia (`DataRetrieval.NGWMN`) |
+|:--- |:--- |
+| `get_sites` | `sites` |
+| `get_water_level` | `water_level` |
+| `get_lithology` | `lithology` |
+| `get_well_construction` | `well_construction` |
+| `get_providers` | `providers` |
+| `target_chunks(n)` | `with_config(Configuration(:ngwmn; target_chunks=n))` |
+| `NgwmnConfiguration` | `Configuration(:ngwmn; ...)` |
+
 ## Arguments
 
 Every filter has the name the service gives it, and a list of values returns the rows of
