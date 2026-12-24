@@ -24,12 +24,15 @@ include("ogc_request.jl")
 include("time.jl")
 include("ogc_results.jl")
 include("chunking.jl")
+include("combining.jl")
+include("progress.jl")
+include("fanout.jl")
 export set_token!, clear_token!
 export Configuration, with_config, load_profile, show_configuration, config_path
 export DataRetrievalError, HTTPError, HTTPStatusError, TransientError, RateLimited,
        ServiceUnavailable, NetworkError, ConnectionError, CertificateError,
        RequestTooLarge, URLTooLong, Unchunkable, LinkError, PaginationError,
-       ConfigurationError, status_code, retry_after, isretryable, Metadata
+       ConfigurationError, FanOutInterrupted, QuotaExhausted, ServiceInterrupted, status_code, retry_after, isretryable, Metadata
 
 # Shared by every function in the NWIS stub.
 const _NWIS_REMOVED_MESSAGE =
