@@ -357,6 +357,9 @@
             @test occursin("five-digit", nwdc_error(() -> resolve(nothing, "025", nothing)).msg)
             @test occursin("hydrologic unit", nwdc_error(() -> resolve(nothing, nothing, "123")).msg)
             @test_throws ArgumentError resolve(nothing, nothing, "0x")
+            # Python's `str.isdigit` accepts these; they are not codes.
+            @test_throws ArgumentError resolve(nothing, "²²²²²", nothing)
+            @test_throws ArgumentError resolve(nothing, nothing, "５５")
         end
         @testset "a bad selector sends no request" begin
             with_fake() do fake

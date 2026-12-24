@@ -18,12 +18,11 @@ module NWDC
 
 import HTTP
 import JSON
-import DataFrames: DataFrame
 
-import .._request as _transport_request, .._header, .._resolve_next_url, .._read_code_csv,
+import .._request as _transport_request, .._resolve_next_url, .._read_code_csv,
        .._paginate, .._combine_chunks, .._nwdc_url, .._render_options,
        .._require_exactly_one, .._UNVERIFIED_TLS_WARNING, ..NWDC_URL
-import ..to_state, ..FanOut, ..resume!, ..DataRetrievalError, ..LinkError, ..PaginationError, ..Metadata
+import ..to_state, ..FanOut, ..resume!, ..DataRetrievalError, ..LinkError, ..PaginationError
 
 #: Water-use models (categories) served by the NWDC. The catalog at
 #: https://water.usgs.gov/nwaa-data/ lists the variables available within each.
@@ -70,7 +69,7 @@ end
 const _HUC_LENGTHS = (2, 4, 6, 8, 10, 12)
 
 # A scalar is one value; a vector or tuple is its values. A string is a scalar.
-_as_list(value::Union{AbstractVector,Tuple,Set}) = collect(Any, value)
+_as_list(value::Union{AbstractVector,Tuple}) = collect(Any, value)
 _as_list(value) = Any[value]
 
 _all_digits(code::AbstractString) = !isempty(code) && all(c -> '0' <= c <= '9', code)
@@ -91,7 +90,10 @@ end
 
 _state_locations(values) = ["stateCd:" * to_state(v, "postal") for v in values]
 _county_locations(values) = ["countyCd:" * _validated_county(v) for v in values]
-_huc_locations(values) = (codes = _validated_huc.(values); ["huc$(length(c)):$c" for c in codes])
+function _huc_locations(values)
+    codes = _validated_huc.(values)
+    return ["huc$(length(code)):$code" for code in codes]
+end
 
 # The NWDC `location=<type>:<id>` values for the one selector given, one per value, in
 # order. `state` becomes the two-letter postal code `stateCd` requires.
@@ -126,7 +128,7 @@ end
 
 # One page as a frame. `huc12_id` is a code column by name, so its leading zeros stay.
 function _read_wateruse_page(reply)
-    all(isspace, String(copy(reply.body))) && throw(NWDCResponseError(
+    all(b -> isspace(Char(b)), reply.body) && throw(NWDCResponseError(
         "NWDC returned an empty response body (URL: $(reply.url)). The service signals " *
         "'no data' with a 400 or with zero-valued rows, so an empty body is unexpected: " *
         "retry once, and report it if it persists."))
