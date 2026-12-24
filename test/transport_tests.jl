@@ -74,6 +74,8 @@ get_with(url; policy, kwargs...) = DataRetrieval._request("GET", url; policy=pol
         @test client.http2_settings.initial_window_size == DataRetrieval._RECEIVE_WINDOW
         @test client.http2_settings.connection_window_size == DataRetrieval._RECEIVE_WINDOW
         @test all(c -> c === client, fetch.([@async DataRetrieval._client() for _ in 1:4]))
+        # Cookies stay shared with the user's own `HTTP.request` calls.
+        @test client.cookiejar === HTTP.COOKIEJAR
         # HTTP.jl accepts it beside the options of a request. The server is on this machine.
         server = HTTP.serve!(_ -> HTTP.Response(200, "ok"), "127.0.0.1", 0)
         try

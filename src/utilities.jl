@@ -108,7 +108,8 @@ _monotonic_seconds() = time_ns() / 1.0e9
 # (2026-12-24, with round trips of about 0.09 s). 16 MB does not limit a link of 1 Gbit/s.
 const _RECEIVE_WINDOW = 16 * 1024^2
 
-# The client that keeps the connections of every request, made by the first of them.
+# The client that keeps the connections of every request, made by the first of them. It shares
+# `HTTP.COOKIEJAR`, as a request without a client does; by default a client has its own jar.
 const _CLIENT = Ref{Union{Nothing,HTTP.Client}}(nothing)
 const _CLIENT_LOCK = ReentrantLock()
 
@@ -116,7 +117,7 @@ _client() = lock(_CLIENT_LOCK) do
     if _CLIENT[] === nothing
         settings = HTTP.HTTP2Settings(; initial_window_size=_RECEIVE_WINDOW,
                                       connection_window_size=_RECEIVE_WINDOW)
-        _CLIENT[] = HTTP.Client(; http2_settings=settings)
+        _CLIENT[] = HTTP.Client(; http2_settings=settings, cookiejar=HTTP.COOKIEJAR)
     end
     return _CLIENT[]::HTTP.Client
 end
