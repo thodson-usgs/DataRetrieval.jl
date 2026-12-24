@@ -18,10 +18,9 @@ has other agency prefixes besides `USGS-` (`MBMG-702934`, `AKDNR-535134236016630
 module NGWMN
 
 import JSON
-import DataFrames: DataFrame
 
-import .._metadata, .._ogc_args, .._ogc_request, .._result_mode, .._finalize_ogc,
-       ..OgcDialect, ..OgcColumns, .._refuse_credential_keywords, .._lookup
+import .._ogc_args, .._ogc_request, .._result_mode, .._finalize_ogc, ..OgcDialect, ..OgcColumns,
+       .._refuse_credential_keywords, .._lookup
 import .._plan_ogc, .._fan_out_ogc, .._ngwmn_api_url
 import .._custom_get as _transport_get
 

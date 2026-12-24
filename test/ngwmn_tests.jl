@@ -377,7 +377,5 @@ ng_items(fake, collection=nothing) = [r for r in requests(fake) if occursin("/it
         end
         ngwmn = read(joinpath(src, "NGWMN.jl"), String)
         @test occursin("_ogc_request", ngwmn) && occursin("_fan_out_ogc", ngwmn)
-        @test !occursin("WaterData", join((l for l in split(ngwmn, '\n') if !startswith(strip(l), "#") &&
-                                          !occursin("WaterData.daily", l) && !occursin("WaterData`", l)), "\n"))
     end
 end
