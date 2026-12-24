@@ -335,8 +335,10 @@ function _catalog_fanout(collections, ids, condition, limit::Int, datetime, bbox
                   finalize=combine, adapter=:waterdata, service=service, canonical_url=url)
 end
 
-# The checked arguments of one catalog call, as a fan-out. `finalize(items, metadata)`
-# shapes the result. Every check that can fail does so here, before any request.
+# The checked arguments of one catalog call, as a fan-out. `finalize(items, metadata,
+# condition)` shapes the result, `condition` being the CQL expression that the location
+# arguments and `filter` made, or `nothing` when they made none (a search by id alone).
+# Every check that can fail does so here, before any request.
 function _catalog_call(collection; monitoring_location_id=nothing, agency_code=nothing,
                        state=nothing, state_code=nothing, state_name=nothing,
                        county_code=nothing, county_name=nothing, site_type_code=nothing,
@@ -359,7 +361,7 @@ function _catalog_call(collection; monitoring_location_id=nothing, agency_code=n
     condition = _catalog_condition(user_filter, named)
     return _catalog_fanout(collections, ids, condition, _catalog_limit(limit), datetime,
                            _catalog_bbox(bbox), ssl_check; service=join(collections, ", "),
-                           remedy, finalize)
+                           remedy, finalize=(items, metadata) -> finalize(items, metadata, condition))
 end
 
 """
@@ -449,6 +451,6 @@ function search_items(collection; monitoring_location_id=nothing, agency_code=no
     call = _catalog_call(collection; monitoring_location_id, agency_code, state, state_code,
                          state_name, county_code, county_name, site_type_code, site_type,
                          hydrologic_unit_code, time, bbox, user_filter=filter, limit,
-                         ssl_check, finalize=(items, metadata) -> (items, metadata))
+                         ssl_check, finalize=(items, metadata, _) -> (items, metadata))
     return resume!(call)
 end
