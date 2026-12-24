@@ -28,12 +28,9 @@ import Aqua
     end
 
     @testset "every function of a service has a docstring" begin
-        # The services export nothing: a public function is one without a leading underscore.
-        for mod in (WaterData, WQP, NLDI, StreamStats, NGWMN, NWDC), name in names(mod; all=true)
-            startswith(string(name), r"[_#]") && continue
-            f = getfield(mod, name)
-            f isa Function && parentmodule(f) === mod || continue
-            @test (mod, name, documented(mod, name)) == (mod, name, true)
+        for id in [public_request_functions(); LiveSupport.NO_REQUEST...]
+            mod, name = Symbol.(split(id, '.'))
+            @test (id, documented(getfield(DataRetrieval, mod), name)) == (id, true)
         end
     end
 end
