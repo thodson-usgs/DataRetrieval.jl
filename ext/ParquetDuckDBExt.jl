@@ -16,8 +16,7 @@ using DataFrames: DataFrame
 using Dates
 
 import DataRetrieval: _Instant
-import DataRetrieval.WaterData: _read_parquet_file, ParquetFilter, _ParquetContents, _ParquetStats,
-                                _rows_size
+import DataRetrieval.WaterData: _read_parquet_file, ParquetFilter, _ParquetContents, _ParquetStats
 
 # A column name goes into the SQL text, so only a plain identifier is accepted.
 function _identifier(name::AbstractString)
@@ -82,25 +81,48 @@ function _column(name::AbstractString, dated::Bool)
     return _text_column()
 end
 
+# The memory, in bytes, that `rows` rows take in `columns`, holding `lists` lists of `items`
+# values in all. A value kept in the column itself has one more byte, which marks `missing`. A
+# text is shared by the rows that repeat it, so it counts as a pointer. The size of a list was
+# measured on Julia 1.10 and 1.13 (2026-12-24).
+_rows_size(columns, rows::Integer, lists::Integer, items::Integer) =
+    rows * sum(c -> isbitstype(nonmissingtype(eltype(c.values))) ? 9 : 8, columns; init=0) +
+    48 * lists + 16 * items
+
+# The one row that `sql` gives.
+_only_row(connection, sql, params) =
+    only(eachrow(DataFrame(DBInterface.execute(connection, sql, params))))
+
 # The rows of the file at `path` that pass `filter`, once `admit` has accepted their size.
 # Counting them first takes a few hundredths of a second for millions of rows. They are read
 # in DuckDB's pieces of about 2,000 rows, so the file is never held twice, and other tasks (the
 # downloads still arriving) run between pieces.
 function _rows(connection, path::AbstractString, filter::ParquetFilter, admit)
     where, params = _where(filter)
-    counts = only(eachrow(DataFrame(DBInterface.execute(connection,
+    counts = _only_row(connection,
         "SELECT count(*) AS n, count(\"qualifier\") FILTER (len(\"qualifier\") > 0) AS lists, " *
         "coalesce(sum(len(\"qualifier\")), 0) AS items FROM read_parquet(?)" * where,
-        Any[path; params]))))
+        Any[path; params])
     sql = "SELECT * REPLACE (TRY_CAST(\"value\" AS DOUBLE) AS \"value\", " *
           "$(_time(filter.dated)) AS \"time\", " *
           "CAST(\"last_modified\" AS TIMESTAMP) AS \"last_modified\") " *
           "FROM read_parquet(?)" * where
     statement = DBInterface.prepare(connection, sql, DuckDB.StreamResult)
     result = DBInterface.execute(statement, Any[path; params])
+    try
+        return _collect(result, filter.dated, counts, admit)
+    finally
+        # An open query holds its buffers and the temporary file until a garbage collection.
+        DBInterface.close!(result)
+        DBInterface.close!(statement)
+    end
+end
+
+# The rows of the open query `result`, whose numbers of rows and list values are `counts`.
+function _collect(result, dated::Bool, counts, admit)
     names = String.(result.names)
-    columns = [_column(name, filter.dated) for name in names]
-    admit(_rows_size([eltype(c.values) for c in columns], counts.n, counts.lists, Int(counts.items)))
+    columns = [_column(name, dated) for name in names]
+    admit(_rows_size(columns, counts.n, counts.lists, Int(counts.items)))
     foreach(c -> sizehint!(c.values, counts.n), columns)
     for piece in Tables.partitions(result)
         foreach(_extend!, columns, Tables.columns(piece))
@@ -118,9 +140,9 @@ end
 # The statistics of the whole file, or `nothing` when it has no rows.
 function _stats(connection, path::AbstractString, dated::Bool)
     time = _time(dated)
-    row = only(DataFrame(DBInterface.execute(connection,
+    row = _only_row(connection,
         "SELECT count(*) AS n, min($time) AS first, max($time) AS last, " *
-        "epoch_us(max(\"last_modified\")) AS newest FROM read_parquet(?)", Any[path])) |> eachrow)
+        "epoch_us(max(\"last_modified\")) AS newest FROM read_parquet(?)", Any[path])
     row.n == 0 && return nothing
     seconds, micro = fldmod(row.newest, 1_000_000)
     return _ParquetStats(row.first, row.last, _Instant(unix2datetime(seconds), micro))

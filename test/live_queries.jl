@@ -375,6 +375,7 @@ function with_duckdb(f)
 end
 
 const BULK_SITE = "USGS-01435000"
+const BULK_COUNTY = (state_code="10", county_code="005", site_type_code="ST")
 
 # What is wrong with the error for a location whose rows are over the size limit.
 function bulk_size_problems()
@@ -390,8 +391,7 @@ end
 
 # The differences between a bulk getter's answer and the API's for the same query. The time
 # ends two days ago, so a value recorded between the two calls is not a difference.
-function bulk_against_api(bulk, api, id_column, start; locations...)
-    isempty(locations) && (locations = (; monitoring_location_id=BULK_SITE))
+function bulk_against_api(bulk, api, id_column, start, locations=(; monitoring_location_id=BULK_SITE))
     query = (; locations..., parameter_code="00060",
              time=[start, string(Dates.today() - Day(2))])
     wanted, _ = api(; query...)
@@ -599,13 +599,12 @@ const SMOKE_QUERIES = SmokeQuery[
                                string(Dates.today() - Day(60))),
         no_problems; label="the bulk continuous rows match the API's"),
     SmokeQuery(WaterData.bulk_daily,
-        () -> bulk_against_api(WaterData.bulk_daily, WaterData.daily, "daily_id", "2025-01-01";
-                               state_code="10", county_code="005", site_type_code="ST"),
+        () -> bulk_against_api(WaterData.bulk_daily, WaterData.daily, "daily_id", "2025-01-01",
+                               BULK_COUNTY),
         no_problems; label="the bulk daily rows of a county match the API's"),
     SmokeQuery(WaterData.bulk_continuous,
         () -> bulk_against_api(WaterData.bulk_continuous, WaterData.continuous, "continuous_id",
-                               string(Dates.today() - Day(9));
-                               state_code="10", county_code="005", site_type_code="ST"),
+                               string(Dates.today() - Day(9)), BULK_COUNTY),
         no_problems; label="the bulk continuous rows of a county match the API's"),
     SmokeQuery(WaterData.bulk_daily, bulk_size_problems, no_problems;
         label="rows over the size limit raise"),

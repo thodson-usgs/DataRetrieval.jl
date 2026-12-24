@@ -31,45 +31,47 @@ struct _FileRead
 end
 
 # The memory that the rows of a call's files take so far, against the `max_result_size` in
-# effect when the call was made.
+# effect when the call was made: how many files are counted, and the bytes of their rows.
 mutable struct _SizeLimit
     const limit::Union{Nothing,Int}
-    # What to do about too many rows, for the message.
-    const fewer::String
     const lock::ReentrantLock
-    # The files the call reads in all, those counted so far, and the bytes of their rows.
-    files::Int
     counted::Int
     bytes::Int
-    error::Union{Nothing,ResultTooLarge}
 end
-_SizeLimit(fewer::AbstractString; limit=_max_result_size(adapter=:waterdata)) =
-    _SizeLimit(limit, fewer, ReentrantLock(), 0, 0, 0, nothing)
+_SizeLimit(limit) = _SizeLimit(limit, ReentrantLock(), 0, 0)
 
-# Count the rows of one more file, `bytes` in memory, or throw a `ResultTooLarge` when they
-# take the call over its limit. They are counted before they are read, so files that arrive
-# together cannot exceed it together. Once over, no other file is read.
-function _count!(size::_SizeLimit, bytes::Integer)
+# Count the rows of one more of the `files` files of `q`, `bytes` in memory, or throw a
+# `ResultTooLarge` when they take the call over its limit. They are counted before they are
+# read, so files that arrive together cannot exceed it together. Once over, no other file is
+# counted.
+function _count!(size::_SizeLimit, bytes::Integer, q, files::Integer)
     lock(size.lock) do
-        _check_size(size)
+        _check_size(size, q, files)
         size.counted += 1
         size.bytes += bytes
-        size.limit === nothing || size.bytes <= size.limit || (size.error = _too_large(size))
-        _check_size(size)
+        _check_size(size, q, files)
     end
     return nothing
 end
-_check_size(size::_SizeLimit) = size.error === nothing ? nothing : throw(size.error)
+
+function _check_size(size::_SizeLimit, q, files::Integer)
+    lock(size.lock) do
+        size.limit === nothing || size.bytes <= size.limit || throw(_too_large(size, q, files))
+    end
+    return nothing
+end
 
 # The smaller files usually arrive first, so the estimate is low, and the limit suggested is
 # well over it.
-function _too_large(size::_SizeLimit)
-    estimate = ceil(Int, size.bytes * (size.files / size.counted))
+function _too_large(size::_SizeLimit, q, files::Integer)
+    estimate = ceil(Int, size.bytes * (files / size.counted))
     held, over, every, enough = _format_size.((size.bytes, size.limit, estimate, 3 * estimate))
+    fewer = _by_location(q) ? "select fewer locations, e.g., one county_code at a time" :
+            "pass fewer monitoring_location_id values"
     return ResultTooLarge(
-        "The rows of $(size.counted) of $(size.files) files take $held of memory, over the " *
-        "max_result_size of $over. All $(size.files) files may take $every or more. To recover: " *
-        "$(size.fewer), a shorter time, or a parameter_code; or, if the computer has several " *
+        "The rows of $(size.counted) of $files files take $held of memory, over the " *
+        "max_result_size of $over. All $files files may take $every or more. To recover: " *
+        "$fewer, a shorter time, or a parameter_code; or, if the computer has several " *
         "times that memory, repeat the call inside `with_config(Configuration(:waterdata; " *
         "max_result_size=\"$enough\")) do ... end`.", size.bytes, estimate, size.limit)
 end
@@ -106,28 +108,25 @@ function _read_bulk_file(file::BulkFile, filter::ParquetFilter; admit=Returns(no
 end
 
 """
-    _bulk_file_fanout(q, size) -> FanOut
+    _bulk_file_fanout(q) -> FanOut
 
-The downloads of the query `q`, one chunk per file, without any file yet: add them with
-`_add_files!`. Each chunk's result is a `_FileRead`. `resume!` after an interruption fetches
-only the files not yet read. Once the rows are over the limit of `size`, a `_SizeLimit`, no
-download is started.
+The downloads of the query `q`, one chunk per file, without any file yet: `append!` them. Each
+chunk's result is a `_FileRead`. `resume!` after an interruption fetches only the files not yet
+read. Once the rows are over the `max_result_size` in effect now, no download is started.
 """
-function _bulk_file_fanout(q::BulkQuery, size::_SizeLimit)
+function _bulk_file_fanout(q::BulkQuery)
     filter = _file_filter(q)
+    size = _SizeLimit(_max_result_size(adapter=:waterdata))
+    local files
     function fetch(file)
-        _check_size(size)
-        read = _read_bulk_file(file, filter; admit=bytes -> _count!(size, bytes), q.ssl_check)
-        read.contents === nothing && _count!(size, 0)
+        _check_size(size, q, length(files))
+        read = _read_bulk_file(file, filter; q.ssl_check,
+                               admit=bytes -> _count!(size, bytes, q, length(files)))
+        read.contents === nothing && _count!(size, 0, q, length(files))
         return read
     end
-    return FanOut(BulkFile[], _with_remedy(fetch, _api_remedy(q)); adapter=:waterdata)
-end
-
-function _add_files!(files::FanOut, size::_SizeLimit, more)
-    append!(files, more)
-    size.files += length(more)
-    return nothing
+    files = FanOut(BulkFile[], _with_remedy(fetch, _api_remedy(q)); adapter=:waterdata)
+    return files
 end
 
 # ── The files a query needs ──────────────────────────────────────────────────
@@ -171,7 +170,7 @@ end
 # The call that does without the files. The API getters have no `state` argument.
 _api_remedy(q::BulkQuery) =
     "To page the API instead, call WaterData.$(q.collection) with the same arguments" *
-    (_by_location(q) ? ", but state_code instead of state." : ".")
+    (any(p -> first(p) == "state", q.selected_by) ? ", but state_code instead of state." : ".")
 
 # ── What the files lack ──────────────────────────────────────────────────────
 

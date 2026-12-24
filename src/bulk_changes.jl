@@ -156,22 +156,23 @@ function _divided(q::BulkQuery, requests, request)
 end
 
 # The change query as one unstarted call, for `requests`, at least one; more can be appended
-# to it. `request(args)` builds one request.
-function _changes_call(q::BulkQuery, requests, request)
+# to it. `request(args)` builds one request, to the API at `base`.
+function _changes_call(q::BulkQuery, requests, request, base)
     items = _divided(q, requests, request)
-    return _waterdata_call(items, request, first(items); service=q.collection,
+    return _waterdata_call(items, request, first(items); base, service=q.collection,
                            output_id=_OUTPUT_ID_BY_COLLECTION[q.collection],
                            ssl_check=q.ssl_check,
                            finish=(; skip_geometry=q.skip_geometry, include_id=false))
 end
 
-# The call for the first `time` of each series the query asks for (see `_first_records`), or
-# `nothing` when one request can cover the query's `time`. A caller's `statistic_id` takes the
-# place of the collection's usual one, whose series can begin later. `base` is the API's root.
-function _first_records_call(q::BulkQuery, base)
+# The call for the first `time` of each series the query asks for at `locations` (see
+# `_first_records`), or `nothing` when one request can cover the query's `time`. A caller's
+# `statistic_id` takes the place of the collection's usual one, whose series can begin later.
+# `base` is the API's root.
+function _first_records_call(q::BulkQuery, locations, base)
     _needs_windows(q) || return nothing
     columns = ["monitoring_location_id", "begin"]
-    args = Pair{String,Any}["monitoring_location_id" => q.locations,
+    args = Pair{String,Any}["monitoring_location_id" => locations,
                             "statistic_id" => _lookup(q.fixed, "statistic_id", q.layout.metadata_statistic),
                             "properties" => columns, "skip_geometry" => true]
     append!(args, (f for f in q.fixed if first(f) == "parameter_code"))

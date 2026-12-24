@@ -272,9 +272,8 @@ end
 # that 999.9 MB is written "1 GB".
 function _format_size(size::Real)
     rounded = round(Float64(size); sigdigits=3)
-    unit, bytes = _SIZE_UNITS[something(findfirst(u -> rounded >= last(u), _SIZE_UNITS),
-                                        length(_SIZE_UNITS))]
-    value = round(rounded / bytes; sigdigits=3)
+    unit, bytes = first(u for u in _SIZE_UNITS if rounded >= last(u))
+    value = rounded / bytes
     return string(isinteger(value) ? Int(value) : value, " ", unit)
 end
 
