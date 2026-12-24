@@ -21,9 +21,8 @@
 
 import ..Metadata, ..Unchunkable
 import .._stac_url, .._check_monitoring_location_id, .._as_str_list, .._apply_state,
-       .._format_api_dates, .._date_items, .._is_duration, .._cql_in_clause,
-       .._cql_text_literal, .._require_argument, .._render_options,
-       .._combine_chunk_metadata, .._group_int
+       .._format_api_dates, .._cql_in_clause, .._cql_text_literal, .._require_argument,
+       .._render_options, .._combine_chunk_metadata, .._group_int
 
 # The longest `/search` URL, in characters, that the catalog's firewall accepts. Measured
 # by bisection on 2026-11-22 in python-dataretrieval: a GET of 2,094 characters is served
@@ -85,26 +84,10 @@ function _catalog_ids(ids)
     return list
 end
 
-const _INSTANT_HINT = "an instant ('2020-01-01')"
-
-# Refuse a duration or a period in `time`, which neither the catalog nor the files accept.
-# `service` names the caller's service in the error.
-function _refuse_duration(time; service::AbstractString)
-    time !== nothing &&
-        any(_is_duration, _date_items(time, "time")) &&
-        throw(ArgumentError(
-            "ISO 8601 durations and periods (e.g. 'P7D' or Day(7)) are not supported in " *
-            "`time` for the $service service. Provide a date or interval instead."))
-    return nothing
-end
-
 # The STAC `datetime` parameter for `time`, or `nothing` for no time filter. The STAC
 # firewall rejects `datetime=../2026-01-01` with HTTP 403, and STAC reads an empty start
-# (`/2026-01-01`) as open, so that is sent.
-function _catalog_datetime(time; service::AbstractString)
-    _refuse_duration(time; service)
-    return _format_api_dates(time; name="time", single_value_hint=_INSTANT_HINT, open_start="")
-end
+# (`/2026-01-01`) as open, so that is sent. Neither the catalog nor the files take durations.
+_catalog_datetime(time) = _format_api_dates(time; name="time", durations=false, open_start="")
 
 _catalog_bbox(bbox) = bbox === nothing ? nothing : join(string.(bbox), ",")
 
@@ -352,9 +335,8 @@ function _catalog_call(collection; monitoring_location_id=nothing, agency_code=n
                        county_code=nothing, county_name=nothing, site_type_code=nothing,
                        site_type=nothing, hydrologic_unit_code=nothing, time=nothing,
                        bbox=nothing, user_filter=nothing, limit=_CATALOG_PAGE_LIMIT,
-                       ssl_check::Bool=true, service_for_time::AbstractString="catalog search",
-                       remedy::AbstractString=_CATALOG_SHORTEN_REMEDY, finalize,
-                       wrap_fetch=identity)
+                       ssl_check::Bool=true, remedy::AbstractString=_CATALOG_SHORTEN_REMEDY,
+                       finalize, wrap_fetch=identity)
     collections = _catalog_collections(collection)
     ids = _catalog_ids(monitoring_location_id)
     named = Pair{String,Any}["state" => state, "state_code" => state_code,
@@ -366,7 +348,7 @@ function _catalog_call(collection; monitoring_location_id=nothing, agency_code=n
     user_filter === nothing || user_filter isa AbstractString || throw(ArgumentError(
         "filter must be a CQL2-text string, not $(typeof(user_filter)) (got " *
         "$(repr(user_filter)))."))
-    datetime = _catalog_datetime(time; service=service_for_time)
+    datetime = _catalog_datetime(time)
     condition = _catalog_condition(user_filter, named)
     return _catalog_fanout(collections, ids, condition, _catalog_limit(limit), datetime,
                            _catalog_bbox(bbox), ssl_check; service=join(collections, ", "),

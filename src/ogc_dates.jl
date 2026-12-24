@@ -169,21 +169,32 @@ end
 
 # The elements of a time argument, checked: `nothing` for no filter, else one element or a
 # start and an end, each as it was given. See `_format_api_dates`.
-function _date_sides(input; name::AbstractString, single_value_hint::AbstractString)
+function _date_sides(input; name::AbstractString, durations::Bool)
     input === nothing && return nothing
     items = _date_items(input, name)
+    durations || _refuse_durations(items, name)
     length(items) == 1 && items[1] isa AbstractString && occursin('/', items[1]) &&
         (items = _split_interval(items[1], name))
     all(_is_open_bound, items) && return nothing
+    single = durations ? "an instant or a duration ('2020-01-01', 'P7D')" :
+                         "an instant ('2020-01-01')"
     length(items) > 2 && throw(ArgumentError(
         "$name takes at most 2 values, got $(length(items)): $(repr(items)). " *
-        "Pass one value for $single_value_hint, or two for a closed interval " *
+        "Pass one value for $single, or two for a closed interval " *
         "('2020-01-01', '2020-12-31')."))
     return items
 end
 
+function _refuse_durations(items, name::AbstractString)
+    i = findfirst(_is_duration, items)
+    i === nothing && return nothing
+    throw(ArgumentError(
+        "$name is a duration ($(items[i])), and durations are not supported by this " *
+        "service. Provide a date or interval instead, such as [\"2024-01-01\", nothing]."))
+end
+
 """
-    _format_api_dates(input; date=false, name="date input", single_value_hint=…,
+    _format_api_dates(input; date=false, name="date input", durations=true,
                       open_start="..") -> Union{String,Nothing}
 
 `input` as the value of an OGC time argument.
@@ -203,13 +214,12 @@ start is `open_start`.
 
 An element that is not blank and cannot be read, more than two elements, a period that is
 not positive, or any other range of dates or times throws an `ArgumentError` that begins
-with `name`, so the caller can correct the argument they passed. `single_value_hint` is how
-the message describes an acceptable single value.
+with `name`, so the caller can correct the argument they passed. With `durations=false`, for
+a service that does not take them, so does a duration or a period.
 """
 function _format_api_dates(input; date::Bool=false, name::AbstractString="date input",
-                           single_value_hint::AbstractString="an instant or a duration ('2020-01-01', 'P7D')",
-                           open_start::AbstractString=_OPEN_BOUND)
-    items = _date_sides(input; name, single_value_hint)
+                           durations::Bool=true, open_start::AbstractString=_OPEN_BOUND)
+    items = _date_sides(input; name, durations)
     items === nothing && return nothing
     length(items) == 1 && _is_duration(items[1]) && return _format_duration(items[1], name)
     formatted = [_format_instant(x, date, name) for x in items]

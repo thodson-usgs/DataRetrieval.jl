@@ -97,9 +97,7 @@
 
     @testset "the duration example is withheld where durations are rejected" begin
         allowed = try fmt(["a", "b", "c"]; name="time") catch e e end
-        refused = try
-            fmt(["a", "b", "c"]; name="time", single_value_hint="an instant ('2020-01-01')")
-        catch e e end
+        refused = try fmt(["a", "b", "c"]; name="time", durations=false) catch e e end
         @test occursin("'P7D'", allowed.msg)
         @test !occursin("'P7D'", refused.msg)
         @test occursin("an instant ('2020-01-01')", refused.msg)

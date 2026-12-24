@@ -31,8 +31,9 @@ _custom_get(url; kwargs...) = _transport_get(url; adapter=:ngwmn, kwargs...)
 # NGWMN reads a comma-joined GET value as a list, and its firewall rejects a text filter
 # that names a site, so a list is never folded into a CQL2 predicate. Its firewall also
 # answers `datetime=../2016-01-01` with HTTP 403, so an open start is sent empty
-# (`/2016-01-01`), which it treats as open. It has no date-only collections.
-const OGC_DIALECT = OgcDialect(open_start="")
+# (`/2016-01-01`), which it treats as open. It answers a duration (`datetime=P7D`) with HTTP
+# 400. It has no date-only collections.
+const OGC_DIALECT = OgcDialect(open_start="", durations=false)
 
 # Water-level observations are timestamped by `sample_time` (Water Data uses `time`) and
 # report depths and levels in feet. The service sends its numbers as strings.
@@ -188,7 +189,8 @@ value), `data_provided_by`, `water_depth_below_land_surface_ft`,
 `water_level_above_navd88_ft` and `datetime`. For a range of times use `datetime`: an
 instant, a start and an end (`["2022-01-01", "2024-01-01"]`), either of which can be
 `nothing` for an open end, or a range of days
-(`Date(2022, 1, 1):Day(1):Date(2022, 12, 31)`).
+(`Date(2022, 1, 1):Day(1):Date(2022, 12, 31)`). The service does not take durations
+(`"P7D"`, `Day(7)`).
 
 $_GETTER_ARGUMENTS
 
