@@ -598,7 +598,8 @@ const SMOKE_QUERIES = SmokeQuery[
                             ["Delaware", "District of Columbia"]; skip_geometry=true),
         summary_check(union_ok); label="a list of states returns the union of its states"),
     SmokeQuery(WaterData.monitoring_locations,
-        () -> WaterData.monitoring_locations(state="DC", skip_geometry=true, limit=5),
+        () -> WaterData.monitoring_locations(state="DC", skip_geometry=true, limit=5,
+                                             no_paging=true),
         frame("monitoring_location_id", "state_name"); label="state as a postal code"),
     SmokeQuery(WaterData.daily,
         () -> union_of_rows(WaterData.daily, :approval_status, ["Approved", "Provisional"];
@@ -618,13 +619,14 @@ const SMOKE_QUERIES = SmokeQuery[
         label="a list value with an apostrophe folds into a text filter"),
     SmokeQuery(WaterData.daily,
         () -> WaterData.daily(monitoring_location_id=GAGE, parameter_code="00060",
-                              time=["2025-01-01", nothing], limit=5, skip_geometry=true),
+                              time=["2025-01-01", nothing], limit=5, skip_geometry=true,
+                              no_paging=true),
         frame(OGC_MONITORING_COLUMNS...); label="an open end of a time range"),
     SmokeQuery(WaterData.continuous,
         () -> WaterData.continuous(monitoring_location_id="USGS-06904500",
                                    parameter_code="00065",
                                    time=["2025-01-01T00:00:00-06:00", "2025-01-01T06:00:00-06:00"],
-                                   limit=5, skip_geometry=true),
+                                   skip_geometry=true),
         frame(OGC_MONITORING_COLUMNS...); label="a time with an offset"),
     SmokeQuery(WaterData.continuous, () -> continuous_times(Day(1)), summary_check(last_day_ok);
         label="a period that ends now"),
@@ -658,7 +660,7 @@ const SMOKE_QUERIES = SmokeQuery[
     SmokeQuery(WaterData.data,
         () -> WaterData.data("monitoring-locations";
                 cql="{\"op\":\"=\",\"args\":[{\"property\":\"state_name\"},\"Delaware\"]}",
-                limit=5, skip_geometry=true),
+                limit=5, skip_geometry=true, no_paging=true),
         frame("monitoring_location_id", "state_name"); label="a CQL2 body"),
 
     # ── WaterData: statistics ─────────────────────────────────────────────────
@@ -839,8 +841,10 @@ const SMOKE_QUERIES = SmokeQuery[
         () -> NGWMN.sites(monitoring_location_id=["USGS-272838082142201", "MBMG-102486"],
                           skip_geometry=true),
         frame("monitoring_location_id", "state_name", "agency_code"; min_rows=2)),
+    # No `limit` on a query of NGWMN: it answers HTTP 500 in place of a last page that is full,
+    # such as the 35th page of 5 of the 175 sites in Wisconsin (seen 2026-12-24).
     SmokeQuery(NGWMN.sites,
-        () -> NGWMN.sites(state="55", limit=5),
+        () -> NGWMN.sites(state="55"),
         frame("monitoring_location_id", "state_name", "geometry"); label="a FIPS state"),
     SmokeQuery(NGWMN.sites, ngwmn_state_queryables, ngwmn_state_queryables_check;
         label="state queryables still diverge"),
@@ -852,7 +856,7 @@ const SMOKE_QUERIES = SmokeQuery[
                                "water_level_above_navd88_ft" => Float64))),
     SmokeQuery(NGWMN.water_level,
         () -> NGWMN.water_level(monitoring_location_id="USGS-272838082142201",
-                                datetime=[nothing, "2000-01-01"], limit=5),
+                                datetime=[nothing, "2000-01-01"]),
         frame("monitoring_location_id", "sample_time"); label="an open start"),
     # This well has one value a day, at midnight, which the service leaves out at the exact
     # start of an interval.
