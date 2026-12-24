@@ -9,7 +9,7 @@
 # out once and its pages are followed one after another.
 
 import .._result_mode, .._shape_geometry, .._with_crs, .._narrow, .._parse_numbers,
-       .._flatten_properties, .._missing_for_null, ..PaginationError, .._is_collection
+       .._flatten_properties, .._missing_for_null, ..PaginationError
 
 # The arguments both functions take, and the one each adds.
 const _STATS_ARGUMENTS = ("approval_status", "computation_type", "country_code", "state",
