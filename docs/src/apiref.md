@@ -104,6 +104,7 @@ CurrentModule = DataRetrieval.WaterData
 
 ```@docs
 samples
+samples_summary
 data
 codes
 ogc_requests
