@@ -202,7 +202,12 @@ function _nearest_times(col::AbstractVector)
                                    end for x in col]
 end
 
-_is_nearest_numeric(col) = nonmissingtype(eltype(col)) <: Real && nonmissingtype(eltype(col)) !== Bool
+# A column to average: numbers, not booleans, and not a column that is only `missing`
+# (its element type is `Missing`, whose `nonmissingtype` is `Union{}`, a subtype of all).
+function _is_nearest_numeric(col)
+    T = nonmissingtype(eltype(col))
+    return T !== Union{} && T <: Real && T !== Bool
+end
 
 "The rows of `df` with no row, and a `target_time` column. `df` may have no columns."
 function _empty_nearest(df::AbstractDataFrame)

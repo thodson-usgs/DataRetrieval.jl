@@ -210,6 +210,19 @@ end
                       on_tie=:mean, window="PT7M30S")
         @test df.value[1] ≈ 22.2
         @test df.time == [target]
+        # a column of only missing values, and a text column, are left as they are
+        mixed = with_fake() do fake
+            body = JSON.json(Dict("type" => "FeatureCollection", "links" => [], "features" => [
+                Dict("type" => "Feature", "id" => string("m", i), "geometry" => nothing,
+                     "properties" => Dict("monitoring_location_id" => _NEAREST_SITE,
+                                          "time" => t, "value" => "1.0", "qualifier" => nothing,
+                                          "approval_status" => "Approved"))
+                for (i, t) in enumerate(("2023-06-15T10:15:00Z", "2023-06-15T10:30:00Z"))]))
+            queue!(fake, reply(body); repeat=true)
+            first(WaterData.nearest_continuous([target]; monitoring_location_id=_NEAREST_SITE,
+                                               on_tie=:mean, window="PT7M30S"))
+        end
+        @test mixed.approval_status == ["Approved"] && ismissing(only(mixed.qualifier))
         # a row with no tie is the observation itself
         df = _nearest([june(10, 30, 31)], [("2023-06-15T10:30:00Z", 22.4)]; on_tie=:mean)
         @test df.value == [22.4] && df.time == [june(10, 30)]
