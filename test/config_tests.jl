@@ -8,7 +8,7 @@ using DataRetrieval: Configuration, with_config, load_profile, show_configuratio
                      config_path, ConfigurationError
 
 const CFG = DataRetrieval
-const SETTING_VARIABLES = ["API_USGS_PAT", "API_USGS_CONCURRENT", "API_USGS_RETRIES",
+const SETTING_VARIABLES = ["API_USGS_PAT", "STAC_USGS_PAT", "API_USGS_CONCURRENT", "API_USGS_RETRIES",
                            "API_USGS_PROGRESS", "API_USGS_STALL_TIMEOUT",
                            "API_USGS_BASE_URL", "API_USGS_API_VERSION"]
 
@@ -42,7 +42,8 @@ report() = sprint(show_configuration)
 # Every setting this process can resolve, package-wide and per adapter: a snapshot, so
 # a claim about what a file does *not* change covers more than the settings named.
 function resolved_settings()
-    snapshot = Dict{Any,Any}(:api_key => CFG._api_key(), :progress => CFG._progress())
+    snapshot = Dict{Any,Any}(:api_key => CFG._api_key(), :stac_api_key => CFG._stac_api_key(),
+                             :progress => CFG._progress())
     for adapter in (nothing, CFG.ADAPTERS...)
         snapshot[(adapter, :concurrency)] = CFG._concurrency(; adapter)
         snapshot[(adapter, :retries)] = CFG._retries(; adapter)
@@ -1119,6 +1120,122 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
             @test key("https://example.com/data") === nothing
             @test key("https://api.waterdata.usgs.gov.evil.com/x") === nothing
         end
+    end
+
+    @testset "the STAC key comes from the environment, the file or a block" begin
+        # (Python test_stac_api_key_comes_from_the_environment_the_file_or_a_block)
+        without_file() do
+            @test CFG._stac_api_key() === nothing
+        end
+        with_file("stac_api_key = \"file-key\"\n") do _
+            @test CFG._stac_api_key() == "file-key"
+            withenv("STAC_USGS_PAT" => "  env-key\n") do
+                @test CFG._stac_api_key() == "env-key"
+                with_config(Configuration(stac_api_key="block-key")) do
+                    @test CFG._stac_api_key() == "block-key"
+                end
+            end
+        end
+        # A blank value is no key.
+        without_file("STAC_USGS_PAT" => "   ") do
+            @test CFG._stac_api_key() === nothing
+        end
+    end
+
+    @testset "only file and catalog requests are sent the STAC key" begin
+        # The service counts requests per key, so the files path gets its own count.
+        # (Python test_only_file_and_catalog_requests_are_sent_the_stac_api_key)
+        key(url) = get(Dict(CFG._default_headers(url)), "X-Api-Key", nothing)
+        host = "https://api.waterdata.usgs.gov"
+        cases = ["/stac-files/daily/USGS-01/USGS-01.parquet" => "files",
+                 "/stac-files/ratings/USGS.01104475.exsa.rdb" => "files",
+                 "/stac/v0/search" => "files",
+                 "/stacks/v0/search" => "main",
+                 "/ogcapi/v1/collections/daily/items" => "main"]
+        without_file() do
+            for (path, expected) in cases
+                with_config(Configuration(api_key="main", stac_api_key="files")) do
+                    @test key(host * path) == expected
+                end
+                # Without a second key, the files use the first.
+                with_config(Configuration(api_key="main")) do
+                    @test key(host * path) == "main"
+                end
+            end
+            # A STAC key alone is not sent to the OGC API.
+            with_config(Configuration(stac_api_key="files")) do
+                @test key(host * "/ogcapi/v1/collections/daily/items") === nothing
+                @test key(host * "/stac/v0/search") == "files"
+            end
+        end
+    end
+
+    @testset "no key is sent to another host" begin
+        # (Python test_no_key_is_sent_to_another_host)
+        urls = ["https://example.com/stac-files/a.parquet", "https://example.com/stac/v0/search",
+                "https://example.com/ogcapi/v1/collections/daily/items",
+                "http://api.waterdata.usgs.gov/stac/v0/search",
+                "https://api.waterdata.usgs.gov.evil.com/stac/v0/search"]
+        without_file() do
+            with_config(Configuration(api_key="main", stac_api_key="files")) do
+                for url in urls
+                    @test CFG._key_for(url) === nothing
+                    @test !haskey(Dict(CFG._default_headers(url)), "X-Api-Key")
+                end
+            end
+        end
+    end
+
+    @testset "a catalog request is sent the STAC key, wherever the catalog is" begin
+        # (Python test_catalog_searches_are_sent_the_stac_api_key)
+        without_file() do
+            with_config(Configuration(api_key="main", stac_api_key="files")) do
+                @test CFG._key_for(string(CFG._stac_url(), "/search")) == "files"
+            end
+        end
+    end
+
+    @testset "a message names the STAC key only where it is sent" begin
+        # (Python test_a_message_names_the_stac_key_only_where_it_is_sent)
+        @test occursin("STAC_USGS_PAT",
+                       CFG._key_variables("https://api.waterdata.usgs.gov/stac/v0/search"))
+        @test !occursin("STAC_USGS_PAT",
+                        CFG._key_variables("https://example.com/stac/v0/search"))
+        @test CFG._key_variables("https://api.waterdata.usgs.gov/ogcapi/v1/x") == "API_USGS_PAT"
+        @test occursin("STAC_USGS_PAT", CFG._error_message(
+            429, UInt8[], "https://api.waterdata.usgs.gov/stac-files/daily/a.parquet"))
+    end
+
+    @testset "show_configuration reports the STAC key without its value" begin
+        # (Python test_show_configuration_reports_the_stac_key_without_its_value)
+        without_file() do
+            with_config(Configuration(stac_api_key="do-not-print")) do
+                text = report()
+                @test !occursin("do-not-print", text)
+                @test occursin(r"stac_api_key\s+<set>", text)
+                @test !occursin("do-not-print", sprint(show, Configuration(stac_api_key="do-not-print")))
+            end
+            @test occursin(r"stac_api_key\s+<not set>", report())
+        end
+    end
+
+    @testset "a world-readable file with a STAC key warns" begin
+        # (Python test_world_readable_file_with_a_stac_key_warns)
+        if Sys.isunix()
+            with_file("stac_api_key = \"secret\"\n"; mode=0o644) do _
+                @test_logs (:warn, r"readable by other users") @test CFG._stac_api_key() == "secret"
+            end
+        else
+            @test_skip "needs POSIX file modes"
+        end
+    end
+
+    @testset "the STAC key is never adapter-scoped" begin
+        for adapter in CFG.ADAPTERS
+            @test :stac_api_key ∉ CFG._ADAPTER_SETTINGS[adapter]
+        end
+        msg = config_error(() -> Configuration(:waterdata; stac_api_key="x"))
+        @test msg !== nothing && occursin("stac_api_key", msg)
     end
 
     @testset "a broken config does not break unrelated services" begin

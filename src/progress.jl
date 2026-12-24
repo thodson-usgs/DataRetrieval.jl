@@ -11,8 +11,9 @@
 "The page where an API key can be requested; named in the one-time hint."
 const SIGNUP_URL = "https://api.waterdata.usgs.gov/signup/"
 
-# The hint is shown once per process.
+# Each hint is shown once per process.
 const _API_KEY_HINT_SHOWN = Ref(false)
+const _STAC_KEY_HINT_SHOWN = Ref(false)
 
 # Whether `io` is an interactive terminal. A function so a test can stand in a terminal.
 _is_tty(io::IO) = io isa Base.TTY
@@ -38,6 +39,7 @@ mutable struct ProgressReporter
     stream::IO
     enabled::Bool
     key_helps::Bool
+    target_url::Union{Nothing,String}
     service::Union{Nothing,String}
     total_chunks::Int
     current_chunk::Int
@@ -56,6 +58,7 @@ function ProgressReporter(; service=nothing, stream::IO=stderr, enabled=nothing,
                           target_url=nothing)
     on = enabled === nothing ? _progress_default(stream) : Bool(enabled)
     return ProgressReporter(stream, on, _key_hint_applies(target_url),
+                            target_url === nothing ? nothing : String(target_url),
                             service === nothing ? nothing : String(service),
                             1, 0, 0, 0, nothing, nothing, nothing, 0, false, false,
                             ReentrantLock())
@@ -189,6 +192,7 @@ function close!(r::ProgressReporter)
         _guarded(r) do
             write(r.stream, "\n")
             _maybe_hint_api_key(r)
+            _maybe_hint_stac_key(r)
             flush(r.stream)
         end
     end
@@ -196,11 +200,24 @@ function close!(r::ProgressReporter)
 end
 
 function _maybe_hint_api_key(r::ProgressReporter)
-    (!r.key_helps || _API_KEY_HINT_SHOWN[] || _api_key() !== nothing) && return nothing
+    (!r.key_helps || _API_KEY_HINT_SHOWN[] || _key_for(r.target_url) !== nothing) &&
+        return nothing
     write(r.stream, "No API key detected — register for higher rate limits at $SIGNUP_URL\n")
     # Latched only after the write succeeded, so a broken pipe does not hide the hint
     # from every later query.
     _API_KEY_HINT_SHOWN[] = true
+    return nothing
+end
+
+# Catalog searches and file downloads count against the key's hourly quota. With a key
+# but no second one, say so once. The reporter knows the URL it was opened for.
+function _maybe_hint_stac_key(r::ProgressReporter)
+    (r.target_url === nothing || _STAC_KEY_HINT_SHOWN[] ||
+     !_stac_key_would_help(r.target_url)) && return nothing
+    write(r.stream, "Catalog searches and file downloads count against your API key's ",
+          "hourly quota. A second key from $SIGNUP_URL, set as ",
+          "$(_ENV_VARS[:stac_api_key]), keeps them separate.\n")
+    _STAC_KEY_HINT_SHOWN[] = true
     return nothing
 end
 
