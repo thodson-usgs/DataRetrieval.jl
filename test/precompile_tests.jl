@@ -15,25 +15,28 @@
                     "DATARETRIEVAL_CONFIG=$config"]
 
         # What a new session finds, and the bytes of the files that the package was compiled to.
-        function new_session(name; load_path=["@", "@stdlib"])
-            depot, output = joinpath(dir, "depot-$name"), joinpath(dir, "$name.json")
+        # The preference of PrecompileTools for one package turns the run on or off. It is set
+        # both ways, and comes first on the load path, because a developer of this package may
+        # have turned the run off.
+        function new_session(; workload)
+            depot = mkpath(joinpath(dir, "workload-$workload"))
+            write(joinpath(depot, "Project.toml"), """
+                [extras]
+                DataRetrieval = "$(Base.PkgId(DataRetrieval).uuid)"
+                [preferences.DataRetrieval]
+                precompile_workload = $workload
+                """)
+            output = joinpath(depot, "session.json")
             command = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project())
                        $(joinpath(@__DIR__, "precompile_session.jl")) $output $settings`
             separator = Sys.iswindows() ? ";" : ":"
             run(addenv(command, "JULIA_DEPOT_PATH" => join([depot; DEPOT_PATH], separator),
-                       "JULIA_LOAD_PATH" => join(load_path, separator)))
+                       "JULIA_LOAD_PATH" => join([depot, "@", "@stdlib"], separator)))
             files = [joinpath(root, f) for (root, _, fs) in walkdir(joinpath(depot, "compiled")) for f in fs]
             found = JSON.parsefile(output)
             return (; state=found["state"], seconds=found["seconds"], cache=reduce(vcat, read.(files)))
         end
-
-        # The preference of PrecompileTools that turns off the run of one package.
-        write(joinpath(mkpath(joinpath(dir, "off")), "Project.toml"),
-              "[extras]\nDataRetrieval = \"$(Base.PkgId(DataRetrieval).uuid)\"\n" *
-              "[preferences.DataRetrieval]\nprecompile_workload = false\n")
-
-        installed = new_session("installed")
-        without = new_session("without"; load_path=["@", joinpath(dir, "off"), "@stdlib"])
+        installed, without = new_session(workload=true), new_session(workload=false)
 
         # Without package images the cache has no machine code. A run of the tests that measures
         # coverage on Julia 1.10 has none.
