@@ -349,15 +349,12 @@ end
 # Internal helpers
 # ---------------------------------------------------------------------------
 
-# Send the request for prepared `args` and fetch every page. `finish` holds the
-# arguments that shape the result (`properties`, `skip_geometry`, `convert_type`,
-# `max_rows`). `request` is a request already built, for a verbatim CQL2 body.
+# Send the request for prepared `args` and fetch every page. `finish` holds the caller's
+# keyword arguments that shape the result (`properties`, `skip_geometry`).
 function _ogc_fetch(service::String, output_id::String, args::AbstractVector;
-                  ssl_check=true, no_paging=false, extra_query=(), finish=(;),
-                  request=nothing)
-  req = request === nothing ?
-        _ogc_request(service, output_id, args; base_url=_ogc_api_url(), dialect=OGC_DIALECT,
-                     extra_query=extra_query) : request
+                  ssl_check=true, no_paging=false, extra_query=(), finish=(;))
+  req = _ogc_request(service, output_id, args; base_url=_ogc_api_url(), dialect=OGC_DIALECT,
+                     extra_query=extra_query)
   df = _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check, adapter=:waterdata),
                   cursor -> _send_ogc_next(req, cursor; ssl_check=ssl_check, adapter=:waterdata),
                   no_paging)

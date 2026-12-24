@@ -199,8 +199,8 @@ const _NONSPATIAL = ("time-series-methods", "time-series-revisions")
             @test_throws ArgumentError WaterData.daily(revision_note="x")
             @test_throws ArgumentError WaterData.monitoring_locations(parameter_code="00060")
             @test isempty(requests(fake))
-            # the property is not listed, so the filter text is the way to use it
-            @test occursin("filter", e.msg)
+            # the message points at the list of filters
+            @test occursin("queryables", e.msg)
             # a queryable of the collection is a filter, with no named parameter
             WaterData.daily(site_type_code="ST")
             @test query_params(only(requests(fake)))["site_type_code"] == "ST"
@@ -637,6 +637,12 @@ const _NONSPATIAL = ("time-series-methods", "time-series-revisions")
         with_fake() do fake
             e = try WaterData.time_series_methods(monitoring_location_id="USGS-01646500") catch e e end
             @test e isa ArgumentError
+            # an argument that is not given is not a location
+            with_fake() do inner
+                _serve!(inner, "time-series-methods")
+                WaterData.time_series_methods(monitoring_location_id=nothing)
+                @test length(requests(inner)) == 1
+            end
             @test occursin("series_metadata(monitoring_location_id=\"USGS-01646500\"); " *
                            "time_series_methods(time_series_id=", e.msg)
             @test isempty(requests(fake))

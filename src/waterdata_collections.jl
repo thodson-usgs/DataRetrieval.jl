@@ -80,7 +80,7 @@ const _EXTRA_ID_COLS = Set(setdiff(values(_OUTPUT_ID_BY_COLLECTION),
 
 # Whether a collection's records have geometry. A reference table has none.
 _is_spatial(collection::AbstractString) =
-    collection ∉ _NONSPATIAL_COLLECTIONS && collection ∉ METADATA_COLLECTIONS
+    collection ∉ _NONSPATIAL_COLLECTIONS && !haskey(_OUTPUT_ID_BY_REFERENCE, collection)
 
 # ── The arguments ────────────────────────────────────────────────────────────
 
@@ -108,27 +108,27 @@ const _V0_REMOVAL = "2027-06-01"
 _extra_arguments(collection::AbstractString) =
     collection == "time-series-metadata" ? collect(first.(_V0_ONLY_FILTERS)) : String[]
 
-"""
-    _accepted_arguments(collection) -> Set{String}
-
-The argument names a getter for `collection` accepts: the collection's queryables, its id
-column and `id`, `state` where the collection takes it, the arguments every collection
-takes, and the v0-only filters of `time-series-metadata`. Anything else is refused.
-"""
+# The argument names a getter for each collection accepts: the collection's queryables, its
+# id column and `id`, `state` where the collection takes it, the arguments every
+# collection takes, `bbox` and `skip_geometry` where it has geometry, and the v0-only
+# filters of `time-series-metadata`. Anything else is refused.
 function _accepted_arguments(collection::AbstractString)
     names = Set{String}(_QUERYABLES[collection])
-    union!(names, _CROSS_CUTTING, _extra_arguments(collection), ("id",))
+    union!(names, _CROSS_CUTTING, _extra_arguments(collection), ("id",),
+           (_OUTPUT_ID_BY_COLLECTION[collection],))
     _is_spatial(collection) && union!(names, _GEOMETRY_ARGUMENTS)
-    haskey(_OUTPUT_ID_BY_COLLECTION, collection) &&
-        push!(names, _OUTPUT_ID_BY_COLLECTION[collection])
     collection in _STATE_COLLECTIONS && push!(names, "state")
     return names
 end
 
-# Refuse an argument the collection does not take, before any request is sent.
-function _check_collection_arguments(collection::AbstractString, given)
-    accepted = _accepted_arguments(collection)
-    unknown = sort!(String[n for n in String.(given) if n ∉ accepted])
+const _ACCEPTED = Dict(c => _accepted_arguments(c) for c in keys(_QUERYABLES))
+
+# Refuse an argument the collection does not take, before any request is sent. An argument
+# whose value is `nothing` is not given, so a wrapper can forward its optional arguments.
+function _check_collection_arguments(collection::AbstractString, kwargs)
+    accepted = _ACCEPTED[collection]
+    unknown = sort!(String[String(k) for (k, v) in pairs(kwargs)
+                           if v !== nothing && String(k) ∉ accepted])
     isempty(unknown) && return nothing
     if !_is_spatial(collection)
         geometric = filter(in(_GEOMETRY_ARGUMENTS), unknown)
@@ -158,6 +158,12 @@ function _validated_max_rows(max_rows)
 end
 
 # ── The one path ─────────────────────────────────────────────────────────────
+
+# The arguments of a getter that shape its result rather than its request, as
+# `_finish_ogc` takes them.
+_finish_arguments(args, convert_type, max_rows) =
+    (properties=_lookup(args, "properties"), skip_geometry=_lookup(args, "skip_geometry"),
+     convert_type=convert_type, max_rows=max_rows)
 
 # The v0-only filters a `time-series-metadata` query names, as a filter or in
 # `properties`.
@@ -194,29 +200,19 @@ caller's configuration, so every other call keeps the caller's version.
 function _collection_get(collection::AbstractString; ssl_check=true, no_paging=false,
                          max_rows=nothing, convert_type=true, kwargs...)
     _refuse_credential_keywords(keys(kwargs))
-    _check_collection_arguments(collection, keys(kwargs))
+    _check_collection_arguments(collection, kwargs)
     max_rows = _validated_max_rows(max_rows)
     output_id = _OUTPUT_ID_BY_COLLECTION[String(collection)]
     state_rule = collection in _STATE_COLLECTIONS ? _STATE_NAME : nothing
     args = _ogc_args(kwargs; no_normalize=_NO_NORMALIZE, json_arrays=_JSON_ARRAYS,
                      state_rule=state_rule)
     legacy = collection == "time-series-metadata" ? _v0_only_names(args) : String[]
-    isempty(legacy) || _warn_v0_routing(legacy, haskey(kwargs, :state))
-    finish = (properties=_lookup(args, "properties"),
-              skip_geometry=_lookup(args, "skip_geometry"),
-              convert_type=convert_type, max_rows=max_rows)
+    isempty(legacy) || _warn_v0_routing(legacy, get(kwargs, :state, nothing) !== nothing)
+    finish = _finish_arguments(args, convert_type, max_rows)
     fetch() = _ogc_fetch(String(collection), output_id, args; ssl_check=ssl_check,
                          no_paging=no_paging, finish=finish)
     return isempty(legacy) ? fetch() :
            with_config(fetch, Configuration(:waterdata; api_version="v0"))
-end
-
-# The documented document of a collection, `queryables` or `schema`, for any collection
-# name: the service answers an unknown one with a 404, which is raised as the typed error.
-function _collection_document(collection::AbstractString, kind::AbstractString; ssl_check=true)
-    reply = _custom_get(string(_ogc_api_url(), "/collections/", collection, "/", kind);
-                        ssl_check=ssl_check)
-    return JSON.parse(String(copy(reply.body))), _metadata(reply)
 end
 
 # The shared argument documentation, spliced into each getter's docstring.
@@ -368,7 +364,7 @@ methods, _ = WaterData.time_series_methods(time_series_id=series.time_series_id)
 $_GETTER_ARGUMENTS
 """
 function time_series_methods(; kwargs...)
-    if haskey(kwargs, :monitoring_location_id)
+    if get(kwargs, :monitoring_location_id, nothing) !== nothing
         throw(ArgumentError(
             "time_series_methods() got an unexpected argument 'monitoring_location_id': " *
             "the time-series-methods collection cannot be filtered by monitoring " *
@@ -427,8 +423,9 @@ df, meta = WaterData.cql("daily", cql)
 """
 cql(collection, cql; kwargs...) = _cql_get(collection, cql; kwargs...)
 
-# Shared by `cql` and `data(...; cql=)`. Only the arguments of `_SHARED_ARGUMENTS` can
-# accompany the body, which holds the whole query.
+# Shared by `cql` and `data(...; cql=)`. The body holds the whole query, so only the
+# arguments that shape the request (`properties`, `bbox`, `limit`, `skip_geometry`) can
+# accompany it; `_ogc_cql_request` refuses any other.
 function _cql_get(collection, body; ssl_check=true, no_paging=false, max_rows=nothing,
                   convert_type=true, kwargs...)
     svc = lowercase(String(collection))
@@ -440,11 +437,11 @@ function _cql_get(collection, body; ssl_check=true, no_paging=false, max_rows=no
     args = _ogc_args(kwargs)
     text = body isa AbstractDict ? JSON.json(body) : String(body)
     req = _ogc_cql_request(svc, output_id, text, args; base_url=_ogc_api_url())
-    finish = (properties=_lookup(args, "properties"),
-              skip_geometry=_lookup(args, "skip_geometry"),
-              convert_type=convert_type, max_rows=max_rows)
-    return _ogc_fetch(svc, output_id, args; ssl_check=ssl_check, no_paging=no_paging,
-                      request=req, finish=finish)
+    df = _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check, adapter=:waterdata),
+                    cursor -> _send_ogc_next(req, cursor; ssl_check=ssl_check, adapter=:waterdata),
+                    no_paging)
+    return _finish_ogc(df, output_id; collection=svc, ssl_check=ssl_check,
+                       _finish_arguments(args, convert_type, max_rows)...)
 end
 
 # ── Reference tables and queryables ──────────────────────────────────────────
@@ -482,11 +479,9 @@ function reference_table(collection; limit=nothing, query=Dict{String,Any}(),
     c = lowercase(String(collection))
     _require_one_of(c, sort!(collect(METADATA_COLLECTIONS)); name="collection")
     max_rows = _validated_max_rows(max_rows)
-    filters = Pair{String,Any}[String(k) => v for (k, v) in pairs(query)]
-    limit === nothing || push!(filters, "limit" => limit)
-    args = _ogc_args(Dict(filters))
-    output_id = _OUTPUT_ID_BY_REFERENCE[c]
-    return _ogc_fetch(c, output_id, args; ssl_check=ssl_check,
+    filters = Dict{String,Any}(String(k) => v for (k, v) in pairs(query))
+    limit === nothing || (filters["limit"] = limit)
+    return _ogc_fetch(c, _OUTPUT_ID_BY_REFERENCE[c], _ogc_args(filters); ssl_check=ssl_check,
                       finish=(; max_rows=max_rows))
 end
 
@@ -505,7 +500,9 @@ Returns a `DataFrame` with one row for each queryable, sorted by name, and the c
 `queryable`, `type`, `title` and `description`, and a `Metadata`.
 """
 function queryables(collection; ssl_check=true)
-    body, meta = _collection_document(String(collection), "queryables"; ssl_check=ssl_check)
+    reply = _custom_get(string(_ogc_api_url(), "/collections/", collection, "/queryables");
+                        ssl_check=ssl_check)
+    body, meta = JSON.parse(String(copy(reply.body))), _metadata(reply)
     props = get(body, "properties", Dict{String,Any}())
     names = sort!(String[String(k) for k in keys(props)])
     field(name, key) = (v = get(props[name], key, nothing); v === nothing ? missing : String(v))
