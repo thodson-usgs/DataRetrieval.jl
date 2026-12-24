@@ -106,6 +106,12 @@ function _rows(connection, path::AbstractString, filter::ParquetFilter, admit)
         foreach(_extend!, columns, Tables.columns(piece))
         yield()
     end
+    # DuckDB.jl ends the pieces at an error (a damaged row group, no memory left) as it does
+    # after the last row, so without this check the rows after it would be lost in silence.
+    problem = DuckDB.duckdb_result_error(result.handle)
+    problem == C_NULL ||
+        error("Reading a published file stopped after $(length(first(columns).values)) rows: " *
+              unsafe_string(problem))
     return DataFrame([c.values for c in columns], names; copycols=false)
 end
 

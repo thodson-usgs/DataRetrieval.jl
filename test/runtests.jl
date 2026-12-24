@@ -71,8 +71,11 @@ if GROUP in ("offline", "all")
                 include("nldi_geo_tests.jl")
                 include("ogc_geo_tests.jl")
                 include("statistics_geo_tests.jl")
-                include("parquet_tests.jl")
-                include("bulk_tests.jl")
+                # These count requests in order too, so they need the pinned variables.
+                isolated_environment() do
+                    include("parquet_tests.jl")
+                    include("bulk_tests.jl")
+                end
             end
         end
     end
