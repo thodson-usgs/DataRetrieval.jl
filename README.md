@@ -180,7 +180,9 @@ julia> df, _ = WaterData.monitoring_locations(state_name=["Delaware", "District 
 
 `state="WI"` (a name, postal code or FIPS code) also works wherever `state_name` does. An
 argument that a collection does not take throws before any request is sent;
-`WaterData.queryables("daily")` lists the filters of a collection.
+`WaterData.queryables("daily")` lists the filters of a collection. The filters `begin` and
+`end` are taken as `start` and `stop`, as in
+`WaterData.series_metadata(monitoring_location_id="USGS-06904500", stop="2020-01-01/..")`.
 A date argument takes a `Date`, a `DateTime`, an ISO 8601 string, a start and an end
 (`["2024-01-01", nothing]`), a range of days or a period that ends now. An unreadable one
 raises before any request is sent.

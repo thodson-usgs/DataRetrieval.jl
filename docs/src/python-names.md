@@ -101,6 +101,16 @@ Every filter has the name the service gives it, and a list of values returns the
 each value. `WaterData.queryables("daily")` lists the filters of a collection. An argument
 that the collection does not take throws an `ArgumentError` before any request is sent.
 
+Two filters have a second name: `start` and `stop` are the service's `begin` and `end`, which
+are reserved words in Julia and would have to be written `var"begin"` and `var"end"`. Result
+columns, `properties` and `WaterData.queryables` keep the service's names:
+
+```julia
+df, _ = WaterData.time_series_revisions(monitoring_location_id="USGS-01646500",
+                                        start="../2020-01-01", stop="2018-01-01/..")
+df.begin
+```
+
 A time filter also takes the date types of Julia. A period ends now, and a range of days
 includes the whole of its last one:
 
@@ -118,14 +128,6 @@ range but no period, as they take no duration such as `"P7D"`.
 
 The collections without geometry, `time-series-methods` and `time-series-revisions`,
 refuse `bbox` and `skip_geometry`.
-
-`begin` and `end` are Julia keywords, so pass them as `var"begin"="2024-01-01"`:
-
-```julia
-df, _ = WaterData.time_series_revisions(monitoring_location_id="USGS-01646500",
-                                        var"begin"="../2020-01-01",
-                                        var"end"="2018-01-01/..")
-```
 
 ## Breaking changes
 
@@ -169,8 +171,8 @@ Water Data:
 - **`series_metadata` no longer returns `begin_utc`, `end_utc`, `state_name` or
   `hydrologic_unit_code`**, because v1 dropped them. `begin` and `end` are in UTC. A call
   that names one of these four, as a filter or in `properties`, still works: it is sent to
-  v0 with a warning, until v0 is retired on or after 2027-06-01. Use `begin` and `end`, and
-  `combined_metadata` for state and hydrologic unit.
+  v0 with a warning, until v0 is retired on or after 2027-06-01. Filter with `start` and
+  `stop` instead, and use `combined_metadata` for state and hydrologic unit.
 - **Each collection's id column is last, and `daily` keeps its.** The service's `id` is
   renamed to the collection's id (`continuous_id`, `latest_daily_id`, `combined_meta_id`
   and so on) and placed after the other columns, as Python does. `daily` used to drop
