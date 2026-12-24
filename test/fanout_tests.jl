@@ -141,6 +141,46 @@ out_of(f; kwargs...) = (buf = IOBuffer(); r = reporter(buf; kwargs...); f(r); St
         FO._API_KEY_HINT_SHOWN[] = false
     end
 
+    @testset "the STAC key hint with only an API key is shown once" begin
+        # (Python test_stac_key_hint_with_only_api_key_is_shown_once)
+        url = "https://api.waterdata.usgs.gov/stac-files/daily/USGS-01/USGS-01.parquet"
+        FO._API_KEY_HINT_SHOWN[] = false
+        FO._STAC_KEY_HINT_SHOWN[] = false
+        withenv("API_USGS_PAT" => "main", "STAC_USGS_PAT" => nothing) do
+            first_out = closed_output(url)
+            @test occursin("STAC_USGS_PAT", first_out)
+            @test occursin(FO.SIGNUP_URL, first_out)
+            @test !occursin("STAC_USGS_PAT", closed_output(url))
+        end
+        FO._STAC_KEY_HINT_SHOWN[] = false
+    end
+
+    @testset "the key hints follow the keys and the destination" begin
+        # (Python test_the_key_hints_follow_the_keys_and_the_destination)
+        stac_file = "https://api.waterdata.usgs.gov/stac-files/daily/USGS-01/USGS-01.parquet"
+        for (api_key, stac_key, url, no_key_hint, stac_hint, label) in (
+                # A file download is sent the STAC key, so it lacks no key.
+                (nothing, "files", stac_file, false, false, "STAC key only"),
+                ("main", nothing, "https://api.waterdata.usgs.gov/stac/v0/search", false, true,
+                 "catalog search"),
+                ("main", "stac", stac_file, false, false, "both keys"),
+                (nothing, nothing, stac_file, true, false, "no key"),
+                ("main", nothing, keyed, false, false, "OGC query"),
+                # That host is never sent a key, so a second key would not help.
+                ("main", nothing, "https://example.org/stac/search", false, false,
+                 "another host"))
+            FO._API_KEY_HINT_SHOWN[] = false
+            FO._STAC_KEY_HINT_SHOWN[] = false
+            withenv("API_USGS_PAT" => api_key, "STAC_USGS_PAT" => stac_key) do
+                out = closed_output(url)
+                @test occursin("No API key detected", out) == no_key_hint
+                @test occursin("STAC_USGS_PAT", out) == stac_hint
+            end
+        end
+        FO._API_KEY_HINT_SHOWN[] = false
+        FO._STAC_KEY_HINT_SHOWN[] = false
+    end
+
     @testset "a non-terminal stream is silent by default; the setting decides" begin
         @test FO.ProgressReporter(; stream=IOBuffer()).enabled === false
         withenv("API_USGS_PROGRESS" => "1") do
