@@ -196,8 +196,8 @@ _share_geometry!(held::Dict{Any,Any}, g::AbstractDict) =
 _share_geometry!(::Dict{Any,Any}, g) = g
 
 # Share the texts of each column of `df`, and its geometry, in place. `id` is left as it is,
-# because every feature has its own. A column of 500,000 texts takes about 0.01 s, or 0.06 s and
-# 33 MB of working memory when no two are the same (2026-12-24).
+# because every feature has its own. For 500,000 rows a column of texts takes about 0.01 s and the
+# geometry 0.1 s, or 0.04 s and 0.4 s when no two are the same (2026-12-24).
 function _share_repeats!(df::AbstractDataFrame)
     for (name, column) in pairs(eachcol(df))
         if name === :geometry
