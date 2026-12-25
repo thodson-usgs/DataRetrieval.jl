@@ -22,9 +22,23 @@ function check(run, name)
     problem === nothing || (println(problem); global failed = true)
 end
 
+# Keep the reports from this package's own code. JET places a field that does not exist inside
+# Base's `getproperty` or `setproperty!`, so look past those to the code that called them.
+struct FromPackage <: JET.ReportMatcher end
+function JET.match_report(::FromPackage, @nospecialize(report::JET.InferenceErrorReport))
+    calls = [frame.linfo.def for frame in report.vst]
+    i = findlast(def -> !(def isa Method && def.name in (:getproperty, :setproperty!)), calls)
+    i === nothing && return false
+    mod = calls[i] isa Method ? calls[i].module : calls[i]
+    while mod !== DataRetrieval && parentmodule(mod) !== mod
+        mod = parentmodule(mod)
+    end
+    return mod === DataRetrieval
+end
+
 # JET's default mode also reports each value that could be `nothing` by its type alone.
 check("names and fields exist (JET)") do
-    result = report_package(DataRetrieval; mode=:typo, target_modules=(DataRetrieval,),
+    result = report_package(DataRetrieval; mode=:typo, target_modules=(FromPackage(),),
                             toplevel_logger=nothing)
     isempty(JET.get_reports(result)) ? nothing : sprint(show, MIME("text/plain"), result)
 end
