@@ -1,7 +1,7 @@
 # DataRetrieval.jl
 
 [![CI](https://github.com/thodson-usgs/DataRetrieval.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/thodson-usgs/DataRetrieval.jl/actions/workflows/CI.yml?query=branch%3Amain)
-[![Documentation](https://img.shields.io/badge/docs-dev-blue.svg)](https://thodson-usgs.github.io/DataRetrieval.jl/dev/)
+[![Documentation](https://img.shields.io/badge/docs-online-blue.svg)](https://thodson-usgs.github.io/DataRetrieval.jl/)
 [![License: Unlicense](https://img.shields.io/badge/license-Unlicense-blue.svg)](LICENSE.md)
 
 DataRetrieval.jl downloads water data from the web services of the U.S. Geological Survey
@@ -21,13 +21,15 @@ request. It is the Julia counterpart of the R package
 
 ## Installation
 
-The package needs Julia 1.10 or later. It is not yet in the General registry, so install it
-from GitHub:
+The package needs Julia 1.10 or later:
 
 ```julia
 using Pkg
-Pkg.add(url="https://github.com/thodson-usgs/DataRetrieval.jl")
+Pkg.add("DataRetrieval")
 ```
+
+For changes that are not in a release yet, install it from GitHub:
+`Pkg.add(url="https://github.com/thodson-usgs/DataRetrieval.jl")`.
 
 ## Quick start
 
@@ -76,7 +78,7 @@ function for each kind of data.
 
 ## Documentation
 
-The [documentation](https://thodson-usgs.github.io/DataRetrieval.jl/dev/) starts with
+The [documentation](https://thodson-usgs.github.io/DataRetrieval.jl/) starts with
 [Getting started](https://thodson-usgs.github.io/DataRetrieval.jl/dev/getting-started/). It has a
 user guide
 ([queries](https://thodson-usgs.github.io/DataRetrieval.jl/dev/queries/),
@@ -107,9 +109,10 @@ are ported from the R and Python packages.
 ## Use of generative AI
 
 Much of this package was written with AI coding tools, including GitHub Copilot and Claude
-Code. Automated tests cover it, and a nightly run queries the real services, but not every
-function has been checked by hand against the R and Python packages. If a result looks wrong,
-please [open an issue](https://github.com/thodson-usgs/DataRetrieval.jl/issues).
+Code. Automated tests cover it, and a nightly run queries the real services. Before version 1.0.0,
+a script compared the result of every function that fetches data, for one query or more, with that of
+the R package, or with the service's own reply where R has no such function. If a result looks
+wrong, please [open an issue](https://github.com/thodson-usgs/DataRetrieval.jl/issues).
 
 ## Disclaimer
 
@@ -131,4 +134,5 @@ To cite the original USGS software release, from which this project is derived:
 > from web services: U.S. Geological Survey software release, Julia package, Reston, Va.,
 > <https://doi.org/10.5066/P95XLHUH>.
 
-To identify the version you used, also give the address of this repository and the commit.
+To identify the version you used, also give the address of this repository and the version, which
+`pkgversion(DataRetrieval)` returns.

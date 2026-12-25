@@ -8,14 +8,15 @@ This page is for users of [DOI-USGS/DataRetrieval.jl](https://github.com/DOI-USG
 which was archived in 2026. This package continues it, with some changes that are not backward
 compatible.
 
-## Change the address
+## Change the source
 
-Remove the old package and add this one. The name, `DataRetrieval`, is the same:
+The old package was installed from its address on GitHub. Remove it, and add this one from the
+General registry. The name, `DataRetrieval`, is the same:
 
 ```julia
 using Pkg
 Pkg.rm("DataRetrieval")
-Pkg.add(url="https://github.com/thodson-usgs/DataRetrieval.jl")
+Pkg.add("DataRetrieval")
 ```
 
 ## The `NWIS` functions

@@ -6,15 +6,15 @@ CurrentModule = DataRetrieval
 
 ## Install the package
 
-DataRetrieval.jl needs Julia 1.10 or later. It is not yet in the General registry, so install it
-from GitHub:
+DataRetrieval.jl needs Julia 1.10 or later:
 
 ```julia
 using Pkg
-Pkg.add(url="https://github.com/thodson-usgs/DataRetrieval.jl")
+Pkg.add("DataRetrieval")
 ```
 
-or, in the Pkg REPL (press `]`), `add https://github.com/thodson-usgs/DataRetrieval.jl`.
+or, in the Pkg REPL (press `]`), `add DataRetrieval`. For changes that are not in a release yet,
+install it from GitHub: `Pkg.add(url="https://github.com/thodson-usgs/DataRetrieval.jl")`.
 
 The installation also compiles the code that queries use, so the first query of a session takes
 little longer than the next. It does this by running two queries on replies that come with the
