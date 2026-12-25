@@ -23,7 +23,7 @@ import CSV
 using Dates
 
 # Import internal utilities from the parent module
-import .._query_value, .._header, .._metadata, .._annotated,
+import .._query_value, .._header, .._json_object, .._metadata, .._annotated,
        .._paginate, .._resolve_next_url, .._read_code_csv,
        ..OgcDialect, .._ogc_args, .._ogc_request, .._ogc_cql_request, .._send_ogc,
        .._send_ogc_next, .._feature_page, .._finalize_ogc, .._result_mode, ..OgcColumns
@@ -154,7 +154,7 @@ end
 # The `queryables` or `schema` document of a collection of the API at `base`.
 function _collection_document(collection, kind; base=_ogc_api_url(), ssl_check=true)
   reply = _custom_get(string(base, "/collections/", collection, "/", kind); ssl_check)
-  return JSON.parse(String(reply.body)), _metadata(reply)
+  return _json_object(reply), _metadata(reply)
 end
 
 """

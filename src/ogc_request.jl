@@ -230,7 +230,7 @@ function _pop_json_filter(args::AbstractVector{<:Pair})
     raw = _lookup(args, "filter")
     (lang == "cql-json" && raw !== nothing) || return args, nothing
     rest = _drop_args(args, ("filter", "filter_lang"))
-    parsed = raw isa AbstractDict ? raw : try
+    parsed = try
         JSON.parse(String(raw))
     catch
         nothing
@@ -243,7 +243,7 @@ function _pop_json_filter(args::AbstractVector{<:Pair})
     return rest, parsed
 end
 
-# A list of values as one URL value: joined with commas.
+# A list of values as one URL value: joined with commas. Text is sent as it is.
 _join_get_value(v) = _is_list(v) ? join(string.(v), ',') : v
 
 # Split the URL parameters from the multi-value predicates that go in a POST body.
@@ -286,8 +286,7 @@ _items_url(collection::AbstractString, base_url::AbstractString) =
 function _shared_query!(query, properties, bbox, limit, skip_geometry)
     skip_geometry === nothing || push!(query, "skipGeometry" => lowercase(string(skip_geometry)))
     push!(query, "limit" => string(_page_size(limit)))
-    bbox === nothing || isempty(bbox) ||
-        push!(query, "bbox" => bbox isa AbstractString ? String(bbox) : join(string.(bbox), ','))
+    bbox === nothing || isempty(bbox) || push!(query, "bbox" => _join_get_value(bbox))
     properties === nothing || isempty(properties) ||
         push!(query, "properties" => join(string.(properties), ','))
     return query

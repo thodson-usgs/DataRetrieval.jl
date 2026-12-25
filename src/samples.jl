@@ -6,7 +6,7 @@
 # different upstream from the OGC collections, with its own CSV output and parameter
 # names, so it does not use the OGC request or result code.
 
-import .._attach_datetime_columns, .._require_one_of
+import .._attach_datetime_columns, .._missing_for_null, .._narrow, .._require_one_of
 
 const CODE_SERVICES = Set([
     "characteristicgroup",
@@ -103,17 +103,16 @@ function codes(code_service; ssl_check=true)
     reply = _custom_get(string(_samples_url(), "/codeservice/", svc);
                         query_params=["mimeType" => "application/json"],
                         ssl_check=ssl_check)
-    parsed = JSON.parse(reply.body)
-    return _annotated(DataFrame(get(parsed, "data", Any[])), _metadata(reply))
+    df = DataFrame(get(_json_object(reply), "data", Any[]))
+    for name in names(df)
+        df[!, name] = _narrow(_missing_for_null.(df[!, name]))
+    end
+    return _annotated(df, _metadata(reply))
 end
 
 # The CSV a Samples endpoint sends, as a table with identifier columns kept as text.
 function _samples_csv(url::AbstractString, query; ssl_check::Bool)
     reply = _custom_get(url; query_params=query, ssl_check=ssl_check)
-    content_type = something(_header(reply, "Content-Type"), "")
-    occursin("text/html", content_type) && throw(ArgumentError(
-        "Received an HTML page instead of CSV data from the Samples service. " *
-        "This usually means an error page or a service outage; retry later."))
     return _annotated(_read_code_csv(reply.body), _metadata(reply))
 end
 

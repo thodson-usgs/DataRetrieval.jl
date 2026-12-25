@@ -59,6 +59,7 @@ resume!
 partial_results
 completed_chunks
 LinkError
+ResponseError
 PaginationError
 ConfigurationError
 status_code

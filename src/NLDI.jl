@@ -35,7 +35,7 @@ import .._metadata, .._annotated, .._GATEWAY_STATUSES, .._base_url
 import .._custom_get as _transport_get
 
 _custom_get(url; kwargs...) = _transport_get(url; adapter=:nldi, kwargs...)
-import ..HTTPStatusError
+import ..HTTPStatusError, ..ResponseError
 import .._require_one_of, .._require_argument, .._require_together,
        .._require_exactly_one, .._reject_together, .._render_options
 import ..@_public
@@ -68,7 +68,7 @@ const _ORIGIN_HINT = "Navigate from a comid, such as comid=13294314, or from a f
 function _parse_data_sources(catalog)
     if !(catalog isa AbstractVector) ||
        !all(entry -> entry isa AbstractDict && haskey(entry, "source"), catalog)
-        throw(ArgumentError(string(
+        throw(ResponseError(string(
             "The list of data sources that NLDI returned has an unexpected shape: expected ",
             "an array of {\"source\": ..., ...} objects, got ", repr(catalog), ". Try again ",
             "later.")))
@@ -324,13 +324,13 @@ function features_by_data_source(data_source; as_json=false)
                            as_json, "Error getting features for data source '$data_source'")
 end
 
-function _search_basin(feature_source, feature_id)
+function _search_basin(feature_source, feature_id, as_json)
     remedy = "Pass both, such as $_FEATURE_PAIR_EXAMPLE; a basin has no other origin."
     _require_together(["feature_source" => feature_source, "feature_id" => feature_id];
                       context="for find=\"basin\"", remedy=remedy)
     _require_argument("feature_source", feature_source;
                       context="for find=\"basin\"", remedy=remedy)
-    return basin(feature_source, feature_id; as_json=true)
+    return basin(feature_source, feature_id; as_json)
 end
 
 """
@@ -342,8 +342,8 @@ Get the `"features"`, the `"flowlines"` or the `"basin"`, whichever `find` names
 
 This calls [`features`](@ref), [`flowlines`](@ref) or [`basin`](@ref) with the arguments given,
 and `distance` is 50 kilometers for flowlines too. `as_json=true` returns the parsed GeoJSON in
-place of the table. A basin is always the parsed GeoJSON: call `basin` for its table. With `lat`
-and `long`, `find` must be `"features"` and the other arguments are ignored.
+place of the table. With `lat` and `long`, `find` must be `"features"` and the other arguments are
+ignored.
 
 # Examples
 ```julia
@@ -382,7 +382,7 @@ function search(; feature_source=nothing,
     if lat !== nothing
         return features(; lat, long, as_json)
     elseif find == "basin"
-        return _search_basin(feature_source, feature_id)
+        return _search_basin(feature_source, feature_id, as_json)
     elseif find == "flowlines"
         _require_argument("navigation_mode", navigation_mode;
                           context="for find=\"flowlines\"", remedy=_NAVIGATION_MODES_HINT)

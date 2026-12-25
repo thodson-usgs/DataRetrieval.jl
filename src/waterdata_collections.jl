@@ -672,7 +672,7 @@ df, meta = WaterData.queryables("daily")
 function queryables(collection; ssl_check=true)
     reply = _custom_get(string(_ogc_api_url(), "/collections/", collection, "/queryables");
                         ssl_check=ssl_check)
-    body, meta = JSON.parse(reply.body), _metadata(reply)
+    body, meta = _json_object(reply), _metadata(reply)
     props = get(body, "properties", Dict{String,Any}())
     names = sort!(String[String(k) for k in keys(props)])
     field(name, key) = (v = get(props[name], key, nothing); v === nothing ? missing : String(v))

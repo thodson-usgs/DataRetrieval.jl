@@ -28,10 +28,8 @@ those of `Configuration(:ngwmn; ...)`, and the API key is the one that `WaterDat
 """
 module NGWMN
 
-import JSON
-
 import .._ogc_args, .._ogc_request, .._result_mode, .._finalize_ogc, ..OgcDialect, ..OgcColumns,
-       .._refuse_credential_keywords, .._lookup
+       .._refuse_credential_keywords, .._json_object, .._lookup
 import .._plan_ogc, .._ogc_call, ..resume!, .._ngwmn_api_url
 import .._custom_get as _transport_get
 import ..@_public
@@ -115,8 +113,7 @@ end
 function _schema_columns(collection::AbstractString; ssl_check::Bool)
     reply = _custom_get(string(_ngwmn_api_url(), "/collections/", collection, "/schema");
                         ssl_check=ssl_check)
-    payload = JSON.parse(reply.body)
-    return collect(keys(get(payload, "properties", Dict{String,Any}())))
+    return collect(keys(get(_json_object(reply), "properties", Dict{String,Any}())))
 end
 
 # The one path every function goes through: check and prepare the arguments, fetch every page

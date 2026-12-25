@@ -62,9 +62,9 @@ export set_token!, clear_token!
 export Configuration, with_config, load_profile, show_configuration, config_path
 export DataRetrievalError, HTTPError, HTTPStatusError, TransientError, RateLimited,
        ServiceUnavailable, NetworkError, ConnectionError, CertificateError,
-       RequestTooLarge, URLTooLong, Unchunkable, LinkError, PaginationError,
-       ResultTooLarge, ConfigurationError, FanOutInterrupted, QuotaExhausted, ServiceInterrupted, status_code,
-       retry_after, isretryable, Metadata
+       RequestTooLarge, URLTooLong, Unchunkable, LinkError, ResponseError, PaginationError,
+       ResultTooLarge, ConfigurationError, FanOutInterrupted, QuotaExhausted, ServiceInterrupted,
+       status_code, retry_after, isretryable, Metadata
 export resume!, partial_results, completed_chunks
 
 # What every function of the NWIS stub says.

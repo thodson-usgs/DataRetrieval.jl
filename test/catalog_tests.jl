@@ -107,6 +107,14 @@ cat_searches(fake) = [r for r in requests(fake) if startswith(r.url, CAT_SEARCH)
         end
     end
 
+    @testset "a bbox can be the text that the service takes" begin
+        with_fake() do fake
+            queue!(fake, reply(cat_body()); match=CAT_SEARCH)
+            search_items("daily"; bbox="-85.0,38.0,-80.0,42.0")
+            @test query_params(only(requests(fake)))["bbox"] == "-85.0,38.0,-80.0,42.0"
+        end
+    end
+
     @testset "ratings can be selected by location id and agency" begin
         with_fake() do fake
             queue!(fake, reply(cat_body()); match=CAT_SEARCH)

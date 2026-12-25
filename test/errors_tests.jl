@@ -23,7 +23,8 @@ end
 
     @testset "every typed error is a DataRetrievalError" begin
         for T in (HTTPStatusError, RateLimited, ServiceUnavailable, ConnectionError,
-                  CertificateError, URLTooLong, Unchunkable, LinkError, ConfigurationError)
+                  CertificateError, URLTooLong, Unchunkable, LinkError, ResponseError,
+                  ConfigurationError)
             @test T <: DataRetrievalError
             @test T <: Exception
         end
@@ -184,6 +185,55 @@ end
             e = error_from(status; reason="URI Too Long")
             @test e isa URLTooLong && e isa RequestTooLarge
             @test occursin("Modify your query", e.message)
+        end
+    end
+end
+
+@testset "a reply that is not data" begin
+    # Some outages answer 200 with a web page. No service sends one as data, so it is an error
+    # for all of them, and never a table with no rows.
+    site = (; monitoring_location_id="USGS-05427718")
+    calls = ["samples" => () -> WaterData.samples(; site...),
+             "samples_summary" => () -> WaterData.samples_summary(; site...),
+             "codes" => () -> WaterData.codes("states"),
+             "daily" => () -> WaterData.daily(; site...),
+             "stats_por" => () -> WaterData.stats_por(; site...),
+             "search_items" => () -> WaterData.search_items("daily"; site...),
+             "queryables" => () -> WaterData.queryables("daily"),
+             "NGWMN" => () -> NGWMN.sites(; site...),
+             "WQP" => () -> WQP.sites(siteid="USGS-05427718"),
+             "NLDI" => () -> NLDI.flowlines("UM"; comid=13294314),
+             "NWDC" => () -> NWDC.wateruse(model="wu-irrigation-wd", variable="irrwdtot", state="RI")]
+    @testset "a web page, $name" for (name, call) in calls
+        with_fake() do fake
+            queue!(fake, reply("<html>maintenance</html>"; headers=["Content-Type" => "text/html; charset=utf-8"]);
+                   repeat=true)
+            e = try call() catch e e end
+            @test e isa ResponseError && !isretryable(e)
+            @test occursin("web page", e.message) && occursin("https://", e.message)
+            @test length(requests(fake)) == 1
+        end
+    end
+    @testset "a schema that cannot be read, $name" for (name, call) in
+            ("NGWMN" => () -> NGWMN.sites(state="WI"), "WaterData" => () -> WaterData.daily(; site...))
+        for body in ("", "<html>", "[1, 2]")
+            with_fake() do fake
+                queue!(fake, reply(body); match="/schema")
+                queue!(fake, reply("{\"features\": [], \"links\": []}"))
+                @test_throws ResponseError call()
+            end
+        end
+    end
+    documents = ["codes" => () -> WaterData.codes("states"),
+                 "queryables" => () -> WaterData.queryables("daily"),
+                 "ogc_params" => () -> WaterData.ogc_params("daily"),
+                 "ogc_requests" => () -> WaterData.ogc_requests(endpoint="daily")]
+    @testset "JSON that cannot be read, $name" for (name, call) in documents
+        for body in ("", "<html>", "[1, 2]")
+            with_fake() do fake
+                queue!(fake, reply(body))
+                @test_throws ResponseError call()
+            end
         end
     end
 end

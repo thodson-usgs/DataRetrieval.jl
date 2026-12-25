@@ -425,11 +425,6 @@ function _generic_call(service, query_params; legacy=true, ssl_check=true)
     reply = _custom_get(request_url; query_params=query, ssl_check=ssl_check,
                         retry_statuses=_GATEWAY_STATUSES, detail_from=_error_detail)
 
-    content_type = something(_header(reply, "Content-Type"), "")
-    if occursin("text/html", content_type)
-        throw(ArgumentError("The Water Quality Portal returned an HTML page instead of CSV, " *
-                            "which usually means an error at the service. Try again later."))
-    end
     df = _read_code_csv(reply.body)
     svc == "Result" && (df = _attach_datetime_columns(df))
     return _annotated(df, _metadata(reply))

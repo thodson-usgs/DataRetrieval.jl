@@ -151,7 +151,8 @@ ws.parameters.value
 
 A characteristic that the service could not compute, such as an unknown code, has a `value` of
 `missing` and the reason in `msg`, and a warning names it. A response without the outline or
-the list of characteristics throws a [`StreamStatsResponseError`](@ref).
+the list of characteristics throws a [`StreamStatsResponseError`](@ref), and a web page in place
+of a response a [`ResponseError`](@ref DataRetrieval.ResponseError).
 
 SS-Delineate finds the watershed and SS-Hydro computes the characteristics, in one request
 each. The `Metadata` has the URL of the first, the time that both took and the headers of the

@@ -9,7 +9,7 @@
 # concurrently, and a 429 or a 5xx throws a resumable `FanOutInterrupted` instead of being
 # skipped.
 
-import ..Metadata, ..HTTPStatusError, ..LinkError, ..RequestTooLarge
+import ..Metadata, ..HTTPStatusError, ..LinkError, ..RequestTooLarge, ..ResponseError
 import .._read_rdb, .._extract_rdb_comment
 import DataFrames: metadata!
 import ..FanOut, ..resume!
@@ -56,10 +56,11 @@ function _rating_file_path(directory::AbstractString, fid::AbstractString)
 end
 
 # What a download that cannot succeed on retry looks like: the catalog entry is stale
-# (a 4xx on its asset), has no asset, has an unusable ID, or the file is not RDB. These
-# skip one feature. Anything else (a transient failure, a certificate problem, a bad
+# (a 4xx on its asset), has no asset, has an unusable ID, or the file is not RDB (a web
+# page included). These skip one feature. Anything else (a transient failure, a certificate problem, a bad
 # setting, a full disk) affects the whole batch, so it is thrown.
-_skippable(e) = e isa Union{HTTPStatusError,LinkError,RequestTooLarge,ArgumentError}
+_skippable(e) =
+    e isa Union{HTTPStatusError,LinkError,ResponseError,RequestTooLarge,ArgumentError}
 
 # One feature's rating table, or throws. The asset's headers are decided from its own
 # URL, because assets can be on another host than the catalog and must not receive its
@@ -160,7 +161,7 @@ function ratings(; monitoring_location_id=nothing, file_type="exsa", file_path=n
     # One chunk per id chunk: the search. Its result, and every download after it, is
     # resumable.
     search_call = _catalog_fanout(["ratings"], ids, _rating_condition(server_type),
-                                  _catalog_limit(limit), datetime, _catalog_bbox(bbox),
+                                  _catalog_limit(limit), datetime, _join_get_value(bbox),
                                   ssl_check; service="ratings",
                                   remedy="Shorten `time` or `bbox`, or split the call " *
                                          "into several calls.",

@@ -87,9 +87,7 @@ end
 
 # One page: its rows and the cursor (the next-page URL, or `nothing`).
 function _parse_ogc_page(reply, no_paging)
-    parsed = JSON.parse(reply.body)
-    parsed isa AbstractDict || throw(ArgumentError(
-        "expected a JSON object from the OGC API, got $(typeof(parsed))"))
+    parsed = _json_object(reply)
     cursor = no_paging ? nothing : _next_link(parsed, reply.url)
     return _feature_page(parsed), cursor
 end
