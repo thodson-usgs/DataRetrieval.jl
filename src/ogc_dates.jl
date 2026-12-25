@@ -74,6 +74,11 @@ end
 Base.isless(a::_Instant, b::_Instant) = isless((a.seconds, a.micro), (b.seconds, b.micro))
 Base.:-(t::_Instant, p::Period) = _Instant(t.seconds - p, t.micro)
 
+# The start of year 1 stays as it is, because a year 0 is not a date that services read.
+_microsecond_before(t::_Instant) =
+    t.micro > 0 ? _Instant(t.seconds, t.micro - 1) :
+    t.seconds <= DateTime(1) ? t : _Instant(t.seconds - Second(1), 999_999)
+
 # `s` as an instant in UTC (a string without an offset is UTC), or `nothing` when it
 # matches no supported form or is not a real date.
 function _parse_instant(s::AbstractString)
@@ -212,7 +217,8 @@ The result is `nothing` for no filter (`nothing`, or every element blank), a sin
 value, or `"start/end"`. A value with an offset is converted to UTC and written with a
 `Z`; with `date=true` only its UTC date is written. An open end is `".."`, and an open
 start is `open_start`. With `start_excluded=true`, for a service that leaves a value at the
-exact start of an interval out of it, a range of `Date`s starts a microsecond earlier.
+exact start of an interval out of it, an interval starts a microsecond earlier, and a single
+instant is written as the interval that ends at it.
 
 An element that is not blank and cannot be read, more than two elements, a period that is
 not positive, or any other range of dates or times throws an `ArgumentError` that begins
@@ -224,9 +230,9 @@ function _format_api_dates(input; date::Bool=false, name::AbstractString="date i
                            start_excluded::Bool=false)
     items = _date_sides(input; name, durations)
     items === nothing && return nothing
-    start_excluded && input isa AbstractRange{Date} &&
-        (items[1] = _Instant(DateTime(items[1]) - Second(1), 999_999))
     length(items) == 1 && _is_duration(items[1]) && return _format_duration(items[1], name)
+    start_excluded && !_is_open_bound(items[1]) &&
+        (items = Any[_microsecond_before(_to_instant(items[1], name)), items[end]])
     formatted = [_format_instant(x, date, name) for x in items]
     length(formatted) == 2 && formatted[1] == _OPEN_BOUND && (formatted[1] = open_start)
     return join(formatted, '/')

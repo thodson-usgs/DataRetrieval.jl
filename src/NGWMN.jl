@@ -195,8 +195,8 @@ value), `data_provided_by`, `water_depth_below_land_surface_ft`,
 instant, a start and an end (`["2022-01-01", "2024-01-01"]`), either of which can be
 `nothing` for an open end, or a range of days
 (`Date(2022, 1, 1):Day(1):Date(2022, 12, 31)`). The service leaves out a value at the exact
-start of an interval, except that a range of days includes the whole of its first one. It
-does not take durations (`"P7D"`, `Day(7)`).
+start of an interval, so the request starts a microsecond earlier and the result includes
+it. The service does not take durations (`"P7D"`, `Day(7)`).
 
 $_GETTER_ARGUMENTS
 
