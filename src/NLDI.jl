@@ -1,13 +1,29 @@
 """
     module NLDI
 
-Provides functions for retrieving data from the Network Linked Data Index (NLDI) API.
-Includes functions to navigate flowlines (`flowlines`), find upstream/downstream basin 
-boundaries (`basin`), and discover linked features (`features` and `search`).
+The Network Linked Data Index (NLDI): the flowlines of the hydrologic network, and the basins
+and the registered features, such as streamgages, that are linked to it.
 
-**Note:** If you wish to receive spatial features as genuine `GeoDataFrame`s instead 
-of standard Julia `DataFrame`s containing raw GeoJSON geometries, you must add and 
-load `GeoDataFrames.jl` in your environment (`using GeoDataFrames`).
+- [`flowlines`](@ref): the flowlines upstream or downstream of a place.
+- [`basin`](@ref): the basin that drains to a feature.
+- [`features`](@ref): the features along the river, or at a point.
+- [`features_by_data_source`](@ref): every feature of a source.
+- [`search`](@ref): any of the first three.
+
+A place is a feature, named by its source and its id in that source (`"nwissite"` and
+`"USGS-01491000"`), or a flowline, named by its `comid`.
+
+With GeoDataFrames.jl loaded (`using GeoDataFrames`), the `geometry` column of a result holds
+geometries, and the table has their CRS (EPSG:4326) as metadata. Without it, the column holds
+GeoJSON objects.
+
+# Examples
+```julia
+using DataRetrieval, GeoDataFrames
+
+outline, _ = NLDI.basin("nwissite", "USGS-01491000")
+river, _ = NLDI.flowlines("UM"; feature_source="nwissite", feature_id="USGS-01491000")
+```
 """
 module NLDI
 
@@ -38,10 +54,10 @@ const NAVIGATION_MODES = ("UM", "DM", "UT", "DD")
 const AVAILABLE_DATA_SOURCES = Ref{Union{Nothing, Vector{String}}}(nothing)
 
 const _NAVIGATION_MODES_HINT = string("Pass one of ", _render_options(NAVIGATION_MODES), ".")
+const _FEATURE_PAIR_EXAMPLE = "feature_source=\"WQP\", feature_id=\"USGS-01031500\""
 # Shared by the conflict check and the nothing-supplied check, so both offer the same remedy.
-const _ORIGIN_HINT = "Navigate from a comid, e.g. comid=13294314, or from a " *
-                     "feature_source/feature_id pair -- not both"
-const _FEATURE_PAIR_EXAMPLE = "feature_source='WQP', feature_id='USGS-01031500'"
+const _ORIGIN_HINT = "Navigate from a comid, such as comid=13294314, or from a feature, such " *
+                     "as $_FEATURE_PAIR_EXAMPLE, and not from both."
 
 # ---------------------------------------------------------------------------
 # Data sources and argument checks
@@ -53,9 +69,9 @@ function _parse_data_sources(catalog)
     if !(catalog isa AbstractVector) ||
        !all(entry -> entry isa AbstractDict && haskey(entry, "source"), catalog)
         throw(ArgumentError(string(
-            "NLDI data-source catalog returned an unexpected shape; expected a list of ",
-            "{\"source\": ..., ...} objects, got: ", repr(catalog), ". The service ",
-            "returned an unexpected body -- retry later.")))
+            "The list of data sources that NLDI returned has an unexpected shape: expected ",
+            "an array of {\"source\": ..., ...} objects, got ", repr(catalog), ". Try again ",
+            "later.")))
     end
     return String[string(entry["source"]) for entry in catalog]
 end
@@ -83,18 +99,18 @@ end
 # A feature origin is a comid, or a feature_source with its feature_id: exactly one.
 function _validate_feature_source_comid(feature_source, feature_id, comid)
     if comid !== nothing
-        # Half a pair beside a comid is a conflict, not a missing argument: completing
-        # the pair would only raise the conflict next.
+        # Half a pair beside a comid is a conflict, not a missing argument: with the whole
+        # pair the call would fail with the conflict.
         _reject_together(["comid" => comid, "feature_source" => feature_source,
                           "feature_id" => feature_id];
-                         context="they name different origins", remedy="$_ORIGIN_HINT.")
+                         context="they name different origins", remedy=_ORIGIN_HINT)
     end
     _require_together(["feature_source" => feature_source, "feature_id" => feature_id];
                       context="to name one feature between them",
-                      remedy="Pass both, e.g. $_FEATURE_PAIR_EXAMPLE.")
+                      remedy="Pass both, such as $_FEATURE_PAIR_EXAMPLE.")
     _require_exactly_one(["comid" => comid, "feature_source" => feature_source];
                          context="as the origin to navigate from",
-                         remedy="$_ORIGIN_HINT, and not neither.")
+                         remedy=_ORIGIN_HINT)
     return nothing
 end
 
@@ -114,15 +130,40 @@ end
 
 """
     flowlines(navigation_mode; distance=5, feature_source=nothing, feature_id=nothing,
-              comid=nothing, stop_comid=nothing, trim_start=false, as_json=false)
+              comid=nothing, stop_comid=nothing, trim_start=false,
+              as_json=false) -> (DataFrame, Metadata)
 
-Flowlines of a navigation, from either a `comid` or a `feature_source` with its
-`feature_id`. `navigation_mode` is one of `"UM"`, `"DM"`, `"UT"` or `"DD"`; `distance`
-is in kilometers. Returns `(frame, metadata)`: a `DataFrame` (a `GeoDataFrame` when
-GeoDataFrames is loaded), or the parsed JSON when `as_json=true`.
+Get the flowlines upstream or downstream of a feature or a flowline.
 
-The arguments are checked before any request, and an unusable combination throws an
-`ArgumentError` that names the argument to add or drop.
+`navigation_mode` is the direction: `"UM"` is upstream on the main stem, `"UT"` upstream with
+the tributaries, `"DM"` downstream on the main stem and `"DD"` downstream with the diversions.
+The start is either a `comid` or a `feature_source` with its `feature_id`.
+
+# Arguments
+- `distance`: how far to follow the river, in kilometers.
+- `stop_comid`: the flowline to stop at.
+- `trim_start`: `true` cuts the first flowline at the feature.
+- `as_json`: `true` returns the parsed GeoJSON in place of the table.
+
+A combination of arguments that cannot be used throws an `ArgumentError` that names the
+argument to add or drop.
+
+# Examples
+```julia
+df, meta = NLDI.flowlines("UM"; feature_source="nwissite", feature_id="USGS-01491000",
+                          distance=50)
+df, meta = NLDI.flowlines("DM"; comid=13294314)
+```
+
+# Extended help
+
+The table has a row for each flowline, with its `nhdplus_comid` and `geometry`. With
+GeoDataFrames.jl loaded, `geometry` holds geometries and the table has their CRS (EPSG:4326)
+as metadata. Without it, `geometry` holds GeoJSON objects, there are also the columns
+`geometry_type`, `coordinates` and `feature_type`, and one warning in the session says so.
+
+The first call that names a source reads the list of sources from the service, to check the
+name.
 """
 function flowlines(navigation_mode;
                    distance=5,
@@ -146,21 +187,31 @@ function flowlines(navigation_mode;
 end
 
 """
-    basin(feature_source, feature_id; simplified=true, split_catchment=false, as_json=false)
+    basin(feature_source, feature_id; simplified=true, split_catchment=false,
+          as_json=false) -> (DataFrame, Metadata)
 
-The aggregated basin draining to a feature, as a polygon. Returns `(frame, metadata)`
-as [`flowlines`](@ref) does.
+Get the basin that drains to a feature, as a polygon.
+
+`simplified` asks the service for a simplified outline, and `split_catchment` for one that
+splits the catchment at the feature. The table and `as_json` are as for [`flowlines`](@ref).
+
+# Examples
+```julia
+df, meta = NLDI.basin("nwissite", "USGS-01491000")
+```
 """
 function basin(feature_source, feature_id;
                simplified=true,
                split_catchment=false,
                as_json=false)
     _require_argument("feature_source", feature_source;
-                      remedy="Pass the source of the feature, e.g. feature_source='WQP'.")
+                      remedy="Pass the source and the id of the feature, such as " *
+                             "NLDI.basin(\"WQP\", \"USGS-01031500\").")
     _validate_data_source(feature_source; name="feature source")
     _require_argument("feature_id", feature_id === nothing || isempty(string(feature_id)) ? nothing : feature_id;
                       context="to identify the $feature_source feature the basin drains to",
-                      remedy="Pass the id in its source's format, e.g. feature_id='USGS-01031500'.")
+                      remedy="Pass the id as its source writes it, such as " *
+                             "NLDI.basin(\"WQP\", \"USGS-01031500\").")
     url = string(_api_base(), "/", feature_source, "/", feature_id, "/basin")
     query = Pair{String,String}["simplified" => lowercase(string(simplified)),
                                 "splitCatchment" => lowercase(string(split_catchment))]
@@ -173,14 +224,14 @@ function _features_request(; data_source, navigation_mode, distance, feature_sou
                            feature_id, comid, lat, long, stop_comid)
     _require_together(["lat" => lat, "long" => long];
                       context="to navigate from a point",
-                      remedy="Pass both, e.g. lat=43.087, long=-89.509.")
+                      remedy="Pass both, such as lat=43.087, long=-89.509.")
     if lat !== nothing
         # The pair is one origin, so it enters the conflict check as one entry.
         _reject_together(["lat/long" => lat, "comid" => comid,
                           "feature_source" => feature_source, "feature_id" => feature_id];
                          context="each names a different origin to navigate from",
-                         remedy="Navigate from a point (lat and long), a comid, or a " *
-                                "feature_source/feature_id pair -- one origin per call.")
+                         remedy="Navigate from a point (lat and long), a comid, or a feature " *
+                                "(feature_source and feature_id): one origin per call.")
         return string(_api_base(), "/comid/position"),
                Pair{String,String}["coords" => string("POINT(", long, " ", lat, ")")]
     end
@@ -204,10 +255,11 @@ function _features_request(; data_source, navigation_mode, distance, feature_sou
     # The navigation's tail is the data source. A missing one would be written into
     # the path as "nothing", and the service answers 200 with no features.
     _require_argument("data_source", data_source;
-                      context="when navigation_mode is given -- it names which features " *
-                              "to return along the navigation",
-                      remedy="Pass the source of the features, e.g. data_source='nwissite'. " *
-                             "For the flowlines themselves call flowlines() instead.")
+                      context="when navigation_mode is given, to name which features to " *
+                              "return along the navigation",
+                      remedy="Pass the source of the features, such as " *
+                             "data_source=\"nwissite\". For the flowlines themselves, call " *
+                             "NLDI.flowlines.")
     url, query = _navigation_request(; feature_source, feature_id, comid,
                                      navigation_mode=mode, distance, tail=data_source)
     stop_comid === nothing || push!(query, "stopComid" => string(stop_comid))
@@ -217,13 +269,25 @@ end
 """
     features(; data_source=nothing, navigation_mode=nothing, distance=50,
              feature_source=nothing, feature_id=nothing, comid=nothing, lat=nothing,
-             long=nothing, stop_comid=nothing, as_json=false)
+             long=nothing, stop_comid=nothing, as_json=false) -> (DataFrame, Metadata)
 
-Features registered with NLDI. The origin is a `feature_source` with its `feature_id`, a
-`comid`, or a point (`lat` and `long`): one per call. From a `feature_source` alone the
-result is that feature. With a `navigation_mode`, it is the features of `data_source` found
-along the navigation within `distance` kilometers. A `comid` needs a `navigation_mode`
-and a `data_source`. Returns `(frame, metadata)` as [`flowlines`](@ref) does.
+Get the features of a source along the river, one feature, or the feature at a point.
+
+- With a `navigation_mode` (see [`flowlines`](@ref)) and a `data_source`, such as `"nwissite"`
+  or `"huc12pp"`: the features of that source along the river within `distance` kilometers.
+  The start is a `comid`, or a `feature_source` with its `feature_id`, and `stop_comid` is the
+  flowline to stop at.
+- With only a `feature_source` and its `feature_id`: that feature.
+- With `lat` and `long`: the feature at the point. The navigation arguments are not used.
+
+The table and `as_json` are as for [`flowlines`](@ref).
+
+# Examples
+```julia
+df, meta = NLDI.features(; feature_source="WQP", feature_id="USGS-01031500",
+                         navigation_mode="UM", data_source="nwissite")
+df, meta = NLDI.features(; lat=43.087, long=-89.509)
+```
 """
 function features(; data_source=nothing,
                   navigation_mode=nothing,
@@ -241,10 +305,17 @@ function features(; data_source=nothing,
 end
 
 """
-    features_by_data_source(data_source; as_json=false)
+    features_by_data_source(data_source; as_json=false) -> (DataFrame, Metadata)
 
-Every feature of `data_source`, as points in WGS84. Some sources are large and the
-service may time out on them. Returns `(frame, metadata)` as [`flowlines`](@ref) does.
+Get every feature of `data_source`, as points in WGS84.
+
+Some sources are large, and the service can time out on them: `"nwissite"` returns every NWIS
+site nationwide. The table and `as_json` are as for [`flowlines`](@ref).
+
+# Examples
+```julia
+df, meta = NLDI.features_by_data_source("vigil")
+```
 """
 function features_by_data_source(data_source; as_json=false)
     _require_argument("data_source", data_source)
@@ -254,23 +325,30 @@ function features_by_data_source(data_source; as_json=false)
 end
 
 function _search_basin(feature_source, feature_id)
-    remedy = "Pass both, e.g. $_FEATURE_PAIR_EXAMPLE; a basin has no other origin."
+    remedy = "Pass both, such as $_FEATURE_PAIR_EXAMPLE; a basin has no other origin."
     _require_together(["feature_source" => feature_source, "feature_id" => feature_id];
-                      context="for find='basin'", remedy=remedy)
+                      context="for find=\"basin\"", remedy=remedy)
     _require_argument("feature_source", feature_source;
-                      context="for find='basin'", remedy=remedy)
+                      context="for find=\"basin\"", remedy=remedy)
     return basin(feature_source, feature_id; as_json=true)
 end
 
 """
     search(; feature_source=nothing, feature_id=nothing, navigation_mode=nothing,
            data_source=nothing, find="features", comid=nothing, lat=nothing, long=nothing,
-           distance=50, as_json=false)
+           distance=50, as_json=false) -> (DataFrame, Metadata)
 
-Search NLDI for `find` (`"features"`, `"flowlines"` or `"basin"`) and return
-`(result, metadata)`. Calls [`features`](@ref), [`flowlines`](@ref) or [`basin`](@ref)
-with the matching arguments; `distance` defaults to 50 km for all of them. Set
-`as_json=true` for the parsed JSON instead of a frame.
+Get the `"features"`, the `"flowlines"` or the `"basin"`, whichever `find` names.
+
+This calls [`features`](@ref), [`flowlines`](@ref) or [`basin`](@ref) with the arguments given,
+and `distance` is 50 kilometers for flowlines too. `as_json=true` returns the parsed GeoJSON in
+place of the table. A basin is always the parsed GeoJSON: call `basin` for its table. With `lat`
+and `long`, `find` must be `"features"` and the other arguments are ignored.
+
+# Examples
+```julia
+df, meta = NLDI.search(; comid=13294314, navigation_mode="UM", find="flowlines")
+```
 """
 function search(; feature_source=nothing,
                 feature_id=nothing,
@@ -284,21 +362,21 @@ function search(; feature_source=nothing,
                 as_json=false)
     _require_together(["lat" => lat, "long" => long];
                       context="to search from a point",
-                      remedy="Pass both, e.g. lat=43.087, long=-89.509.")
+                      remedy="Pass both, such as lat=43.087, long=-89.509.")
     find = lowercase(string(find))
     _require_one_of(find, ("basin", "flowlines", "features"); name="find")
     if lat !== nothing && find != "features"
         throw(ArgumentError(string(
-            "find='", find, "' cannot be combined with lat/long -- a point origin ",
-            "resolves to features only. Pass find='features' to keep the point origin, ",
-            "or drop lat and long and pass the origin ", find, " takes: feature_source ",
-            "and feature_id", find == "flowlines" ? " or comid" : "", ".")))
+            "find=", repr(find), " cannot be combined with lat and long, which find only ",
+            "features. Pass find=\"features\" to keep the point, or drop lat ",
+            "and long and pass feature_source and feature_id",
+            find == "flowlines" ? ", or comid" : "", ".")))
     end
     if comid !== nothing && find == "basin"
         throw(ArgumentError(
-            "find='basin' cannot be combined with comid -- a basin is looked up by " *
-            "feature, not by flowline. Pass feature_source and feature_id instead, or " *
-            "keep comid and pass find='flowlines' or find='features'."))
+            "find=\"basin\" cannot be combined with comid, because a basin is found from a " *
+            "feature and not from a flowline. Pass feature_source and feature_id instead, or " *
+            "keep comid and pass find=\"flowlines\" or find=\"features\"."))
     end
 
     if lat !== nothing
@@ -307,7 +385,7 @@ function search(; feature_source=nothing,
         return _search_basin(feature_source, feature_id)
     elseif find == "flowlines"
         _require_argument("navigation_mode", navigation_mode;
-                          context="for find='flowlines'", remedy=_NAVIGATION_MODES_HINT)
+                          context="for find=\"flowlines\"", remedy=_NAVIGATION_MODES_HINT)
         return flowlines(navigation_mode; distance, feature_source, feature_id, comid, as_json)
     end
     return features(; data_source, navigation_mode, distance, feature_source, feature_id,
@@ -333,7 +411,6 @@ function _query_nldi(url, query, what="")
     parsed = try
         JSON.parse(String(reply.body))
     catch e
-        # JSON.jl reports bad input as an ArgumentError (1.x) or an ErrorException (0.21).
         e isa Union{ArgumentError, ErrorException} || rethrow()
         Dict{String, Any}()
     end
@@ -358,7 +435,6 @@ function _features_to_df(feature_collection)
         for (k, v) in props
             row_dict[Symbol(replace(String(k), "-" => "_"))] = v
         end
-        # Include specific GeoJSON fields expected by tests
         row_dict[:geometry] = geom
         row_dict[:geometry_type] = get(geom, "type", missing)
         row_dict[:coordinates] = get(geom, "coordinates", missing)
@@ -382,12 +458,14 @@ function _features_to_df(feature_collection)
     return _to_geodataframe_fallback(feature_collection, fallback_df)
 end
 
-# Fallback hook for GeoDataFrames extension
+# Without GeoDataFrames: the table as it is, and one warning in the session.
 const _WARNED_GEODATAFRAMES = Ref{Bool}(false)
 
 function _to_geodataframe_fallback(feature_collection, fallback_df)
     if !_WARNED_GEODATAFRAMES[]
-        @warn "GeoDataFrames.jl is not loaded. NLDI spatial features are being returned as standard DataFrames with raw GeoJSON geometries. To receive true GeoDataFrames, run `import Pkg; Pkg.add(\"GeoDataFrames\")` and `using GeoDataFrames`."
+        @warn "GeoDataFrames.jl is not loaded, so the geometry column holds GeoJSON objects. " *
+              "To get geometries with a CRS, add GeoDataFrames, run `using GeoDataFrames` " *
+              "and repeat the call."
         _WARNED_GEODATAFRAMES[] = true
     end
     return fallback_df

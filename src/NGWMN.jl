@@ -1,19 +1,30 @@
 """
     module NGWMN
 
-Retrieve data from the National Ground-Water Monitoring Network (NGWMN): monitoring
-locations (`sites`), water levels (`water_level`), lithology (`lithology`), well
-construction (`well_construction`) and data providers (`providers`).
+The National Ground-Water Monitoring Network (NGWMN): the monitoring locations of many
+agencies, and their water levels, lithology and well construction.
 
-NGWMN is its own OGC API on the Water Data host, and the functions go through the same
-request, paging, chunking and result code as `WaterData`. What differs is passed in: its
-base URL, how it reads a list and a time range, and which result columns are times and
-numbers. A query of many locations is split and fetched concurrently, and can be resumed,
-as for `WaterData`. The `NGWMN` settings of the configuration apply
-(`Configuration(:ngwmn; ...)`); the API key is the one Water Data uses.
+- [`sites`](@ref): monitoring locations, with their agency, position and aquifer.
+- [`water_level`](@ref): water levels.
+- [`lithology`](@ref): the geologic materials logged at a location.
+- [`well_construction`](@ref): the casing and screens of a well.
+- [`providers`](@ref): the organizations that contribute.
 
-NGWMN aggregates monitoring locations from many agencies, so a `monitoring_location_id`
-has other agency prefixes besides `USGS-` (`MBMG-102486`, `AKDNR-535134236016630`).
+A `monitoring_location_id` starts with the code of its agency, which is not always USGS:
+`"USGS-272838082142201"`, `"MBMG-102486"`.
+
+# Examples
+```julia
+wells, _ = NGWMN.sites(state="Wisconsin")
+levels, _ = NGWMN.water_level(monitoring_location_id="USGS-272838082142201",
+                              datetime=["2022-01-01", "2024-01-01"])
+```
+
+# Extended help
+
+A query too long for one request is split, and its parts are fetched concurrently and joined. If
+a rate limit or a server error stops it, [`resume!`](@ref) fetches the rest. The settings are
+those of `Configuration(:ngwmn; ...)`, and the API key is the one that `WaterData` uses.
 """
 module NGWMN
 
@@ -54,14 +65,14 @@ const _OUTPUT_ID = "id"
 
 # The `state` argument is one name for the filter each collection takes: `sites` filters on
 # the full `state_name` and `providers` on the postal `state`. This exists only for that
-# asymmetry. The live monitor `state_queryables_still_diverge_upstream` fails if the API
-# unifies them, and the rule can then go.
+# asymmetry. A live test (`ngwmn_state_queryables_check`) fails if the API unifies them, and
+# the rule can then go.
 const _STATE_RULES = Dict(
     "sites" => (to="name", into="state_name", reject=()),
     "providers" => (to="postal", into="state", reject=()),
 )
 
-# The filters of each collection (its queryables) as the Python getters take them.
+# The filters that the functions take, from the queryables of each collection.
 const _SITE_FILTERS = ("monitoring_location_id", "agency_code", "monitoring_location_number",
     "altitude", "national_aquifer_code", "national_aquifer_description", "country_code",
     "country_name", "state", "county_name", "aquifer_name", "site_type", "aquifer_type_code",
@@ -135,28 +146,21 @@ function _ngwmn_get(collection::AbstractString, function_name::AbstractString;
 end
 
 const _GETTER_ARGUMENTS = """
-Every filter is a keyword argument named as in the service. A list of values is sent as one
-comma-joined value and returns the rows of each. A `monitoring_location_id` is
-`AGENCY-ID`, as in `"USGS-423114090161101"` or `"MBMG-102486"`; the agency is not always
-USGS. A query too long for one request is split, fetched concurrently and joined (see
-[`WaterData.daily`](@ref DataRetrieval.WaterData.daily) and the configuration guide); `with_config(Configuration(:ngwmn;
-target_chunks=8))` splits one that would fit.
+Each filter is a keyword argument, and a vector of values returns the rows of each one.
 
-- `properties`: the columns to return, in order. `"id"` is the service's feature id.
-- `limit`: rows in each page. Paging follows the service's `next` links to the end.
+# Arguments
+- `properties`: the columns to return, in order. `"id"` is the id that the service gives the
+  row.
+- `limit`: the rows in each page, at most 50,000, which is the default. Every page is fetched.
 - `convert_type`: `false` returns the times and numbers as the service sent them.
-- `ssl_check`: `false` skips certificate checks (it warns).
-
-Returns a `DataFrame` and a `Metadata`. The request URL is on the table too, as
-`metadata(df, "url")`.
+- `ssl_check`: `false` skips the check of the server's certificate, with a warning.
 """
 
 """
-    sites(; kwargs...)
+    sites(; kwargs...) -> (DataFrame, Metadata)
 
-Get NGWMN monitoring-location metadata: each site's identifier, responsible agency,
-location, aquifer, and whether it is in the network's water-quality (`qw_*`) and
-water-level (`wl_*`) sub-networks.
+Get the monitoring locations of the network: the id, agency, position and aquifer of each, and
+whether it is in the water-quality (`qw_*`) and water-level (`wl_*`) sub-networks.
 
 Filters: `monitoring_location_id`, `agency_code`, `monitoring_location_number`,
 `altitude`, `national_aquifer_code`, `national_aquifer_description`, `country_code`,
@@ -164,59 +168,64 @@ Filters: `monitoring_location_id`, `agency_code`, `monitoring_location_number`,
 and the `qw_` and `wl_` flags `sys_name`, `sn_flag`, `baseline_flag`, `well_chars`,
 `well_type` and `well_purpose`.
 
-`state` is a full name (`"Wisconsin"`), a postal code (`"WI"`) or a FIPS code (`"55"`), as for
-`WaterData`, and is sent as the service's `state_name`. `skip_geometry=true` leaves out the
-geometry column, and `bbox=[west, south, east, north]` selects by location. Without
-`GeoDataFrames` loaded, `geometry` holds each site's GeoJSON coordinate list; with it,
-GeoInterface geometries (CRS EPSG:4326).
+`state` is a name (`"Wisconsin"`), a postal code (`"WI"`) or a FIPS code (`"55"`).
+`bbox=[west, south, east, north]` selects by position, in degrees.
+
+The `geometry` column holds coordinates, `[longitude, latitude]`. With GeoDataFrames.jl loaded
+it holds points, and the table has their CRS (EPSG:4326) as metadata. `skip_geometry=true`
+leaves the column out.
 
 $_GETTER_ARGUMENTS
-
+# Examples
 ```julia
 df, meta = NGWMN.sites(state="Wisconsin")
-df, meta = NGWMN.sites(monitoring_location_id=["USGS-423114090161101", "MBMG-102486"],
+df, meta = NGWMN.sites(monitoring_location_id=["USGS-272838082142201", "MBMG-102486"],
                        skip_geometry=true)
 ```
 """
 sites(; kwargs...) = _ngwmn_get("sites", "sites"; kwargs...)
 
 """
-    water_level(; kwargs...)
+    water_level(; kwargs...) -> (DataFrame, Metadata)
 
-Get NGWMN water-level observations, one row per measurement. `sample_time` is a UTC
-`DateTime`: a well read on both sides of a daylight-saving change has two offsets in the
-service's answer, and each is converted. The depth and level columns are `Float64`, and
-rows are sorted by `sample_time`.
+Get water levels, with a row for each measurement, sorted by `sample_time`.
+
+`sample_time` is a `DateTime` in UTC, and the depths and levels are `Float64`, in feet.
 
 Filters: `monitoring_location_id`, `monitoring_location_obs_number`, `sample_time` (an exact
 value), `data_provided_by`, `water_depth_below_land_surface_ft`,
 `water_level_above_site_datum_ft`, `monitoring_location_vertical_datum`,
-`water_level_above_navd88_ft` and `datetime`. For a range of times use `datetime`: an
-instant, a start and an end (`["2022-01-01", "2024-01-01"]`), either of which can be
-`nothing` for an open end, or a range of days
-(`Date(2022, 1, 1):Day(1):Date(2022, 12, 31)`). The service leaves out a value at the exact
-start of an interval, so the request starts a microsecond earlier and the result includes
-it. The service does not take durations (`"P7D"`, `Day(7)`).
+`water_level_above_navd88_ft` and `datetime`.
+
+`datetime` is an instant, a start and an end (`["2022-01-01", "2024-01-01"]`), either of which
+can be `nothing` for no limit, or a range of days
+(`Date(2022, 1, 1):Day(1):Date(2022, 12, 31)`). The service does not take a duration, such as
+`Day(7)`.
 
 $_GETTER_ARGUMENTS
-
+# Examples
 ```julia
 df, meta = NGWMN.water_level(monitoring_location_id="USGS-272838082142201",
                              datetime=["2022-01-01", "2024-01-01"])
 ```
+
+# Extended help
+
+The service leaves out a value at the exact start of an interval, so the request starts a
+microsecond earlier, and the result has that value.
 """
 water_level(; kwargs...) = _ngwmn_get("waterLevelObs", "water_level"; kwargs...)
 
 """
-    lithology(; kwargs...)
+    lithology(; kwargs...) -> (DataFrame, Metadata)
 
-Get NGWMN lithology observations: the geologic materials logged at a monitoring location,
-one row per logged interval, with depths and controlled lithology concepts.
+Get the geologic materials logged at a monitoring location, with a row for each interval of
+depth.
 
 Filters: `monitoring_location_id` and `monitoring_location_obs_number`.
 
 $_GETTER_ARGUMENTS
-
+# Examples
 ```julia
 df, meta = NGWMN.lithology(monitoring_location_id="AKDNR-535134236016630")
 ```
@@ -224,15 +233,15 @@ df, meta = NGWMN.lithology(monitoring_location_id="AKDNR-535134236016630")
 lithology(; kwargs...) = _ngwmn_get("lithologyObs", "lithology"; kwargs...)
 
 """
-    well_construction(; kwargs...)
+    well_construction(; kwargs...) -> (DataFrame, Metadata)
 
-Get NGWMN well-construction observations: a well's casing, screens and similar elements,
-one row each, with depth intervals, materials and diameters.
+Get the construction of a well, with a row for each casing, screen or similar element and its
+depths, material and diameter.
 
 Filters: `monitoring_location_id`, `monitoring_location_obs_number` and `material`.
 
 $_GETTER_ARGUMENTS
-
+# Examples
 ```julia
 df, meta = NGWMN.well_construction(monitoring_location_id="USGS-272838082142201")
 ```
@@ -240,16 +249,15 @@ df, meta = NGWMN.well_construction(monitoring_location_id="USGS-272838082142201"
 well_construction(; kwargs...) = _ngwmn_get("constructionObs", "well_construction"; kwargs...)
 
 """
-    providers(; kwargs...)
+    providers(; kwargs...) -> (DataFrame, Metadata)
 
-Get NGWMN data-provider records: the organizations that contribute data to the network.
+Get the organizations that contribute data to the network.
 
-Filters: `state`, `agency_code` and `organization_type` (`"NWIS"`). `state` is a full name,
-a postal code or a FIPS code, and is sent as the service's postal `state`. Give one state at
-a time: the service returns no records for a list of states.
+Filters: `state`, `agency_code` and `organization_type` (`"NWIS"`). `state` is a name, a postal
+code or a FIPS code. Pass one state in a call: the service returns no rows for several.
 
 $_GETTER_ARGUMENTS
-
+# Examples
 ```julia
 df, meta = NGWMN.providers(state="WI")
 df, meta = NGWMN.providers(organization_type="NWIS", state="Wisconsin")

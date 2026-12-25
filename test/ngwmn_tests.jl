@@ -1,8 +1,6 @@
-# The NGWMN getters. Ported from python-dataretrieval's ngwmn_test.py (main, and #505 for the
-# mixed-offset test). Python mocks minimal FeatureCollections shaped like the real service, with
-# two features per collection and the real property names and value types; the fake HTTP
-# seam serves the same fixtures here, copied from that file. `test_state_queryables_still_
-# diverge_upstream` is live and is in live_queries.jl.
+# The NGWMN functions. Ported from python-dataretrieval's ngwmn_test.py. The fake HTTP seam
+# serves the FeatureCollections of that file: two features per collection, with the property
+# names and value types of the service.
 
 const NG_SITE = "USGS-272838082142201"
 const NG_LITH_SITE = "AKDNR-535134236016630"
@@ -188,7 +186,7 @@ ng_items(fake, collection=nothing) = [r for r in requests(fake) if occursin("/it
 
     @testset "a well read on both sides of a daylight-saving change returns UTC times" begin
         # The values are copied from the real response for CODWR-1, whose readings switch
-        # between -06:00 and -07:00 (python-dataretrieval #505).
+        # between -06:00 and -07:00.
         site = "CODWR-1"
         observations = [("1983-09-22T00:00:00-06:00", "38.99"),
                         ("1983-11-11T00:00:00-07:00", "39.78"),

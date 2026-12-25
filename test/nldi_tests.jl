@@ -1,7 +1,5 @@
-# Testing the NLDI functions
-#
-# Fixtures `nldi_get_*.json` are copied from python-dataretrieval `tests/data` at the
-# pinned main (4040722); `nldi_basin.json` and the other `nldi_*.json` predate them.
+# Testing the NLDI functions. The fixtures `nldi_get_*.json` are from python-dataretrieval's
+# `tests/data`.
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Offline parsing tests — deterministic, no network required
@@ -235,7 +233,7 @@ end
     @testset "get_features rejects ambiguous origins" begin
     for (kwargs, problem, remedy) in [
         ((; lat=43.087), "lat and long must be given together",
-         "Pass both, e.g. lat=43.087, long=-89.509."),
+         "Pass both, such as lat=43.087, long=-89.509."),
         ((; lat=43.087, long=-89.509, comid=13294314),
          "lat/long and comid cannot be combined", "one origin per call"),
         ((; lat=43.087, long=-89.509, feature_source="WQP"),
@@ -271,14 +269,14 @@ end
 
     @testset "search for a basin names the missing half" begin
     for (kwargs, problem) in [
-        ((;), "feature_source is required for find='basin'"),
+        ((;), "feature_source is required for find=\"basin\""),
         ((; feature_source="WQP"), "feature_source and feature_id must be given together"),
         ((; feature_id="USGS-01031500"), "must be given together"),
     ]
         with_nldi(; sources=false) do fake
             msg = nldi_message(() -> NLDI.search(; find="basin", kwargs...))
             @test occursin(problem, msg)
-            @test occursin("feature_source='WQP', feature_id='USGS-01031500'", msg)
+            @test occursin("feature_source=\"WQP\", feature_id=\"USGS-01031500\"", msg)
             @test isempty(requests(fake))
         end
     end
@@ -315,7 +313,7 @@ end
         with_nldi() do fake
             msg = nldi_message(() -> NLDI.features(; kwargs...))
             @test occursin("data_source is required", msg)
-            @test occursin("data_source='nwissite'", msg)
+            @test occursin("data_source=\"nwissite\"", msg)
             @test !any(u -> occursin("/navigation/", u), nldi_requests(fake))
         end
     end
@@ -330,14 +328,15 @@ end
 
     @testset "search rejects a basin lookup by comid" begin
         msg = nldi_message(() -> NLDI.search(find="basin", comid=13294314))
-        @test occursin("find='basin' cannot be combined with comid", msg)
+        @test occursin("find=\"basin\" cannot be combined with comid", msg)
         @test occursin("feature_source", msg)
-        @test occursin("find='flowlines'", msg)
+        @test occursin("find=\"flowlines\"", msg)
     end
 
     @testset "other argument errors" begin
         @test occursin("Invalid find", nldi_message(() -> NLDI.search(find="bad")))
-        @test occursin("lat/long", nldi_message(() -> NLDI.search(find="basin", lat=1.0, long=2.0)))
+        @test occursin("find=\"basin\" cannot be combined with lat and long",
+                       nldi_message(() -> NLDI.search(find="basin", lat=1.0, long=2.0)))
         @test occursin("must be given together",
                        nldi_message(() -> NLDI.features(feature_source="WQP")))
         @test occursin("cannot be combined", nldi_message(() ->

@@ -11,12 +11,10 @@
 #   _attach_datetime_columns(df)     add `<prefix>DateTime` for each triplet in `df`
 #   _format_datetime(df, d, t, z)    add one `datetime` column from three named columns
 #
-# Times are UTC `DateTime` with no zone attached, and date-only values are `Date`.
-# python-dataretrieval keeps a column's single UTC offset on its timestamps instead;
-# this package converts to UTC, so two columns from different places line up.
+# Times are UTC `DateTime` with no zone attached, so that columns from different places
+# agree, and date-only values are `Date`.
 #
-# Ported from python-dataretrieval's `ogc/shaping.py` (`_parse_datetimes`, with the
-# mixed-offset rule of PR #505), `codes/timezones.py` and `_wqx.py`.
+# Ported from python-dataretrieval's `ogc/shaping.py`, `codes/timezones.py` and `_wqx.py`.
 
 import DataFrames: AbstractDataFrame
 
@@ -185,8 +183,7 @@ Type the column `raw` (called `name`) as times, reading each value as ISO 8601.
   date being midnight, and an empty column is of this kind.
 - A value with an offset is converted to UTC (`12:00-05:00` is `17:00`).
 - If some values have an offset and others do not, the ones without are read as UTC and
-  counted in a warning, because a local time read this way is wrong by its offset
-  (python-dataretrieval PR #505).
+  counted in a warning, because a local time read this way is wrong by its offset.
 - A missing value, `nothing` or an empty string is `missing`. A value present but not a
   time is `missing` too, and a warning gives the count so it cannot be mistaken for a gap.
 """
@@ -225,7 +222,7 @@ end
 
 # The zone abbreviations a service writes beside a local time, grouped by UTC offset
 # (`±HHMM`). Several abbreviations name more than one zone worldwide, so the table
-# follows the code lists the services draw from rather than common usage:
+# follows the code lists that the services use:
 #
 #   - the WQX TimeZone domain, used by the Water Quality Portal
 #     (test/fixtures/wqx_timezones.csv), and
@@ -297,7 +294,7 @@ end
 
 The UTC offset, in minutes east of UTC, of the zone abbreviation `code` as the USGS
 Samples database and the Water Quality Portal write it (`"PST"` is `-480`, `"ZP-11"` is
-`-660`). `nothing` for a code in neither service's list, and for a missing value.
+`-660`). `nothing` for a code that is not in `_ZONE_TABLE`, and for a missing value.
 Case matters (`"ChST"`), surrounding blanks do not.
 """
 _zone_offset(code::AbstractString) = get(_ZONE_OFFSETS, strip(code), nothing)
@@ -327,8 +324,7 @@ _calendar_date(::Any) = nothing
 
 The UTC instant of a local `date` and `time` in the zone abbreviation `zone`. Each is
 what a service writes (`"2024-01-09"`, `"10:00:00"`, `"PST"`) or what CSV.jl made of it
-(`Date`, `Time`). `missing` when any of the three is missing or cannot be read, or the
-zone is in neither service's list.
+(`Date`, `Time`). `missing` when any of the three is missing or cannot be read.
 """
 function _utc_datetime(date, time, zone)
     (_is_blank(date) || _is_blank(time) || _is_blank(zone)) && return missing
@@ -369,8 +365,7 @@ The zone resolves through [`_zone_offset`](@ref), so a row with an unknown zone 
 missing part is `missing`. The original columns are kept, and an existing
 `<prefix>DateTime` column is never overwritten. The rows are sorted by
 `Activity_StartDateTime` (WQX3) or `ActivityStartDateTime` (legacy), else by the first
-`*Date` column, which is how R `dataRetrieval` ends `importWQP`. A frame with no
-`*Date` column is returned unsorted.
+`*Date` column. A table with no `*Date` column is not sorted.
 """
 function _attach_datetime_columns(df::AbstractDataFrame)
     present = names(df)
@@ -402,9 +397,6 @@ A copy of `df` with a UTC `datetime` column made from the columns named `date_fi
 `time_field` and `tz_field` (a zone abbreviation, as in NWIS RDB output). `df` is not
 changed. A row with a missing part or an unknown zone is `missing`, and one warning counts
 those rows and names the columns to check.
-
-python-dataretrieval's `format_datetime` replaces the caller's zone column with offsets,
-so a second call on the same frame reads every zone as unknown.
 """
 function _format_datetime(df::AbstractDataFrame, date_field, time_field, tz_field)
     out = copy(df)

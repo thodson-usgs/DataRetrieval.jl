@@ -1,10 +1,8 @@
 # OGC request building and the Water Data getters' arguments. Ported from
-# python-dataretrieval's waterdata_test.py and waterdata_utils_test.py. The Python tests
-# call `_construct_api_requests` directly; these do too where the test is about the
-# request, and otherwise go through the public getter and the fake HTTP seam.
-#
-# Fixtures: `waterdata_daily.json` (this repo) and `waterdata_ogc_fixtures.json`
-# (python-dataretrieval tests/data at 40407228, trimmed to the collections used here).
+# python-dataretrieval's waterdata_test.py and waterdata_utils_test.py. A test about the
+# request calls the request builder, and the others go through the public function and the
+# fake HTTP seam. The fixture `waterdata_ogc_fixtures.json` is from its `tests/data`, trimmed to
+# the collections used here.
 
 const _EMPTY_FEATURES = """{"type":"FeatureCollection","features":[]}"""
 const _EMPTY_SCHEMA = "{\"properties\":{\"id\":{},\"state_name\":{}}}"
@@ -165,7 +163,7 @@ query_of(req) = Dict(req.query)
             build("daily"; site_type_code=["ST", "a'b\"c"], filter="x = '1'")
         catch e e end
         @test e isa ArgumentError
-        @test occursin(r"contains both .* Remove filter=", e.msg)
+        @test occursin(r"contains both .* Remove filter, ", e.msg)
     end
 
     @testset "a blank filter is not sent" begin
@@ -444,7 +442,7 @@ end
             e = try check(value) catch e e end
             @test e isa ArgumentError
             @test occursin("Invalid monitoring_location_id", e.msg)
-            @test occursin("'USGS-01646500'", e.msg)
+            @test occursin("\"USGS-01646500\"", e.msg)
         end
     end
 

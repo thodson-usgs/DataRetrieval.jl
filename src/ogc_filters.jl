@@ -1,6 +1,6 @@
 # CQL text filters for OGC queries: building `IN` clauses, splitting at a top-level
-# `OR`, and refusing a numeric comparison the service would answer wrongly. Names no
-# service. Ported from python-dataretrieval's `ogc/filters.py`.
+# `OR`, and refusing a comparison with an unquoted number. Names no service. Ported from
+# python-dataretrieval's `ogc/filters.py`.
 #
 # Only a top-level `OR` splits losslessly into independent sub-queries whose results can
 # be united, so every other CQL form (`AND`, `NOT`, `LIKE`, spatial and temporal
@@ -135,7 +135,7 @@ function _numeric_pitfall_error(field, offense)
         "collection's queryables). A property that is text, such as `value` or a code, " *
         "gives a lexicographic comparison: `value > '500'` matches 9.15, and " *
         "`parameter_code = '60'` matches nothing because the code is '00060'. To compare " *
-        "one of those as a number, fetch a wider result and reduce it in Julia.")
+        "one of those as a number, get a wider result and filter the table.")
 end
 
 """

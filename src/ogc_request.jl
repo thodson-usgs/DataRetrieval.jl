@@ -1,16 +1,13 @@
 # OGC API request building: argument preparation and the HTTP request for one query.
 #
 # This file is below the service adapters and names no service. The API to target and
-# how it differs from a plain OGC API are parameters (`base_url`, `OgcDialect`), so the
-# Water Data adapter (WaterData.jl) and any later one (NGWMN) supply their own. It
-# depends on the transport (`_request`) and the pure helpers in ogc_dates.jl,
-# ogc_filters.jl and states.jl. Parsing a response is not here.
+# how it differs from a plain OGC API are parameters (`base_url`, `OgcDialect`), which
+# WaterData.jl and NGWMN.jl supply. It sends nothing. Parsing a response is not here.
 #
-# Ported from python-dataretrieval's `ogc/requests.py`, `ogc/policy.py` and the
-# request-side parts of `ogc/engine.py`.
+# Ported from python-dataretrieval's `ogc/requests.py`, `ogc/policy.py` and `ogc/engine.py`.
 #
-# What the builder decides, and why (a list value that the service reads as one value
-# returns no rows and no error, which is the bug this code exists to prevent):
+# What the builder decides, and why (a list that the service reads as one value returns no
+# rows and no error):
 #
 #   - A filter given a list of values must return the union of the rows of each value.
 #     The Water Data API reads a comma-joined GET value as one value for all but a few
@@ -30,7 +27,7 @@ How an OGC API differs from a plain one, as the request builder needs to know.
 - `lists_as_cql2`: send a filter with more than one value as a CQL2 `in` predicate. When
   `false`, the values are joined with commas in the URL.
 - `date_only_collections`: collections whose time arguments are written as `YYYY-MM-DD`
-  rather than as a UTC datetime. `last_modified` is always a full datetime.
+  and not as a UTC datetime. `last_modified` is always a full datetime.
 - `open_start`: how the open start of a range is written, `".."` (`"../2024-01-01"`) or
   `""` (`"/2024-01-01"`). OGC API Features allows both, but each service takes one.
 - `durations`: whether a time argument can be a duration (`"P7D"`, `Day(7)`).
@@ -69,7 +66,7 @@ const _MAX_PAGE_SIZE = 50_000
 # hyphens, because NGWMN aggregates agencies whose local ids are not only digits.
 const _MONITORING_LOCATION_ID_RE = r"^[^-\s]+-\S+\z"
 
-const _ID_EXAMPLE = "Expected 'AGENCY-ID' format, e.g., 'USGS-01646500'."
+const _ID_EXAMPLE = "Pass the form AGENCY-ID, such as \"USGS-01646500\"."
 
 _is_list(x) = x isa AbstractVector || x isa Tuple
 _is_collection(x) = _is_list(x) || x isa AbstractSet
@@ -84,7 +81,7 @@ function _normalize_str_iterable(value, name::AbstractString)
     value === nothing && return nothing
     value isa AbstractString && return String(value)
     _is_collection(value) || throw(ArgumentError(
-        "$name must be a string or iterable of strings, not $(typeof(value)) " *
+        "$name must be a string or a vector of strings, not $(typeof(value)) " *
         "(got $(repr(value)))."))
     out = String[]
     for v in value
@@ -128,8 +125,8 @@ const _NO_NORMALIZE_PARAMS = union(_DATE_RANGE_PARAMS, Set(["bbox"]))
 
 # One argument as it is sent: ids and properties are checked, a collection of strings
 # becomes a vector, a date or number passes. A date argument is left to
-# `_format_api_dates`, which reads every shape of it. `no_normalize` names the
-# parameters whose elements are not strings, which become a plain vector.
+# `_format_api_dates`, which reads every form of it. `no_normalize` names the
+# parameters whose elements are not strings, which become a `Vector{Any}`.
 function _normalize_arg(key::AbstractString, value, no_normalize)
     key == "monitoring_location_id" && return _check_monitoring_location_id(value)
     key == "properties" && return _as_str_list(value, key)
@@ -142,9 +139,6 @@ function _normalize_arg(key::AbstractString, value, no_normalize)
     return _normalize_str_iterable(value, key)
 end
 
-# A credential in a query string is kept by clients, proxies and logs, so a name that
-# looks like one is refused. A usability check, not a security control: the key is sent
-# only in a header, to its own host (see `_default_headers`).
 # `value` as the compact JSON array a parameter such as `qualifier` takes. A string that
 # already starts with `[` is sent as it is.
 function _as_json_array(value)
@@ -243,7 +237,8 @@ function _pop_json_filter(args::AbstractVector{<:Pair})
     end
     parsed isa AbstractDict || throw(ArgumentError(
         "filter is not a CQL2 JSON object: $(repr(raw)). Pass one as a string, such as " *
-        "'{\"op\": \"=\", \"args\": [{\"property\": \"approval_status\"}, \"Approved\"]}', " *
+        "raw\"\"\"{\"op\": \"=\", \"args\": [{\"property\": \"approval_status\"}, " *
+        "\"Approved\"]}\"\"\", " *
         "or pass filter_lang=\"cql-text\" with a text filter."))
     return rest, parsed
 end
@@ -265,7 +260,7 @@ function _partition_request_params(args::AbstractVector{<:Pair}; use_cql2::Bool)
 end
 
 const _FOLD_REMEDY =
-    "Remove filter= so the list is sent in the request body, or write the filter as " *
+    "Remove filter, so that the list is sent in the request body, or write the filter as " *
     "CQL2 JSON with filter_lang=\"cql-json\"."
 
 # `prop IN ('a', 'b') AND ... AND (filter_text)`.
@@ -303,7 +298,7 @@ function _page_size(limit)
     limit === nothing && return _MAX_PAGE_SIZE
     n = limit isa AbstractString ? tryparse(Int, limit) : limit
     n isa Integer && !(n isa Bool) && n >= 1 || throw(ArgumentError(
-        "limit must be a positive integer, e.g. 1000 (got $(repr(limit)))."))
+        "limit must be a positive integer, such as 1000 (got $(repr(limit)))."))
     return min(Int(n), _MAX_PAGE_SIZE)
 end
 
@@ -405,9 +400,9 @@ end
 
 The request for a getter's prepared `args` (see `_ogc_args`): the id is switched to
 `id`, `properties` is translated, a blank `filter` is dropped (the APIs answer it with
-HTTP 400), a CQL text `filter` is checked for a numeric comparison the service would
-answer wrongly, and the request is built by `_construct_api_request`. `extra_query`
-pairs are added to the URL as they are.
+HTTP 400), a CQL text `filter` is checked for a comparison with an unquoted number, and the
+request is built by `_construct_api_request`. `extra_query` pairs are added to the URL as they
+are.
 """
 function _ogc_request(collection::AbstractString, output_id::AbstractString,
                       args::AbstractVector{<:Pair}; base_url::AbstractString,

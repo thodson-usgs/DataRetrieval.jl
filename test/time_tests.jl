@@ -1,9 +1,7 @@
 # Time values: the ISO 8601 reader, the typed time and number columns, and the zone
-# table. Ported from python-dataretrieval's waterdata_utils_test.py (the `_type_cols`
-# tests, main and PR #505), timezones_test.py and utils_test.py
-# (Test_attach_datetime_columns). The Python snapshots of the two zone lists are in
-# test/fixtures (usgs_timezones.xml, wqx_timezones.csv, copied from the pinned
-# python-dataretrieval `tests/data`).
+# table. Ported from python-dataretrieval's waterdata_utils_test.py, timezones_test.py and
+# utils_test.py. The snapshots of the two zone lists (usgs_timezones.xml, wqx_timezones.csv) are
+# from its `tests/data`.
 
 const _R6 = DataRetrieval
 
@@ -58,7 +56,7 @@ _times(raw) = _typed(DataFrame(time=Any[raw...])).time
         @test t == [DateTime(2024, 7, 1, 17)]
         @test eltype(t) == Union{Missing,DateTime}
         @test _times(["2024-07-01T12:00:00+05:30"]) == [DateTime(2024, 7, 1, 6, 30)]
-        # a column with one offset is converted too (Python keeps the offset)
+        # a column with one offset is converted too
         @test _times(["2024-07-01T12:00:00-05:00", "2024-07-02T12:00:00-05:00"]) ==
               [DateTime(2024, 7, 1, 17), DateTime(2024, 7, 2, 17)]
         # no offset: read as it is, with no warning
@@ -76,7 +74,7 @@ _times(raw) = _typed(DataFrame(time=Any[raw...])).time
         t = _times(["2025-01-01", missing, "", "2025-01-03"])
         @test t isa Vector{Union{Missing,Date}}
         @test isequal(t, [Date(2025, 1, 1), missing, missing, Date(2025, 1, 3)])
-        # partial dates are read as Python reads them
+        # a partial date is the first day of the period
         @test _times(["2005", "2005-08"]) == [Date(2005), Date(2005, 8)]
         # one value with a time makes the column date-times, a date being midnight
         t = _times(["2020-01-01", "2020-01-01T10:00:00"])
@@ -85,7 +83,6 @@ _times(raw) = _typed(DataFrame(time=Any[raw...])).time
     end
 
     @testset "mixed ISO 8601 forms parse every value" begin
-        # (Python test_type_cols_parses_mixed_iso_8601_forms)
         for raw in (["2019-12-19T22:00:00.000001+00:00", "2020-01-09T11:25:00+00:00"],
                     ["2020-01-09T11:25:00+00:00", "9999-12-31T23:59:59.999999+00:00"],
                     ["2020-01-01T10:00:00Z", "2020-01-01T10:00:00.5Z"],
@@ -97,7 +94,6 @@ _times(raw) = _typed(DataFrame(time=Any[raw...])).time
     end
 
     @testset "the first and last representable days are kept" begin
-        # (Python test_type_cols_keeps_the_first_and_last_representable_days)
         cols = DataRetrieval.OgcColumns(time_cols=Set(["begin", "end"]))
         wide = DataFrame(begin_=["0001-01-01T00:00:00+00:00"],
                          end_=["9999-12-31T23:59:59.999999+00:00"])
@@ -159,7 +155,6 @@ _times(raw) = _typed(DataFrame(time=Any[raw...])).time
     end
 
     @testset "numeric columns are always floating point" begin
-        # (Python test_type_cols_numeric_columns_are_always_float, issue #428)
         for raw in (Any["1", "2"], Any[1, 2], Any[], Any[nothing, nothing], Any[1, 2.5], Any[true])
             out = _typed(DataFrame(value=raw)).value
             @test eltype(out) == Union{Missing,Float64}
@@ -205,7 +200,6 @@ end
         @test DataRetrieval._zone_offset(" PST ") == -480
     end
 
-    # (Python utils_test.py::Test_attach_datetime_columns)
     @testset "a WQX3 date, time and zone resolve to UTC" begin
         df = DataFrame(Activity_StartDate=["2024-01-09", "2024-02-15"],
                        Activity_StartTime=["10:00:00", "14:30:00"],
@@ -276,15 +270,13 @@ end
     end
 end
 
-# (Python utils_test.py::TestFormatDatetime)
 @testset "A datetime column from a date, a time and a zone column" begin
     df = DataFrame(sample_dt=["2018-01-24", "2018-06-24"], sample_tm=["10:30", "10:30"],
                    sample_tz_cd=["EST", "EDT"])
     out = DataRetrieval._format_datetime(df, "sample_dt", "sample_tm", "sample_tz_cd")
     # EST is -0500 and EDT -0400, so the same wall clock is a different instant in each row
     @test out.datetime == [DateTime(2018, 1, 24, 15, 30), DateTime(2018, 6, 24, 14, 30)]
-    # the caller's frame is as it was, so a second call gives the same answer (Python's
-    # replaces the zone column with offsets and then reads every zone as unknown)
+    # the caller's table is as it was, so a second call gives the same answer
     @test names(df) == ["sample_dt", "sample_tm", "sample_tz_cd"]
     @test df.sample_tz_cd == ["EST", "EDT"]
     @test DataRetrieval._format_datetime(df, "sample_dt", "sample_tm", "sample_tz_cd").datetime ==
