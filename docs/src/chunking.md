@@ -92,7 +92,7 @@ These functions can be resumed too, with some differences:
   *nearest rows* of the finished pieces. `resume!` returns the final nearest rows, not the
   continuous rows they were chosen from.
 - [`WaterData.search_items`](@ref) and [`WaterData.bulk_urls`](@ref) search the STAC catalog
-  once for each collection. The catalog refuses a URL over 2,094 characters, so a long list
+  once for each collection. The catalog refuses a URL over 2,094 characters, so a long vector
   of `monitoring_location_id` values is split into searches that each fit, and the searches
   are the pieces. A search that cannot be split to fit throws [`Unchunkable`](@ref) before
   any request. The tables of `e.partial` hold the catalog items in a column `feature`.
