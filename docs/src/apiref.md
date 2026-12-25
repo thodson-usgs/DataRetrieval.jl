@@ -127,7 +127,7 @@ search
 ## NGWMN functions
 
 Sites, water levels, lithology, well construction and providers of the
-[National Ground-Water Monitoring Network](https://api.waterdata.usgs.gov/ngwmn/ogcapi).
+[National Ground-Water Monitoring Network](https://cida.usgs.gov/ngwmn/).
 
 ```@meta
 CurrentModule = DataRetrieval.NGWMN
