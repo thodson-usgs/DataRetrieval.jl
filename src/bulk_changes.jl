@@ -1,6 +1,6 @@
 # The change query of a bulk getter: the API requests for what the published files do not
-# hold. Ported from python-dataretrieval's `waterdata/bulk/_changes.py` (PR #479, as changed
-# by #506). Included into `WaterData`, after bulk_files.jl.
+# hold. Ported from python-dataretrieval's `waterdata/bulk/_changes.py`. Included into
+# `WaterData`, after bulk_files.jl.
 #
 # It is sent in two rounds. The first runs beside the downloads and asks for the records
 # changed since a guess at the files' age. The second, once the files are read, asks for what
@@ -12,8 +12,8 @@ import .._fit_requests, .._concurrency, .._format_instant
 
 # How far back the first round asks. An active location's file is written every night and its
 # cutoff is at most a day before that, so this covers it. A longer guess saved the second
-# round at other locations, but its larger answer took more time (measured 2026-12-21 in
-# python-dataretrieval, as are the limits below).
+# round at other locations, but its larger answer took more time (measured 2026-12-21, as are
+# the limits below).
 const _CHANGES_GUESS = Day(2)
 
 # The most locations one request names.
@@ -94,7 +94,7 @@ function _gap_requests(gaps, start, stop)
 end
 
 """
-    _change_requests(q, cutoffs, starts; without_file=[], gaps=[]) -> Vector
+    _change_requests(q, cutoffs, starts; without_file=String[], gaps=()) -> Vector
 
 The arguments of each request for the changes after each of `cutoffs` (location => instant),
 for each of `gaps`, and for the whole query at the locations `without_file`. They leave out

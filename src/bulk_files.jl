@@ -1,12 +1,11 @@
 # The published files of a bulk query: which ones it needs, downloading and reading them,
-# and what they lack. Ported from python-dataretrieval's `waterdata/bulk/_files.py` (PR #479,
-# as changed by #506). A file is fetched with the package transport, so the STAC key, the retries, the
-# stall timeout and the https-only rule apply; it is written to a temporary file that is
-# removed whether or not the read succeeds, and the Parquet reader (parquet.jl) reads that
-# path. The files are the chunks of one `FanOut`, so they run under the configured
-# concurrency cap, a failure partway leaves the finished files kept, and `resume!` fetches
-# only the rest. This file is included into `WaterData`, after bulk_query.jl; it needs no
-# Parquet reader until a file is read.
+# and what they lack. Ported from python-dataretrieval's `waterdata/bulk/_files.py`. A file is
+# fetched with the package transport, so the STAC key, the retries, the stall timeout and the
+# https-only rule apply; it is written to a temporary file that is removed whether or not the
+# read succeeds, and the Parquet reader (parquet.jl) reads that path. The files are the chunks
+# of one `FanOut`, so they run under the configured concurrency cap, a failure partway leaves
+# the finished files kept, and `resume!` fetches only the rest. This file is included into
+# `WaterData`, after bulk_query.jl; it needs no Parquet reader until a file is read.
 
 import ..HTTPStatusError, ..ResultTooLarge, .._max_result_size, .._format_size,
        .._auto_routing,
@@ -85,7 +84,7 @@ end
 
 Download `file` to a temporary file, read the rows that pass `filter`, and delete the
 temporary file, also when the download or the read fails. A 404 is a file that is not there:
-`contents` is `nothing`. Any other error status raises. `admit` is that of
+`contents` is `nothing`. Any other error status throws. `admit` is that of
 `_read_parquet_file`. The progress line counts the rows read.
 """
 function _read_bulk_file(file::BulkFile, filter::ParquetFilter; admit=Returns(nothing),

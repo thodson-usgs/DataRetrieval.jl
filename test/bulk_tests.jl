@@ -761,7 +761,7 @@ bk_instant(t::DateTime, micro=0) = DataRetrieval._Instant(t, micro)
             with_fake() do fake
                 message(; kwargs...) = (e = try daily(; kwargs...) catch e e end; @test e isa ArgumentError; e.msg)
                 @test occursin("monitoring_location_id is required", message())
-                @test occursin("empty list", message(monitoring_location_id=String[]))
+                @test occursin("monitoring_location_id is empty", message(monitoring_location_id=String[]))
                 for time in ("P7D", Day(7))
                     @test occursin("durations", message(; monitoring_location_id="USGS-01", time))
                 end

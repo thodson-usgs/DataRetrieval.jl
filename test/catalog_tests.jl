@@ -294,7 +294,7 @@ cat_searches(fake) = [r for r in requests(fake) if startswith(r.url, CAT_SEARCH)
     @testset "an empty list of ids raises rather than selecting every location" begin
         with_fake() do fake
             err = @test_throws ArgumentError search_items("daily"; monitoring_location_id=String[])
-            @test occursin("empty list", err.value.msg)
+            @test occursin("monitoring_location_id is empty", err.value.msg)
             @test isempty(requests(fake))
         end
     end
@@ -353,7 +353,7 @@ cat_searches(fake) = [r for r in requests(fake) if startswith(r.url, CAT_SEARCH)
             @test query_params(only(requests(fake)))["filter"] ==
                   "monitoring_location_id IN (\"USGS-x'-y\")"
             err = @test_throws ArgumentError search_items("ratings"; monitoring_location_id="USGS-x'\"-y")
-            @test occursin(r"contains both .* 'AGENCY-ID'", err.value.msg)
+            @test occursin(r"contains both .* \"AGENCY-ID\"", err.value.msg)
         end
     end
 

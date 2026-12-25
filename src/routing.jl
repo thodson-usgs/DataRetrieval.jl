@@ -1,6 +1,6 @@
 # Which path answers a `daily` or `continuous` query: the API, or the published files plus the
-# API's changes (bulk.jl). Ported from python-dataretrieval's `waterdata/_routing.py` (PR
-# #476). Included into `WaterData`, after bulk.jl.
+# API's changes (bulk.jl). Ported from python-dataretrieval's `waterdata/_routing.py`. Included
+# into `WaterData`, after bulk.jl.
 #
 # The Water Data `auto_routing` setting chooses. It is off by default, because the files can
 # return a record that the API has deleted. With it, the choice is made from the arguments
@@ -48,7 +48,7 @@ function _routed_get(collection::AbstractString; kwargs...)
         return _collection_get(collection; kwargs...)
     q = _files_query(collection, Dates.now(UTC); kwargs...)
     if q !== nothing && _prefers_files(q)
-        # Without the reader, a query that one API request cannot cover raises here.
+        # Without the reader, a query that one API request cannot cover throws here.
         (_parquet_reader_loaded() || _needs_windows(q)) && return resume!(BulkCall(q))
         @warn "The auto_routing setting chose the published files for this query, but the API " *
               "is paged instead. $_PARQUET_READER_MESSAGE"
