@@ -1,0 +1,29 @@
+# Words that typos would correct and that are right here.
+[files]
+extend-exclude = ["test/fixtures/", "test/python-tests.csv"]    # copied from the services and Python
+
+[default.extend-words]
+unparseable = "unparseable"
+thm = "thm"                  # trihalomethanes
+
+[default.extend-identifiers]
+FO = "FO"                    # the fan-out module in its tests
+ND = "ND"                    # North Dakota
+ANDed = "ANDed"              # joined with AND
+
+[type.time]
+extend-glob = ["time.jl"]    # the table of time zone codes
+[type.time.extend-words]
+taht = "taht"
+ect = "ect"
+hae = "hae"
+haa = "haa"
+ist = "ist"
+tha = "tha"
+pont = "pont"
+
+[type.misspelled]
+extend-glob = ["config_tests.jl", "waterdata_tests.jl"]    # wrong values, on purpose
+[type.misspelled.extend-words]
+flase = "flase"
+dayly = "dayly"
