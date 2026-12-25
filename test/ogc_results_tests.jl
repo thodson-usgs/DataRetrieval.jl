@@ -6,20 +6,27 @@
 # directly. The service-level behavior (a getter returning typed times) is in
 # the last testset, through the fake HTTP seam.
 
-const _plain = DataRetrieval._result_mode(spatial=true, skip_geometry=true)
+const _plain = DataRetrieval._result_mode(spatial = true, skip_geometry = true)
 const _spatial = DataRetrieval.OgcResultMode(true, false)
-const _meta = DataRetrieval.Metadata("https://example.test/q", 0.1, Pair{String,String}[])
+const _meta = DataRetrieval.Metadata("https://example.test/q", 0.1, Pair{String, String}[])
 const _water_columns = DataRetrieval.OgcColumns(
-    time_cols=Set(["begin", "begin_utc", "end", "end_utc", "last_modified", "time"]),
-    numerical_cols=Set(["altitude", "altitude_accuracy", "contributing_drainage_area",
-                        "drainage_area", "hole_constructed_depth", "value",
-                        "well_constructed_depth"]),
-    sort_cols=["time", "monitoring_location_id"])
+    time_cols = Set(["begin", "begin_utc", "end", "end_utc", "last_modified", "time"]),
+    numerical_cols = Set(
+        [
+            "altitude", "altitude_accuracy", "contributing_drainage_area",
+            "drainage_area", "hole_constructed_depth", "value",
+            "well_constructed_depth",
+        ]
+    ),
+    sort_cols = ["time", "monitoring_location_id"]
+)
 
-_feature(id, props; geometry=nothing) = Dict{String,Any}("type" => "Feature", "id" => id,
-    "geometry" => geometry, "properties" => props)
-_page(features...) = Dict{String,Any}("features" => collect(Any, features))
-_point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
+_feature(id, props; geometry = nothing) = Dict{String, Any}(
+    "type" => "Feature", "id" => id,
+    "geometry" => geometry, "properties" => props
+)
+_page(features...) = Dict{String, Any}("features" => collect(Any, features))
+_point(x, y) = Dict{String, Any}("type" => "Point", "coordinates" => [x, y])
 
 @testset "OGC results" begin
 
@@ -28,7 +35,7 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
             extract = DataRetrieval._extract_features
             @test extract(nothing) === nothing
             @test extract(Dict("features" => [])) === nothing
-            @test extract(Dict{String,Any}()) === nothing
+            @test extract(Dict{String, Any}()) === nothing
             @test extract([1, 2]) === nothing
             @test extract(Dict("features" => [Dict("id" => 1)])) == [Dict("id" => 1)]
         end
@@ -39,8 +46,10 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
         end
 
         @testset "the id column is always there" begin
-            body = _page(Dict("properties" => Dict("val" => "a")),
-                         Dict("properties" => Dict("val" => "b")))
+            body = _page(
+                Dict("properties" => Dict("val" => "a")),
+                Dict("properties" => Dict("val" => "b"))
+            )
             df = DataRetrieval._feature_page(body)
             @test "id" in names(df)
             @test all(ismissing, df.id)
@@ -51,7 +60,7 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
             body = _page(_feature("feature-1", Dict("station" => Dict("code" => "A"), "value" => 1)))
             df = DataRetrieval._feature_page(body)
             @test names(df) == ["value", "station_code", "id"]
-            @test df[1, :] |> NamedTuple == (value=1, station_code="A", id="feature-1")
+            @test df[1, :] |> NamedTuple == (value = 1, station_code = "A", id = "feature-1")
         end
 
         @testset "null becomes missing" begin
@@ -67,8 +76,10 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
         end
 
         @testset "geometry is kept as sent, and only if a feature has one" begin
-            with_geometry = _page(_feature("a", Dict("v" => 1); geometry=_point(-89.4, 43.1)),
-                                  _feature("b", Dict("v" => 2)))
+            with_geometry = _page(
+                _feature("a", Dict("v" => 1); geometry = _point(-89.4, 43.1)),
+                _feature("b", Dict("v" => 2))
+            )
             df = DataRetrieval._feature_page(with_geometry)
             @test names(df) == ["v", "id", "geometry"]
             @test df.geometry[1] == _point(-89.4, 43.1) && ismissing(df.geometry[2])
@@ -78,53 +89,64 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
     end
 
     @testset "geometry without GeoDataFrames" begin
-        body = _page(_feature("a", Dict("v" => 1); geometry=_point(-89.4, 43.1)),
-                     _feature("b", Dict("v" => 2)))
+        body = _page(
+            _feature("a", Dict("v" => 1); geometry = _point(-89.4, 43.1)),
+            _feature("b", Dict("v" => 2))
+        )
         frame = DataRetrieval._feature_page(body)
         plain_mode = DataRetrieval.OgcResultMode(true, false)
-        out, _ = DataRetrieval._finalize_ogc(frame, _meta; mode=plain_mode, output_id="x_id")
+        out, _ = DataRetrieval._finalize_ogc(frame, _meta; mode = plain_mode, output_id = "x_id")
         # the coordinate list, after the properties and the id
         @test names(out) == ["v", "x_id", "geometry"]
         @test out.geometry[1] == [-89.4, 43.1] && ismissing(out.geometry[2])
         # skip_geometry, or a collection without geometry: no column at all
-        out, _ = DataRetrieval._finalize_ogc(frame, _meta; mode=_plain, output_id="x_id")
+        out, _ = DataRetrieval._finalize_ogc(frame, _meta; mode = _plain, output_id = "x_id")
         @test names(out) == ["v", "x_id"]
         # no feature has geometry: no column
-        out, _ = DataRetrieval._finalize_ogc(DataRetrieval._feature_page(_page(_feature("a", Dict("v" => 1)))),
-                                             _meta; mode=plain_mode, output_id="x_id")
+        out, _ = DataRetrieval._finalize_ogc(
+            DataRetrieval._feature_page(_page(_feature("a", Dict("v" => 1)))),
+            _meta; mode = plain_mode, output_id = "x_id"
+        )
         @test names(out) == ["v", "x_id"]
     end
 
     @testset "a result has the same types however it was paged" begin
         page1 = DataRetrieval._feature_page(
-            _page(_feature("1", Dict("val" => "a", "unit" => "ft"))))
+            _page(_feature("1", Dict("val" => "a", "unit" => "ft")))
+        )
         page2 = DataRetrieval._feature_page(
-            _page(_feature("2", Dict("val" => nothing, "unit" => nothing))))
+            _page(_feature("2", Dict("val" => nothing, "unit" => nothing)))
+        )
         paged = DataRetrieval._concat_pages([page1, page2])
         one_page = DataRetrieval._feature_page(
-            _page(_feature("1", Dict("val" => "a", "unit" => "ft")),
-                  _feature("2", Dict("val" => nothing, "unit" => nothing))))
-        out_paged, _ = DataRetrieval._finalize_ogc(paged, _meta; mode=_plain, output_id="thing_id")
-        out_one, _ = DataRetrieval._finalize_ogc(one_page, _meta; mode=_plain, output_id="thing_id")
-        @test eltype(out_paged.val) == eltype(out_one.val) == Union{Missing,String}
-        @test eltype(out_paged.unit) == eltype(out_one.unit) == Union{Missing,String}
+            _page(
+                _feature("1", Dict("val" => "a", "unit" => "ft")),
+                _feature("2", Dict("val" => nothing, "unit" => nothing))
+            )
+        )
+        out_paged, _ = DataRetrieval._finalize_ogc(paged, _meta; mode = _plain, output_id = "thing_id")
+        out_one, _ = DataRetrieval._finalize_ogc(one_page, _meta; mode = _plain, output_id = "thing_id")
+        @test eltype(out_paged.val) == eltype(out_one.val) == Union{Missing, String}
+        @test eltype(out_paged.unit) == eltype(out_one.unit) == Union{Missing, String}
         @test isequal(out_paged.val, ["a", missing])
         @test isequal(out_paged, out_one)
 
         # the other order: the page of nulls first
         swapped = DataRetrieval._concat_pages([page2, page1])
-        out, _ = DataRetrieval._finalize_ogc(swapped, _meta; mode=_plain, output_id="thing_id")
-        @test eltype(out.val) == Union{Missing,String}
+        out, _ = DataRetrieval._finalize_ogc(swapped, _meta; mode = _plain, output_id = "thing_id")
+        @test eltype(out.val) == Union{Missing, String}
 
         # a column of numbers: whole on one page, fractional on another
         a = DataRetrieval._feature_page(_page(_feature("1", Dict("n" => 1))))
         b = DataRetrieval._feature_page(_page(_feature("2", Dict("n" => 2.5))))
-        out, _ = DataRetrieval._finalize_ogc(DataRetrieval._concat_pages([a, b]), _meta;
-                                             mode=_plain, output_id="thing_id")
-        @test eltype(out.n) == Union{Missing,Float64} && out.n == [1.0, 2.5]
+        out, _ = DataRetrieval._finalize_ogc(
+            DataRetrieval._concat_pages([a, b]), _meta;
+            mode = _plain, output_id = "thing_id"
+        )
+        @test eltype(out.n) == Union{Missing, Float64} && out.n == [1.0, 2.5]
         # A list of text, such as a qualifier, has one type too; other lists stay untyped.
         lists = DataRetrieval._narrow(Any[Any["ICE", "e"], missing, Any[]])
-        @test eltype(lists) == Union{Missing,Vector{String}} && lists[1] == ["ICE", "e"]
+        @test eltype(lists) == Union{Missing, Vector{String}} && lists[1] == ["ICE", "e"]
         @test eltype(DataRetrieval._narrow(Any[Any[1, 2]])) == Any
     end
 
@@ -132,56 +154,63 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
         # A column of nulls, one of nested lists, and one that only one piece has.
         a = _feature("1", Dict("val" => "a", "code" => nothing, "thresholds" => Any[Any[1, 2.5]]))
         b = _feature("2", Dict("val" => "b", "code" => nothing, "thresholds" => Any[Any[3, 4.5]], "n" => 1))
-        finished(frame) = first(DataRetrieval._finalize_ogc(frame, _meta; mode=_plain, output_id="thing_id"))
+        finished(frame) = first(DataRetrieval._finalize_ogc(frame, _meta; mode = _plain, output_id = "thing_id"))
         whole = finished(DataRetrieval._feature_page(_page(a, b)))
-        split = finished(DataRetrieval._combine_chunk_frames(
-            [DataRetrieval._feature_page(_page(a)), DataRetrieval._feature_page(_page(b))]))
+        split = finished(
+            DataRetrieval._combine_chunk_frames(
+                [DataRetrieval._feature_page(_page(a)), DataRetrieval._feature_page(_page(b))]
+            )
+        )
         @test eltype.(eachcol(split[!, names(whole)])) == eltype.(eachcol(whole))
         @test isequal(split[!, names(whole)], whole)
-        @test eltype(split.code) == Any && eltype(split.n) == Union{Missing,Int}
+        @test eltype(split.code) == Any && eltype(split.n) == Union{Missing, Int}
     end
 
     @testset "an empty result has the expected columns and types" begin
         schema() = ["monitoring_location_id", "geometry", "time", "value"]
         empty = DataFrame()
-        with_geometry = DataRetrieval._deal_with_empty(empty, ["a", "b"], "daily"; mode=_spatial)
-        without = DataRetrieval._deal_with_empty(empty, ["a", "geometry", "b"], "daily"; mode=_plain)
+        with_geometry = DataRetrieval._deal_with_empty(empty, ["a", "b"], "daily"; mode = _spatial)
+        without = DataRetrieval._deal_with_empty(empty, ["a", "geometry", "b"], "daily"; mode = _plain)
         @test names(with_geometry) == ["a", "b", "geometry"]
         @test names(without) == ["a", "b"]
         @test all(==(Any), eltype.(eachcol(with_geometry)))
         # the schema supplies the columns when there are no properties
-        @test names(DataRetrieval._deal_with_empty(empty, nothing, "daily"; mode=_plain, schema)) ==
-              ["monitoring_location_id", "time", "value"]
-        @test names(DataRetrieval._deal_with_empty(empty, String[], "daily"; mode=_spatial, schema)) ==
-              ["monitoring_location_id", "time", "value", "geometry"]
+        @test names(DataRetrieval._deal_with_empty(empty, nothing, "daily"; mode = _plain, schema)) ==
+            ["monitoring_location_id", "time", "value"]
+        @test names(DataRetrieval._deal_with_empty(empty, String[], "daily"; mode = _spatial, schema)) ==
+            ["monitoring_location_id", "time", "value", "geometry"]
         # properties keep the caller's order, geometry too
-        @test names(DataRetrieval._deal_with_empty(empty, ["a", "geometry", "b"], "daily"; mode=_spatial)) ==
-              ["a", "geometry", "b"]
+        @test names(DataRetrieval._deal_with_empty(empty, ["a", "geometry", "b"], "daily"; mode = _spatial)) ==
+            ["a", "geometry", "b"]
         # the id is after the properties, as in a result with rows
         id_first() = ["id", "geometry", "time", "value"]
-        @test names(DataRetrieval._deal_with_empty(empty, nothing, "daily"; mode=_spatial, schema=id_first)) ==
-              ["time", "value", "id", "geometry"]
+        @test names(DataRetrieval._deal_with_empty(empty, nothing, "daily"; mode = _spatial, schema = id_first)) ==
+            ["time", "value", "id", "geometry"]
         # a result with rows is returned as it is
-        full = DataFrame(a=[1])
-        @test DataRetrieval._deal_with_empty(full, nothing, "daily"; mode=_plain) === full
+        full = DataFrame(a = [1])
+        @test DataRetrieval._deal_with_empty(full, nothing, "daily"; mode = _plain) === full
         # nothing to name the columns with is an error, not a silent empty frame
-        @test_throws ArgumentError DataRetrieval._deal_with_empty(empty, nothing, "daily"; mode=_plain)
+        @test_throws ArgumentError DataRetrieval._deal_with_empty(empty, nothing, "daily"; mode = _plain)
 
         # finalized, the time and number columns are typed even with no rows
-        out, _ = DataRetrieval._finalize_ogc(empty, _meta; mode=_plain, output_id="daily_id",
-            collection="daily", columns=_water_columns, schema)
+        out, _ = DataRetrieval._finalize_ogc(
+            empty, _meta; mode = _plain, output_id = "daily_id",
+            collection = "daily", columns = _water_columns, schema
+        )
         @test names(out) == ["monitoring_location_id", "time", "value"]
         @test nrow(out) == 0
-        @test eltype(out.time) == Union{Missing,DateTime}
-        @test eltype(out.value) == Union{Missing,Float64}
+        @test eltype(out.time) == Union{Missing, DateTime}
+        @test eltype(out.value) == Union{Missing, Float64}
         # a request that names its properties keeps their order
-        out, _ = DataRetrieval._finalize_ogc(empty, _meta; mode=_plain, output_id="daily_id",
-            properties=["value", "id", "time"], columns=_water_columns)
+        out, _ = DataRetrieval._finalize_ogc(
+            empty, _meta; mode = _plain, output_id = "daily_id",
+            properties = ["value", "id", "time"], columns = _water_columns
+        )
         @test names(out) == ["value", "daily_id", "time"]
     end
 
     @testset "column order and the id column" begin
-        df = DataFrame(id=["a", "b"], value=Any[1.0, 2.0], geometry=Any["p1", "p2"])
+        df = DataFrame(id = ["a", "b"], value = Any[1.0, 2.0], geometry = Any["p1", "p2"])
         properties = ["id", "value"]
         snapshot = copy(properties)
         first = DataRetrieval._arrange_cols(df, properties, "daily_id")
@@ -192,93 +221,113 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
         @test names(df) == ["id", "value", "geometry"]    # the caller's frame is as it was
         @test "geometry" in names(DataRetrieval._arrange_cols(df, ["value"], "daily_id"))
         # no properties: id renamed in place; internal ids move to the end
-        wide = DataFrame(id=[1], monitoring_location_id=["x"], value=[2.0])
+        wide = DataFrame(id = [1], monitoring_location_id = ["x"], value = [2.0])
         @test names(DataRetrieval._arrange_cols(wide, nothing, "daily_id")) ==
-              ["daily_id", "monitoring_location_id", "value"]
-        @test names(DataRetrieval._arrange_cols(wide, nothing, "daily_id";
-                                                extra_id_cols=Set(["daily_id"]))) ==
-              ["monitoring_location_id", "value", "daily_id"]
+            ["daily_id", "monitoring_location_id", "value"]
+        @test names(
+            DataRetrieval._arrange_cols(
+                wide, nothing, "daily_id";
+                extra_id_cols = Set(["daily_id"])
+            )
+        ) ==
+            ["monitoring_location_id", "value", "daily_id"]
         # a property the result lacks is left out
         @test names(DataRetrieval._arrange_cols(df, ["value", "nope"], "daily_id")) ==
-              ["value", "geometry"]
+            ["value", "geometry"]
     end
 
     @testset "snake_case names" begin
-        for (name, expected) in (("waterLevelObs", "water_level_obs"),
-                                 ("monitoring_location_id", "monitoring_location_id"),
-                                 ("value", "value"), ("navd88", "navd88"),
-                                 ("someField", "some_field"), ("PascalCase", "pascal_case"),
-                                 ("someXMLField", "some_xmlfield"))
+        for (name, expected) in (
+                ("waterLevelObs", "water_level_obs"),
+                ("monitoring_location_id", "monitoring_location_id"),
+                ("value", "value"), ("navd88", "navd88"),
+                ("someField", "some_field"), ("PascalCase", "pascal_case"),
+                ("someXMLField", "some_xmlfield"),
+            )
             @test DataRetrieval._to_snake_case(name) == expected
         end
         # a camelCase column is typed by the snake_case name the dialect knows
-        df = DataFrame(sampleTime=["2024-01-01T10:00:00-05:00"])
-        out, _ = DataRetrieval._finalize_ogc(df, _meta; mode=_plain, output_id="x_id",
-            columns=DataRetrieval.OgcColumns(time_cols=Set(["sample_time"])))
+        df = DataFrame(sampleTime = ["2024-01-01T10:00:00-05:00"])
+        out, _ = DataRetrieval._finalize_ogc(
+            df, _meta; mode = _plain, output_id = "x_id",
+            columns = DataRetrieval.OgcColumns(time_cols = Set(["sample_time"]))
+        )
         @test names(out) == ["sample_time"] && out.sample_time == [DateTime(2024, 1, 1, 15)]
     end
 
     @testset "max_rows bounds the combined result" begin
-        frame = DataFrame(id=[string(i) for i in 0:9])
-        out, meta = DataRetrieval._finalize_ogc(frame, _meta; mode=_plain, output_id="thing_id",
-            convert_type=false, collection="things", max_rows=3)
+        frame = DataFrame(id = [string(i) for i in 0:9])
+        out, meta = DataRetrieval._finalize_ogc(
+            frame, _meta; mode = _plain, output_id = "thing_id",
+            convert_type = false, collection = "things", max_rows = 3
+        )
         @test nrow(out) == 3
         @test meta isa DataRetrieval.Metadata
         @test names(out) == ["thing_id"]
     end
 
     @testset "rows are sorted by time, then location" begin
-        df = DataFrame(time=["2025-01-02", "2025-01-01", "2025-01-01"],
-                       monitoring_location_id=["A", "B", "A"], value=["3", "2", "1"])
-        out, _ = DataRetrieval._finalize_ogc(df, _meta; mode=_plain, output_id="daily_id",
-                                             columns=_water_columns)
+        df = DataFrame(
+            time = ["2025-01-02", "2025-01-01", "2025-01-01"],
+            monitoring_location_id = ["A", "B", "A"], value = ["3", "2", "1"]
+        )
+        out, _ = DataRetrieval._finalize_ogc(
+            df, _meta; mode = _plain, output_id = "daily_id",
+            columns = _water_columns
+        )
         @test out.value == [1.0, 2.0, 3.0]
         # no time column: the order is as it came
-        out, _ = DataRetrieval._finalize_ogc(DataFrame(value=["2", "1"]), _meta; mode=_plain,
-                                             output_id="daily_id", columns=_water_columns)
+        out, _ = DataRetrieval._finalize_ogc(
+            DataFrame(value = ["2", "1"]), _meta; mode = _plain,
+            output_id = "daily_id", columns = _water_columns
+        )
         @test out.value == [2.0, 1.0]
     end
 
     @testset "convert_type=false leaves the values as sent" begin
-        df = DataFrame(time=["2025-01-01T00:00:00-05:00"], value=["1.5"])
-        out, _ = DataRetrieval._finalize_ogc(df, _meta; mode=_plain, output_id="x_id",
-                                             columns=_water_columns, convert_type=false)
+        df = DataFrame(time = ["2025-01-01T00:00:00-05:00"], value = ["1.5"])
+        out, _ = DataRetrieval._finalize_ogc(
+            df, _meta; mode = _plain, output_id = "x_id",
+            columns = _water_columns, convert_type = false
+        )
         @test out.time == ["2025-01-01T00:00:00-05:00"] && out.value == ["1.5"]
     end
 
     @testset "a construction date keeps every precision" begin
         # A day, a month or a year, as the service sends it.
-        df = DataFrame(id=["1", "2", "3"], construction_date=["19950812", "199508", "2005"])
-        out, _ = @test_logs min_level=Base.CoreLogging.Warn DataRetrieval._finalize_ogc(
-            df, _meta; mode=_plain, output_id="x_id", columns=_water_columns)
+        df = DataFrame(id = ["1", "2", "3"], construction_date = ["19950812", "199508", "2005"])
+        out, _ = @test_logs min_level = Base.CoreLogging.Warn DataRetrieval._finalize_ogc(
+            df, _meta; mode = _plain, output_id = "x_id", columns = _water_columns
+        )
         @test out.construction_date == ["19950812", "199508", "2005"]
     end
 
     @testset "the Python fixtures give typed results" begin
         fixtures = JSON.parsefile(joinpath(@__DIR__, "fixtures", "waterdata_ogc_fixtures.json"))
         out(name) = DataRetrieval._finalize_ogc(
-            DataRetrieval._feature_page(fixtures[name]), _meta; mode=_plain,
-            output_id="x_id", columns=_water_columns)[1]
+            DataRetrieval._feature_page(fixtures[name]), _meta; mode = _plain,
+            output_id = "x_id", columns = _water_columns
+        )[1]
 
         continuous = out("continuous")
-        @test eltype(continuous.time) == Union{Missing,DateTime}
+        @test eltype(continuous.time) == Union{Missing, DateTime}
         @test DateTime(2025, 9, 22, 16) in continuous.time
-        @test eltype(continuous.value) == Union{Missing,Float64}
-        @test eltype(continuous.last_modified) == Union{Missing,DateTime}
+        @test eltype(continuous.value) == Union{Missing, Float64}
+        @test eltype(continuous.last_modified) == Union{Missing, DateTime}
         # fractional seconds are kept to the millisecond
         @test continuous.last_modified[1] == DateTime(2026, 1, 8, 21, 21, 9, 233)
 
         daily = out("daily")
-        @test eltype(daily.time) == Union{Missing,Date}
+        @test eltype(daily.time) == Union{Missing, Date}
         @test daily.time[1] == Date(2025, 12, 26)
 
         sites = out("monitoring-locations")
         @test sites.construction_date[1] == "1955"
-        @test eltype(sites.altitude) == Union{Missing,Float64}
+        @test eltype(sites.altitude) == Union{Missing, Float64}
 
         # integers stay integers outside the numeric columns
         field = out("field-measurements")
-        @test eltype(field.year) == Union{Missing,Int64}
+        @test eltype(field.year) == Union{Missing, Int64}
 
         # a list-valued property is kept as it came
         @test out("time-series-metadata").thresholds[1] == []
@@ -286,7 +335,7 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
 
         # time-series-methods: begin and end are one type, so `end - begin` works
         methods = out("time-series-methods")
-        @test eltype(methods.begin) == eltype(methods.end) == Union{Missing,DateTime}
+        @test eltype(methods.begin) == eltype(methods.end) == Union{Missing, DateTime}
         @test all(!ismissing, methods.end .- methods.begin)
     end
 end
@@ -294,23 +343,31 @@ end
 # ── Through the public functions ─────────────────────────────────────────────
 
 # A page of features as the service sends it, with a `next` link when `next` is given.
-function _service_page(features; next=nothing)
+function _service_page(features; next = nothing)
     links = next === nothing ? Any[] : Any[Dict("rel" => "next", "href" => next)]
-    return JSON.json(Dict("type" => "FeatureCollection", "features" => features,
-                          "links" => links, "numberReturned" => length(features)))
+    return JSON.json(
+        Dict(
+            "type" => "FeatureCollection", "features" => features,
+            "links" => links, "numberReturned" => length(features)
+        )
+    )
 end
 
 @testset "OGC results through the public functions" begin
     ogc_fixtures = JSON.parsefile(joinpath(@__DIR__, "fixtures", "waterdata_ogc_fixtures.json"))
 
     @testset "a time with an offset is a UTC instant" begin
-        feature = _feature("c1", Dict("monitoring_location_id" => "USGS-06904500",
-                                      "time" => "2024-07-01T12:00:00-05:00",
-                                      "last_modified" => "2024-07-01T12:00:00.123456+00:00",
-                                      "value" => "0.39"); geometry=_point(-94.5, 38.9))
+        feature = _feature(
+            "c1", Dict(
+                "monitoring_location_id" => "USGS-06904500",
+                "time" => "2024-07-01T12:00:00-05:00",
+                "last_modified" => "2024-07-01T12:00:00.123456+00:00",
+                "value" => "0.39"
+            ); geometry = _point(-94.5, 38.9)
+        )
         with_fake() do fake
             queue!(fake, reply(_service_page([feature])))
-            df, _ = WaterData.continuous(monitoring_location_id="USGS-06904500")
+            df, _ = WaterData.continuous(monitoring_location_id = "USGS-06904500")
             @test df.time == [DateTime(2024, 7, 1, 17)]
             @test df.last_modified == [DateTime(2024, 7, 1, 12, 0, 0, 123)]
             @test df.value == [0.39]
@@ -325,8 +382,8 @@ end
         end
         with_fake() do fake
             queue!(fake, reply(JSON.json(body)))
-            df, _ = WaterData.daily(monitoring_location_id="USGS-05427718", parameter_code="00060")
-            @test eltype(df.value) == Union{Missing,Float64}
+            df, _ = WaterData.daily(monitoring_location_id = "USGS-05427718", parameter_code = "00060")
+            @test eltype(df.value) == Union{Missing, Float64}
             @test all(==(42.0), df.value)
         end
     end
@@ -334,8 +391,8 @@ end
     @testset "daily from the Python fixture" begin
         with_fake() do fake
             queue!(fake, reply(JSON.json(ogc_fixtures["daily"])))
-            df, meta = WaterData.daily(monitoring_location_id="USGS-05427718")
-            @test eltype(df.time) == Union{Missing,Date}
+            df, meta = WaterData.daily(monitoring_location_id = "USGS-05427718")
+            @test eltype(df.time) == Union{Missing, Date}
             @test df.time[1] == Date(2025, 12, 26)
             @test "geometry" in names(df)
             # the id is renamed and moved last
@@ -345,35 +402,50 @@ end
     end
 
     @testset "a result has the same types however it was paged" begin
-        page(id, value, unit) = _feature(id, Dict("monitoring_location_id" => "USGS-1",
-            "time" => "2025-01-0$id", "value" => value, "unit_of_measure" => unit))
+        page(id, value, unit) = _feature(
+            id, Dict(
+                "monitoring_location_id" => "USGS-1",
+                "time" => "2025-01-0$id", "value" => value, "unit_of_measure" => unit
+            )
+        )
         url = "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items?cursor=2"
         with_fake() do fake
-            queue!(fake, reply(_service_page([page(1, 1, "ft")]; next=url)),
-                         reply(_service_page([page(2, nothing, nothing)])))
-            paged, _ = WaterData.daily(monitoring_location_id="USGS-1", limit=1)
+            queue!(
+                fake, reply(_service_page([page(1, 1, "ft")]; next = url)),
+                reply(_service_page([page(2, nothing, nothing)]))
+            )
+            paged, _ = WaterData.daily(monitoring_location_id = "USGS-1", limit = 1)
             queue!(fake, reply(_service_page([page(1, 1, "ft"), page(2, nothing, nothing)])))
-            whole, _ = WaterData.daily(monitoring_location_id="USGS-1")
+            whole, _ = WaterData.daily(monitoring_location_id = "USGS-1")
             @test isequal(paged, whole)
-            @test eltype(paged.unit_of_measure) == Union{Missing,String}
-            @test eltype(paged.value) == Union{Missing,Float64}
+            @test eltype(paged.unit_of_measure) == Union{Missing, String}
+            @test eltype(paged.value) == Union{Missing, Float64}
             @test isequal(paged.value, [1.0, missing])
         end
     end
 
     @testset "a text or a location that rows repeat is held once" begin
         # Two pages of a paged result, then two pieces of a split query.
-        page(ids; next=nothing) = reply(_service_page([
-            _feature("f$id", Dict("monitoring_location_id" => "USGS-$(id % 2)", "time" => "2025-01-0$id",
-                                  "value" => "1", "unit_of_measure" => "ft^3/s",
-                                  "qualifier" => id == 2 ? nothing : ["ICE", "ESTIMATED"]);
-                     geometry=_point(-74.5, 41.5 + id % 2)) for id in ids]; next))
+        page(ids; next = nothing) = reply(
+            _service_page(
+                [
+                    _feature(
+                        "f$id", Dict(
+                            "monitoring_location_id" => "USGS-$(id % 2)", "time" => "2025-01-0$id",
+                            "value" => "1", "unit_of_measure" => "ft^3/s",
+                            "qualifier" => id == 2 ? nothing : ["ICE", "ESTIMATED"]
+                        );
+                        geometry = _point(-74.5, 41.5 + id % 2)
+                    ) for id in ids
+                ]; next
+            )
+        )
         url = "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items?cursor=2"
         for (target_chunks, first_next) in ((1, url), (2, nothing))
             with_fake() do fake
-                queue!(fake, page(1:3; next=first_next), page(4:6))
+                queue!(fake, page(1:3; next = first_next), page(4:6))
                 df, _ = with_config(Configuration(:waterdata; target_chunks)) do
-                    WaterData.daily(monitoring_location_id=["USGS-0", "USGS-1"], limit=3)
+                    WaterData.daily(monitoring_location_id = ["USGS-0", "USGS-1"], limit = 3)
                 end
                 @test length(requests(fake)) == 2
                 @test df.monitoring_location_id == ["USGS-1", "USGS-0", "USGS-1", "USGS-0", "USGS-1", "USGS-0"]
@@ -390,13 +462,19 @@ end
     end
 
     @testset "the table carries its URL, through selecting, filtering and sorting" begin
-        rows = [_feature("f$i", Dict("monitoring_location_id" => "USGS-1", "time" => "2025-01-0$i",
-                                     "value" => "$i", "unit_of_measure" => "ft^3/s")) for i in 1:3]
+        rows = [
+            _feature(
+                "f$i", Dict(
+                    "monitoring_location_id" => "USGS-1", "time" => "2025-01-0$i",
+                    "value" => "$i", "unit_of_measure" => "ft^3/s"
+                )
+            ) for i in 1:3
+        ]
         with_fake() do fake
             queue!(fake, reply(_service_page(rows)))
-            df, meta = WaterData.daily(monitoring_location_id="USGS-1")
+            df, meta = WaterData.daily(monitoring_location_id = "USGS-1")
             @test metadata(df, "url") == meta.url == last_request(fake).full_url
-            changed = sort(filter(:value => >(1), select(df, :time, :value)), :value; rev=true)
+            changed = sort(filter(:value => >(1), select(df, :time, :value)), :value; rev = true)
             @test changed.value == [3.0, 2.0]
             @test metadata(changed, "url") == meta.url
         end
@@ -404,57 +482,75 @@ end
 
     @testset "the value column carries its unit when every value has the same" begin
         ft, m = "ft^3/s", "m"
-        cases = [([("1", ft), ("2", ft)], ft),
-                 # A row without a value does not count, whatever its unit.
-                 ([("1", ft), (nothing, m)], ft),
-                 ([("1", ft), (nothing, nothing)], ft),
-                 ([("1", ft), ("2", m)], nothing),
-                 ([("1", ft), ("2", nothing)], nothing),
-                 ([(nothing, ft)], nothing)]
+        cases = [
+            ([("1", ft), ("2", ft)], ft),
+            # A row without a value does not count, whatever its unit.
+            ([("1", ft), (nothing, m)], ft),
+            ([("1", ft), (nothing, nothing)], ft),
+            ([("1", ft), ("2", m)], nothing),
+            ([("1", ft), ("2", nothing)], nothing),
+            ([(nothing, ft)], nothing),
+        ]
         for (rows, unit) in cases, convert_type in (true, false)
-            features = [_feature("f$i", Dict("monitoring_location_id" => "USGS-1", "time" => "2025-01-0$i",
-                                             "value" => value, "unit_of_measure" => of))
-                        for (i, (value, of)) in enumerate(rows)]
+            features = [
+                _feature(
+                    "f$i", Dict(
+                        "monitoring_location_id" => "USGS-1", "time" => "2025-01-0$i",
+                        "value" => value, "unit_of_measure" => of
+                    )
+                )
+                    for (i, (value, of)) in enumerate(rows)
+            ]
             with_fake() do fake
                 queue!(fake, reply(_service_page(features)))
-                df, _ = WaterData.daily(; monitoring_location_id="USGS-1", convert_type)
+                df, _ = WaterData.daily(; monitoring_location_id = "USGS-1", convert_type)
                 @test colmetadata(df, :value, "unit", nothing) == unit
-                changed = sort(filter(:value => !ismissing, select(df, :time, :value)), :time; rev=true)
+                changed = sort(filter(:value => !ismissing, select(df, :time, :value)), :time; rev = true)
                 @test colmetadata(changed, :value, "unit", nothing) == unit
             end
         end
     end
 
     @testset "an empty result has the schema's columns and types" begin
-        schema = JSON.json(Dict("properties" => Dict("monitoring_location_id" => Dict(),
-                                                    "time" => Dict(), "value" => Dict())))
+        schema = JSON.json(
+            Dict(
+                "properties" => Dict(
+                    "monitoring_location_id" => Dict(),
+                    "time" => Dict(), "value" => Dict()
+                )
+            )
+        )
         with_fake() do fake
-            queue!(fake, reply(schema); match="/schema")
+            queue!(fake, reply(schema); match = "/schema")
             queue!(fake, reply(_service_page([])))
-            df, _ = WaterData.daily(monitoring_location_id="USGS-0")
+            df, _ = WaterData.daily(monitoring_location_id = "USGS-0")
             @test nrow(df) == 0
             @test Set(names(df)) == Set(["monitoring_location_id", "time", "value", "geometry"])
-            @test eltype(df.time) == Union{Missing,DateTime}
-            @test eltype(df.value) == Union{Missing,Float64}
+            @test eltype(df.time) == Union{Missing, DateTime}
+            @test eltype(df.value) == Union{Missing, Float64}
         end
     end
 
     @testset "properties choose and order the columns, and id is the output id" begin
-        feature = _feature("m1", Dict("monitoring_location_name" => "A", "state_name" => "Ohio",
-                                      "altitude" => "871"); geometry=_point(1.0, 2.0))
+        feature = _feature(
+            "m1", Dict(
+                "monitoring_location_name" => "A", "state_name" => "Ohio",
+                "altitude" => "871"
+            ); geometry = _point(1.0, 2.0)
+        )
         with_fake() do fake
             queue!(fake, reply(_service_page([feature])))
-            df, _ = WaterData.monitoring_locations(properties=["state_name", "id"])
+            df, _ = WaterData.monitoring_locations(properties = ["state_name", "id"])
             @test names(df) == ["state_name", "monitoring_location_id", "geometry"]
             @test df.monitoring_location_id == ["m1"]
         end
     end
 
     @testset "skip_geometry leaves out the geometry column" begin
-        feature = _feature("m1", Dict("state_name" => "Ohio"); geometry=_point(1.0, 2.0))
+        feature = _feature("m1", Dict("state_name" => "Ohio"); geometry = _point(1.0, 2.0))
         with_fake() do fake
             queue!(fake, reply(_service_page([feature])))
-            df, _ = WaterData.monitoring_locations(skip_geometry=true)
+            df, _ = WaterData.monitoring_locations(skip_geometry = true)
             @test !("geometry" in names(df))
         end
     end

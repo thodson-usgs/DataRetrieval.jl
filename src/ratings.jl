@@ -44,14 +44,17 @@ const _WINDOWS_DEVICE_NAME = r"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\.|$)"i
 # or an over-long name are not portable file names.
 function _rating_file_path(directory::AbstractString, fid::AbstractString)
     plain = !(fid in ("", ".", "..")) &&
-            !any(c -> c in ('/', '\\', ':') || iscntrl(c), fid) &&
-            !endswith(fid, r"[. ]") && !occursin(_WINDOWS_DEVICE_NAME, fid) &&
-            ncodeunits(fid) <= 255
-    plain || throw(ArgumentError(
-        "Rating feature $(repr(fid)) cannot be saved under file_path, because its ID " *
-        "is not a plain file name that would exist in the ratings catalog. Retrying " *
-        "will not help; call ratings without file_path to return the parsed rating " *
-        "without saving it."))
+        !any(c -> c in ('/', '\\', ':') || iscntrl(c), fid) &&
+        !endswith(fid, r"[. ]") && !occursin(_WINDOWS_DEVICE_NAME, fid) &&
+        ncodeunits(fid) <= 255
+    plain || throw(
+        ArgumentError(
+            "Rating feature $(repr(fid)) cannot be saved under file_path, because its ID " *
+                "is not a plain file name that would exist in the ratings catalog. Retrying " *
+                "will not help; call ratings without file_path to return the parsed rating " *
+                "without saving it."
+        )
+    )
     return joinpath(directory, fid)
 end
 
@@ -60,34 +63,47 @@ end
 # page included). These skip one feature. Anything else (a transient failure, a certificate problem, a bad
 # setting, a full disk) affects the whole batch, so it is thrown.
 _skippable(e) =
-    e isa Union{HTTPStatusError,LinkError,ResponseError,RequestTooLarge,ArgumentError}
+    e isa Union{HTTPStatusError, LinkError, ResponseError, RequestTooLarge, ArgumentError}
 
 # One feature's rating table, or throws. The asset's headers are decided from its own
 # URL, because assets can be on another host than the catalog and must not receive its
 # API key. Returns `(table, reply)`.
 function _fetch_rating(feature, file_path, ssl_check)
     fid = get(feature, "id", nothing)
-    fid isa AbstractString || throw(ArgumentError(
-        "A rating feature has no ID, so it cannot be named in the result."))
+    fid isa AbstractString || throw(
+        ArgumentError(
+            "A rating feature has no ID, so it cannot be named in the result."
+        )
+    )
     href = _asset_href(feature)
-    href === nothing && throw(ArgumentError(
-        "Rating feature $(repr(fid)) has no download URL, so there is nothing to " *
-        "fetch. Retrying will not help; exclude this monitoring location, or report " *
-        "it if a rating curve file is expected."))
+    href === nothing && throw(
+        ArgumentError(
+            "Rating feature $(repr(fid)) has no download URL, so there is nothing to " *
+                "fetch. Retrying will not help; exclude this monitoring location, or report " *
+                "it if a rating curve file is expected."
+        )
+    )
     path = file_path === nothing ? nothing : _rating_file_path(file_path, fid)
-    reply = _request("GET", href; ssl_check=ssl_check, warn=false)
+    reply = _request("GET", href; ssl_check = ssl_check, warn = false)
     text = String(copy(reply.body))
-    isvalid(text) || throw(ArgumentError(
-        "Rating file $(repr(fid)) is not valid UTF-8 text, so it is not an RDB file."))
+    isvalid(text) || throw(
+        ArgumentError(
+            "Rating file $(repr(fid)) is not valid UTF-8 text, so it is not an RDB file."
+        )
+    )
     df = try
         _read_rdb(text)
     catch e
         e isa ArgumentError && rethrow()
-        throw(ArgumentError("Rating file $(repr(fid)) could not be read as RDB: " *
-                            "$(sprint(showerror, e)). Retrying will not help."))
+        throw(
+            ArgumentError(
+                "Rating file $(repr(fid)) could not be read as RDB: " *
+                    "$(sprint(showerror, e)). Retrying will not help."
+            )
+        )
     end
-    metadata!(df, "comment", _extract_rdb_comment(text); style=:note)
-    metadata!(df, "url", reply.url; style=:note)
+    metadata!(df, "comment", _extract_rdb_comment(text); style = :note)
+    metadata!(df, "url", reply.url; style = :note)
     path === nothing || write(path, reply.body)  # the bytes the service sent
     return df, reply
 end
@@ -148,24 +164,27 @@ dropped connection, the call throws a
 `resume!(e.call)` sends only the rest. Any other failure, such as one to write a file, is thrown
 as it is.
 """
-function ratings(; monitoring_location_id=nothing, file_type="exsa", file_path=nothing,
-                 time=nothing, bbox=nothing, limit::Integer=10_000,
-                 download_and_parse::Bool=true, ssl_check::Bool=true)
+function ratings(;
+        monitoring_location_id = nothing, file_type = "exsa", file_path = nothing,
+        time = nothing, bbox = nothing, limit::Integer = 10_000,
+        download_and_parse::Bool = true, ssl_check::Bool = true
+    )
     ids = _catalog_ids(monitoring_location_id)
     file_types = _rating_file_types(file_type)
-    foreach(t -> _require_one_of(t, RATING_FILE_TYPES; name="file_type"), file_types)
+    foreach(t -> _require_one_of(t, RATING_FILE_TYPES; name = "file_type"), file_types)
     datetime = _catalog_datetime(time)
 
     # The server filters by file type only when one is asked for.
     server_type = length(file_types) == 1 ? only(file_types) : nothing
     # One chunk per id chunk: the search. Its result, and every download after it, is
     # resumable.
-    search_call = _catalog_fanout(["ratings"], ids, _rating_condition(server_type),
-                                  _catalog_limit(limit), datetime, _join_get_value(bbox),
-                                  ssl_check; service="ratings",
-                                  remedy="Shorten `time` or `bbox`, or split the call " *
-                                         "into several calls.",
-                                  finalize=function (features, search)
+    search_call = _catalog_fanout(
+        ["ratings"], ids, _rating_condition(server_type),
+        _catalog_limit(limit), datetime, _join_get_value(bbox),
+        ssl_check; service = "ratings",
+        remedy = "Shorten `time` or `bbox`, or split the call " *
+            "into several calls.",
+        finalize = function (features, search)
             download_and_parse || return features, search
             wanted = filter(features) do f
                 props = get(f, "properties", nothing)
@@ -173,7 +192,8 @@ function ratings(; monitoring_location_id=nothing, file_type="exsa", file_path=n
             end
             file_path === nothing || mkpath(file_path)
             return _download_ratings(wanted, file_path, ssl_check, search)
-        end)
+        end
+    )
     return resume!(search_call)
 end
 
@@ -193,7 +213,7 @@ function _download_ratings(features, file_path, ssl_check, search::Metadata)
         end
     end
     function assemble(results)
-        out = Dict{String,DataFrame}()
+        out = Dict{String, DataFrame}()
         elapsed, headers = search.elapsed, search.headers
         for r in results
             r === nothing && continue
@@ -204,6 +224,10 @@ function _download_ratings(features, file_path, ssl_check, search::Metadata)
         end
         return out, Metadata(search.url, elapsed, headers)
     end
-    return resume!(FanOut(features, fetch_one; finalize=assemble, adapter=:waterdata,
-                          service="ratings"))
+    return resume!(
+        FanOut(
+            features, fetch_one; finalize = assemble, adapter = :waterdata,
+            service = "ratings"
+        )
+    )
 end

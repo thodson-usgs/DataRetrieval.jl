@@ -18,7 +18,7 @@ include("waterdata_queryables.jl")
 
 # The user-facing id column of each collection: the name the API's `id` is renamed to
 # (`daily` is `daily_id`).
-const _OUTPUT_ID_BY_COLLECTION = Dict{String,String}(
+const _OUTPUT_ID_BY_COLLECTION = Dict{String, String}(
     "channel-measurements" => "channel_measurements_id",
     "combined-metadata" => "combined_meta_id",
     "continuous" => "continuous_id",
@@ -37,7 +37,7 @@ const _OUTPUT_ID_BY_COLLECTION = Dict{String,String}(
 # The ID column of each reference table. Most are the collection name, singularized. For
 # a method or citation table that another table refers to, it is the name of the
 # referring column, so the tables join on it.
-const _OUTPUT_ID_BY_REFERENCE = Dict{String,String}(
+const _OUTPUT_ID_BY_REFERENCE = Dict{String, String}(
     "agency-codes" => "agency_code",
     "altitude-datums" => "altitude_datum",
     "aquifer-codes" => "aquifer_code",
@@ -74,8 +74,12 @@ const _STATE_COLLECTIONS =
 
 # Internal ids that mean nothing to a caller go last in a result. Every collection's id
 # column is one except the two that callers filter and join on.
-const _EXTRA_ID_COLS = Set(setdiff(values(_OUTPUT_ID_BY_COLLECTION),
-                                   ["monitoring_location_id", "time_series_id"]))
+const _EXTRA_ID_COLS = Set(
+    setdiff(
+        values(_OUTPUT_ID_BY_COLLECTION),
+        ["monitoring_location_id", "time_series_id"]
+    )
+)
 
 # Whether a collection's records have geometry. A reference table has none.
 _is_spatial(collection::AbstractString) =
@@ -113,8 +117,10 @@ _extra_arguments(collection::AbstractString) =
 # refused.
 function _accepted_arguments(collection::AbstractString)
     names = Set{String}(_QUERYABLES[collection])
-    union!(names, _CROSS_CUTTING, _extra_arguments(collection), ("id",),
-           (_OUTPUT_ID_BY_COLLECTION[collection],))
+    union!(
+        names, _CROSS_CUTTING, _extra_arguments(collection), ("id",),
+        (_OUTPUT_ID_BY_COLLECTION[collection],)
+    )
     _is_spatial(collection) && union!(names, _GEOMETRY_ARGUMENTS)
     collection in _STATE_COLLECTIONS && push!(names, "state")
     return names
@@ -124,7 +130,7 @@ const _ACCEPTED = Dict(c => _accepted_arguments(c) for c in keys(_QUERYABLES))
 
 # The second names of the filters `begin` and `end`, which are reserved words in Julia.
 # `range` in Base uses the same two.
-const _FILTER_ALIASES = (start=:begin, stop=:end)
+const _FILTER_ALIASES = (start = :begin, stop = :end)
 
 # The arguments given for `collection`, with `start` and `stop` renamed to the
 # service's names in their place. A collection without those filters keeps them, to be refused
@@ -134,11 +140,14 @@ function _service_names(collection::AbstractString, kwargs)
     given = (; (k => v for (k, v) in pairs(kwargs) if v !== nothing)...)
     for (alias, name) in pairs(_FILTER_ALIASES)
         haskey(given, alias) && String(name) in _QUERYABLES[collection] || continue
-        haskey(given, name) && throw(ArgumentError(
-            "`$alias` and `$name` are two names of one filter of the $collection " *
-            "collection. Pass one of them, such as $alias=\"2024-01-01/..\"."))
+        haskey(given, name) && throw(
+            ArgumentError(
+                "`$alias` and `$name` are two names of one filter of the $collection " *
+                    "collection. Pass one of them, such as $alias=\"2024-01-01/..\"."
+            )
+        )
         # An unreadable date throws here, where the error can name what the caller passed.
-        _format_api_dates(given[alias]; name=String(alias))
+        _format_api_dates(given[alias]; name = String(alias))
         given = NamedTuple{replace(keys(given), alias => name)}(values(given))
     end
     return given
@@ -151,28 +160,37 @@ function _check_collection_arguments(collection::AbstractString, kwargs)
     isempty(unknown) && return nothing
     if !_is_spatial(collection)
         geometric = filter(in(_GEOMETRY_ARGUMENTS), unknown)
-        isempty(geometric) || throw(ArgumentError(
-            "The $collection collection has no geometry, so it takes neither bbox nor " *
-            "skip_geometry (the service answers bbox with HTTP 400). Remove " *
-            "$(join(geometric, " and "))."))
+        isempty(geometric) || throw(
+            ArgumentError(
+                "The $collection collection has no geometry, so it takes neither bbox nor " *
+                    "skip_geometry (the service answers bbox with HTTP 400). Remove " *
+                    "$(join(geometric, " and "))."
+            )
+        )
     end
     hint = "state" in unknown && collection ∉ _STATE_COLLECTIONS ?
         " `state` is taken by monitoring_locations, series_metadata and combined_metadata; " *
         "the other collections with a state take state_name or state_code." : ""
-    throw(ArgumentError(
-        "$(join(repr.(unknown), ", ")) $(length(unknown) == 1 ? "is" : "are") not " *
-        "$(length(unknown) == 1 ? "an argument" : "arguments") of the $collection " *
-        "collection. Its filters are listed by WaterData.queryables(\"$collection\"); " *
-        "every collection also takes $(join(_CROSS_CUTTING, ", ")), and " *
-        "$(join(_GEOMETRY_ARGUMENTS, " and ")) where it has geometry.$hint"))
+    throw(
+        ArgumentError(
+            "$(join(repr.(unknown), ", ")) $(length(unknown) == 1 ? "is" : "are") not " *
+                "$(length(unknown) == 1 ? "an argument" : "arguments") of the $collection " *
+                "collection. Its filters are listed by WaterData.queryables(\"$collection\"); " *
+                "every collection also takes $(join(_CROSS_CUTTING, ", ")), and " *
+                "$(join(_GEOMETRY_ARGUMENTS, " and ")) where it has geometry.$hint"
+        )
+    )
 end
 
 # `max_rows` as a positive integer, or `nothing`. A float (even a whole one) and a `Bool`
 # are refused: `first(df, 2.0)` would fail after the download.
 function _validated_max_rows(max_rows)
     max_rows === nothing && return nothing
-    (max_rows isa Integer && !(max_rows isa Bool) && max_rows >= 1) || throw(ArgumentError(
-        "max_rows must be a positive integer, such as 1000 (got $(repr(max_rows)))."))
+    (max_rows isa Integer && !(max_rows isa Bool) && max_rows >= 1) || throw(
+        ArgumentError(
+            "max_rows must be a positive integer, such as 1000 (got $(repr(max_rows)))."
+        )
+    )
     return Int(max_rows)
 end
 
@@ -180,15 +198,19 @@ end
 
 # The arguments that shape the result rather than the request, as `_finish_ogc` takes them.
 _finish_arguments(args, convert_type, max_rows) =
-    (properties=_lookup(args, "properties"), skip_geometry=_lookup(args, "skip_geometry"),
-     convert_type=convert_type, max_rows=max_rows)
+    (
+    properties = _lookup(args, "properties"), skip_geometry = _lookup(args, "skip_geometry"),
+    convert_type = convert_type, max_rows = max_rows,
+)
 
 # The v0-only filters a `time-series-metadata` query names, as a filter or in
 # `properties`.
 function _v0_only_names(args::AbstractVector{<:Pair})
     requested = something(_lookup(args, "properties"), String[])
-    return [name for (name, _) in _V0_ONLY_FILTERS
-            if _lookup(args, name) !== nothing || name in requested]
+    return [
+        name for (name, _) in _V0_ONLY_FILTERS
+            if _lookup(args, name) !== nothing || name in requested
+    ]
 end
 
 function _warn_v0_routing(names, state_given::Bool)
@@ -196,11 +218,14 @@ function _warn_v0_routing(names, state_given::Bool)
     for name in names
         spelled = name == "state_name" && state_given ? "state" : name
         replacement = replace(replacements[name], "{name}" => spelled)
-        @warn("The '$spelled' argument of series_metadata is deprecated and will be " *
-              "removed on or after $_V0_REMOVAL; use $replacement instead. v1 of the " *
-              "Water Data API has no such field, so this call is sent to v0.",
-              _group = :deprecation)
+        @warn(
+            "The '$spelled' argument of series_metadata is deprecated and will be " *
+                "removed on or after $_V0_REMOVAL; use $replacement instead. v1 of the " *
+                "Water Data API has no such field, so this call is sent to v0.",
+            _group = :deprecation
+        )
     end
+    return
 end
 
 """
@@ -213,22 +238,28 @@ and shape the result. `max_rows`, `convert_type`, `ssl_check` and `no_paging` ar
 A `time-series-metadata` call that names a field v1 dropped goes to v0 (see
 `_V0_ONLY_FILTERS`). Every other call keeps the caller's version.
 """
-function _collection_get(collection::AbstractString, include_id::Bool=true; ssl_check=true,
-                         no_paging=false, max_rows=nothing, convert_type=true, kwargs...)
+function _collection_get(
+        collection::AbstractString, include_id::Bool = true; ssl_check = true,
+        no_paging = false, max_rows = nothing, convert_type = true, kwargs...
+    )
     _refuse_credential_keywords(keys(kwargs))
     kwargs = _service_names(collection, kwargs)
     _check_collection_arguments(collection, kwargs)
     max_rows = _validated_max_rows(max_rows)
     output_id = _OUTPUT_ID_BY_COLLECTION[String(collection)]
     state_rule = collection in _STATE_COLLECTIONS ? _STATE_NAME : nothing
-    args = _ogc_args(kwargs; no_normalize=_NO_NORMALIZE, json_arrays=_JSON_ARRAYS,
-                     state_rule=state_rule)
+    args = _ogc_args(
+        kwargs; no_normalize = _NO_NORMALIZE, json_arrays = _JSON_ARRAYS,
+        state_rule = state_rule
+    )
     legacy = collection == "time-series-metadata" ? _v0_only_names(args) : String[]
     isempty(legacy) || _warn_v0_routing(legacy, get(kwargs, :state, nothing) !== nothing)
     finish = (; _finish_arguments(args, convert_type, max_rows)..., include_id)
-    base = isempty(legacy) ? _ogc_api_url() : _ogc_api_url(api_version="v0")
-    return _ogc_fetch(String(collection), output_id, args; ssl_check=ssl_check,
-                      no_paging=no_paging, finish=finish, base)
+    base = isempty(legacy) ? _ogc_api_url() : _ogc_api_url(api_version = "v0")
+    return _ogc_fetch(
+        String(collection), output_id, args; ssl_check = ssl_check,
+        no_paging = no_paging, finish = finish, base
+    )
 end
 
 # The arguments that the collections share, at the end of each function's docstring. `?daily`
@@ -501,13 +532,16 @@ $_GETTER_ARGUMENTS
 """
 function time_series_methods(; kwargs...)
     if get(kwargs, :monitoring_location_id, nothing) !== nothing
-        throw(ArgumentError(
-            "monitoring_location_id is not an argument of time_series_methods, because the " *
-            "time-series-methods collection has no monitoring locations. Get the ids of " *
-            "the location's time series first, and pass them: " *
-            "series, _ = WaterData.series_metadata(monitoring_location_id=" *
-            "$(repr(kwargs[:monitoring_location_id]))); " *
-            "WaterData.time_series_methods(time_series_id=series.time_series_id)"))
+        throw(
+            ArgumentError(
+                "monitoring_location_id is not an argument of time_series_methods, because the " *
+                    "time-series-methods collection has no monitoring locations. Get the ids of " *
+                    "the location's time series first, and pass them: " *
+                    "series, _ = WaterData.series_metadata(monitoring_location_id=" *
+                    "$(repr(kwargs[:monitoring_location_id]))); " *
+                    "WaterData.time_series_methods(time_series_id=series.time_series_id)"
+            )
+        )
     end
     return _collection_get("time-series-methods"; kwargs...)
 end
@@ -585,22 +619,30 @@ cql(collection, cql; kwargs...) = _cql_get(collection, cql; kwargs...)
 # Shared by `cql` and `data(collection; cql)`. The body holds the whole query, so only the
 # arguments that shape the request (`properties`, `bbox`, `limit`, `skip_geometry`) can
 # accompany it; `_ogc_cql_request` refuses any other.
-function _cql_get(collection, body; ssl_check=true, no_paging=false, max_rows=nothing,
-                  convert_type=true, kwargs...)
+function _cql_get(
+        collection, body; ssl_check = true, no_paging = false, max_rows = nothing,
+        convert_type = true, kwargs...
+    )
     svc = lowercase(String(collection))
-    _require_one_of(svc, sort!(collect(keys(_OUTPUT_ID_BY_COLLECTION))); name="collection",
-                    remedy="The service serves more collections than these; " *
-                           "WaterData.queryables accepts any collection id.")
+    _require_one_of(
+        svc, sort!(collect(keys(_OUTPUT_ID_BY_COLLECTION))); name = "collection",
+        remedy = "The service serves more collections than these; " *
+            "WaterData.queryables accepts any collection id."
+    )
     max_rows = _validated_max_rows(max_rows)
     output_id = _OUTPUT_ID_BY_COLLECTION[svc]
     args = _ogc_args(kwargs)
     text = body isa AbstractDict ? JSON.json(body) : String(body)
     base = _ogc_api_url()
-    request(a) = _ogc_cql_request(svc, output_id, text, a; base_url=base)
+    request(a) = _ogc_cql_request(svc, output_id, text, a; base_url = base)
     # The body holds the whole query, so it is sent as one request, never split.
-    return resume!(_waterdata_call([args], request, args; base, service=svc, output_id=output_id,
-                                   ssl_check=ssl_check, no_paging=no_paging,
-                                   finish=_finish_arguments(args, convert_type, max_rows)))
+    return resume!(
+        _waterdata_call(
+            [args], request, args; base, service = svc, output_id = output_id,
+            ssl_check = ssl_check, no_paging = no_paging,
+            finish = _finish_arguments(args, convert_type, max_rows)
+        )
+    )
 end
 
 # ── Reference tables and queryables ──────────────────────────────────────────
@@ -639,15 +681,19 @@ on it: `method_id` in `"methods"`, `method_category` in `"method-categories"`,
 `"combined-method-citations"` has `combined_method_citation_id`, a
 `<method_id>.<citation_method_id>` key that no other table refers to.
 """
-function reference_table(collection; limit=nothing, query=Dict{String,Any}(),
-                         max_rows=nothing, ssl_check=true)
+function reference_table(
+        collection; limit = nothing, query = Dict{String, Any}(),
+        max_rows = nothing, ssl_check = true
+    )
     c = lowercase(String(collection))
-    _require_one_of(c, sort!(collect(METADATA_COLLECTIONS)); name="collection")
+    _require_one_of(c, sort!(collect(METADATA_COLLECTIONS)); name = "collection")
     max_rows = _validated_max_rows(max_rows)
-    filters = Dict{String,Any}(String(k) => v for (k, v) in pairs(query))
+    filters = Dict{String, Any}(String(k) => v for (k, v) in pairs(query))
     limit === nothing || (filters["limit"] = limit)
-    return _ogc_fetch(c, _OUTPUT_ID_BY_REFERENCE[c], _ogc_args(filters); ssl_check=ssl_check,
-                      finish=(; max_rows=max_rows))
+    return _ogc_fetch(
+        c, _OUTPUT_ID_BY_REFERENCE[c], _ogc_args(filters); ssl_check = ssl_check,
+        finish = (; max_rows = max_rows)
+    )
 end
 
 """
@@ -669,17 +715,21 @@ The table has a row for each property, sorted by name, and the columns `queryabl
 df, meta = WaterData.queryables("daily")
 ```
 """
-function queryables(collection; ssl_check=true)
-    reply = _custom_get(string(_ogc_api_url(), "/collections/", collection, "/queryables");
-                        ssl_check=ssl_check)
+function queryables(collection; ssl_check = true)
+    reply = _custom_get(
+        string(_ogc_api_url(), "/collections/", collection, "/queryables");
+        ssl_check = ssl_check
+    )
     body, meta = _json_object(reply), _metadata(reply)
-    props = get(body, "properties", Dict{String,Any}())
+    props = get(body, "properties", Dict{String, Any}())
     names = sort!(String[String(k) for k in keys(props)])
     field(name, key) = (v = get(props[name], key, nothing); v === nothing ? missing : String(v))
     description(name) = (v = field(name, "description"); ismissing(v) ? "" : strip(v))
-    df = DataFrame(queryable=names,
-                   type=Union{Missing,String}[field(n, "type") for n in names],
-                   title=Union{Missing,String}[field(n, "title") for n in names],
-                   description=String[description(n) for n in names])
+    df = DataFrame(
+        queryable = names,
+        type = Union{Missing, String}[field(n, "type") for n in names],
+        title = Union{Missing, String}[field(n, "title") for n in names],
+        description = String[description(n) for n in names]
+    )
     return _annotated(df, meta)
 end

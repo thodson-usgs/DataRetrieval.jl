@@ -23,12 +23,12 @@ function _geometry(g::AbstractDict)
         return GI.Wrappers.GeometryCollection([_geometry(x) for x in g["geometries"]])
     end
     wrapper = type == "Point" ? GI.Wrappers.Point :
-              type == "MultiPoint" ? GI.Wrappers.MultiPoint :
-              type == "LineString" ? GI.Wrappers.LineString :
-              type == "MultiLineString" ? GI.Wrappers.MultiLineString :
-              type == "Polygon" ? GI.Wrappers.Polygon :
-              type == "MultiPolygon" ? GI.Wrappers.MultiPolygon :
-              throw(ArgumentError("unknown GeoJSON geometry type $(repr(type))"))
+        type == "MultiPoint" ? GI.Wrappers.MultiPoint :
+        type == "LineString" ? GI.Wrappers.LineString :
+        type == "MultiLineString" ? GI.Wrappers.MultiLineString :
+        type == "Polygon" ? GI.Wrappers.Polygon :
+        type == "MultiPolygon" ? GI.Wrappers.MultiPolygon :
+        throw(ArgumentError("unknown GeoJSON geometry type $(repr(type))"))
     return wrapper(_floats(g["coordinates"]))
 end
 
@@ -37,19 +37,21 @@ end
 # `DataRetrieval._share_repeats!`) share its geometry.
 function DataRetrieval._as_geo_frame(df::DataFrame)
     out = copy(df)
-    made = IdDict{Any,Any}()
-    out[!, "geometry"] = Any[ismissing(g) ? missing : get!(() -> _geometry(g), made, g)
-                             for g in df[!, "geometry"]]
+    made = IdDict{Any, Any}()
+    out[!, "geometry"] = Any[
+        ismissing(g) ? missing : get!(() -> _geometry(g), made, g)
+            for g in df[!, "geometry"]
+    ]
     return out
 end
 
 # The CRS of the result (EPSG:4326, the CRS Water Data publishes), in the metadata keys
 # GeoDataFrames and GeoInterface read.
 function DataRetrieval._with_crs(df::DataFrame)
-    metadata!(df, "crs", WGS84; style=:note)
-    metadata!(df, "GEOINTERFACE:crs", WGS84; style=:note)
-    metadata!(df, "geometrycolumns", (:geometry,); style=:note)
-    metadata!(df, "GEOINTERFACE:geometrycolumns", (:geometry,); style=:note)
+    metadata!(df, "crs", WGS84; style = :note)
+    metadata!(df, "GEOINTERFACE:crs", WGS84; style = :note)
+    metadata!(df, "geometrycolumns", (:geometry,); style = :note)
+    metadata!(df, "GEOINTERFACE:geometrycolumns", (:geometry,); style = :note)
     return df
 end
 

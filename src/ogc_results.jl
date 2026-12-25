@@ -41,7 +41,7 @@ Base.@kwdef struct OgcColumns
     time_cols::Set{String} = Set{String}()
     numerical_cols::Set{String} = Set{String}()
     sort_cols::Vector{String} = String[]
-    unit_cols::Dict{String,String} = Dict{String,String}()
+    unit_cols::Dict{String, String} = Dict{String, String}()
 end
 
 # ── The kind of result ───────────────────────────────────────────────────────
@@ -65,7 +65,7 @@ end
 The mode of a request to a collection that has geometry when `spatial`, unless the caller
 asks to `skip_geometry`. Call it once, before the first page.
 """
-function _result_mode(; spatial::Bool, skip_geometry::Bool=false)
+function _result_mode(; spatial::Bool, skip_geometry::Bool = false)
     include_geometry = spatial && !skip_geometry
     return OgcResultMode(include_geometry, include_geometry && _geo_available())
 end
@@ -94,7 +94,7 @@ end
 # Call `f(name, value)` for each leaf value of nested objects, named by its path joined with
 # `_` (`station: {code: "A"}` is `station_code`). A feature's own values come first, then those
 # of the nested objects.
-function _each_property(f::F, props::AbstractDict, prefix::String="") where {F}
+function _each_property(f::F, props::AbstractDict, prefix::String = "") where {F}
     nested = false
     for (k, v) in props
         v isa AbstractDict ? (nested = true) : f(isempty(prefix) ? String(k) : string(prefix, k), v)
@@ -117,19 +117,19 @@ _coordinates(geometry) =
 function _shape_geometry(df::DataFrame, mode::OgcResultMode)
     has = "geometry" in names(df)
     if !mode.include_geometry
-        return has ? select(df, Not("geometry"); copycols=false) : df
+        return has ? select(df, Not("geometry"); copycols = false) : df
     end
     if mode.geo
-        has || (df = hcat(df, DataFrame(geometry=Any[missing for _ in 1:nrow(df)])))
+        has || (df = hcat(df, DataFrame(geometry = Any[missing for _ in 1:nrow(df)])))
         df = Base.invokelatest(_as_geo_frame, df)
         front = [n for n in ("id", "geometry") if n in names(df)]
-        return select(df, front, Not(front); copycols=false)
+        return select(df, front, Not(front); copycols = false)
     end
     has || return df
     coordinates = Any[_coordinates(g) for g in df.geometry]
     # A result with rows has the column only if some feature has geometry; an empty one
     # always has it, as the schema lists it.
-    nrow(df) > 0 && all(ismissing, coordinates) && return select(df, Not("geometry"); copycols=false)
+    nrow(df) > 0 && all(ismissing, coordinates) && return select(df, Not("geometry"); copycols = false)
     df = copy(df)
     df[!, "geometry"] = coordinates
     return df
@@ -149,7 +149,7 @@ function _feature_page(body)
     features = _extract_features(body)
     features === nothing && return DataFrame()
     n = length(features)
-    columns = Dict{String,Vector{Any}}()
+    columns = Dict{String, Vector{Any}}()
     order = String[]
     column(name) = get!(columns, name) do
         push!(order, name)
@@ -173,7 +173,7 @@ function _feature_page(body)
         push!(order, "geometry")
         columns["geometry"] = geometry
     end
-    return _share_repeats!(DataFrame(Any[columns[name] for name in order], order; copycols=false))
+    return _share_repeats!(DataFrame(Any[columns[name] for name in order], order; copycols = false))
 end
 
 # ── Repeated values ──────────────────────────────────────────────────────────
@@ -181,15 +181,15 @@ end
 # A result repeats a few ids, codes and locations on every row, and JSON.jl gives each row a
 # copy of its own. These return the first value equal to `x` that `held` was given, so that the
 # rows share one object. The texts of a list are shared, and the list is not.
-_share_text!(held::Dict{String,String}, x::String) = get!(held, x, x)
-_share_text!(held::Dict{String,String}, x::AbstractVector) = map!(v -> _share_text!(held, v), x, x)
-_share_text!(::Dict{String,String}, x) = x
+_share_text!(held::Dict{String, String}, x::String) = get!(held, x, x)
+_share_text!(held::Dict{String, String}, x::AbstractVector) = map!(v -> _share_text!(held, v), x, x)
+_share_text!(::Dict{String, String}, x) = x
 
 # For a GeoJSON geometry, equal means the same type and coordinates. One without coordinates
 # (a `GeometryCollection`) is compared as a whole, which takes three times as long.
-_share_geometry!(held::Dict{Any,Any}, g::AbstractDict) =
+_share_geometry!(held::Dict{Any, Any}, g::AbstractDict) =
     get!(held, (get(g, "type", nothing), get(g, "coordinates", g)), g)
-_share_geometry!(::Dict{Any,Any}, g) = g
+_share_geometry!(::Dict{Any, Any}, g) = g
 
 # Share the texts of each column of `df`, and its geometry, in place. `id` is left as it is,
 # because every feature has its own. For 500,000 rows a column of texts takes about 0.01 s and the
@@ -197,10 +197,10 @@ _share_geometry!(::Dict{Any,Any}, g) = g
 function _share_repeats!(df::AbstractDataFrame)
     for (name, column) in pairs(eachcol(df))
         if name === :geometry
-            held = Dict{Any,Any}()
+            held = Dict{Any, Any}()
             map!(g -> _share_geometry!(held, g), column, column)
         elseif name !== :id
-            _share_text!(Dict{String,String}(), column)
+            _share_text!(Dict{String, String}(), column)
         end
     end
     return df
@@ -218,7 +218,7 @@ function _common_type(col::AbstractVector)
             x isa Int64 ? Int64 : x isa Float64 ? Float64 :
             x isa AbstractVector && all(v -> v isa AbstractString, x) ? Vector{String} : Any
         kind = kind === nothing || kind === k ? k :
-               (kind in (Int64, Float64) && k in (Int64, Float64)) ? Float64 : Any
+            (kind in (Int64, Float64) && k in (Int64, Float64)) ? Float64 : Any
         kind === Any && return Any
     end
     return kind === nothing ? Any : kind
@@ -234,7 +234,7 @@ end
 
 # A function of its own, so that the loop is compiled for the `T` found at run time.
 _typed(::Type{T}, col::AbstractVector) where {T} =
-    Union{Missing,T}[x isa Union{Missing,T} ? x : convert(T, x) for x in col]
+    Union{Missing, T}[x isa Union{Missing, T} ? x : convert(T, x) for x in col]
 
 # The text of a number a service might send, as `tryparse(Float64, _)` should read it:
 # not Julia's hexadecimal floats or `1f3`.
@@ -258,7 +258,7 @@ string is `missing`; a value present but not a number is `missing` too, and a wa
 the count so it cannot be mistaken for a gap.
 """
 function _parse_numbers(raw::AbstractVector, name::AbstractString)
-    out = Vector{Union{Missing,Float64}}(missing, length(raw))
+    out = Vector{Union{Missing, Float64}}(missing, length(raw))
     unreadable = 0
     for (k, x) in enumerate(raw)
         _is_blank(x) && continue
@@ -329,8 +329,10 @@ includes it, and then follows them, as in a result with rows, or is where `prope
 untyped; `convert_type` then types the time and number columns, as it does for a result with
 rows.
 """
-function _deal_with_empty(frame::DataFrame, properties, collection::AbstractString;
-                          mode::OgcResultMode, schema=nothing)
+function _deal_with_empty(
+        frame::DataFrame, properties, collection::AbstractString;
+        mode::OgcResultMode, schema = nothing
+    )
     nrow(frame) > 0 && return frame
     names_ = if !_no_properties(properties)
         String[string(p) for p in properties if p !== nothing && p !== missing]
@@ -338,15 +340,19 @@ function _deal_with_empty(frame::DataFrame, properties, collection::AbstractStri
         listed = String[string(p) for p in schema()]
         [filter(∉(("id", "geometry")), listed); filter(==("id"), listed)]
     else
-        throw(ArgumentError("The $collection result is empty and names no columns: pass " *
-                            "`properties`, or a `schema` that lists the collection's columns."))
+        throw(
+            ArgumentError(
+                "The $collection result is empty and names no columns: pass " *
+                    "`properties`, or a `schema` that lists the collection's columns."
+            )
+        )
     end
     if !mode.include_geometry
         filter!(!=("geometry"), names_)
     elseif !("geometry" in names_)
         push!(names_, "geometry")
     end
-    return DataFrame(Any[Any[] for _ in names_], unique!(names_); copycols=false)
+    return DataFrame(Any[Any[] for _ in names_], unique!(names_); copycols = false)
 end
 
 """
@@ -359,8 +365,10 @@ it, such as `daily_id`) and the columns put in order. Without `properties`, any 
 `properties`, only those columns are kept, in that order, with `geometry` added if the
 table has it; `"id"` in `properties` means `output_id`. `properties` is not changed.
 """
-function _arrange_cols(df::AbstractDataFrame, properties, output_id::AbstractString;
-                       extra_id_cols=(), include_id::Bool=true)
+function _arrange_cols(
+        df::AbstractDataFrame, properties, output_id::AbstractString;
+        extra_id_cols = (), include_id::Bool = true
+    )
     out = copy(df)
     if "id" in names(out) && !(output_id in names(out))
         rename!(out, "id" => output_id)
@@ -370,11 +378,11 @@ function _arrange_cols(df::AbstractDataFrame, properties, output_id::AbstractStr
         ordered = [n for n in names(out) if !(n in extra)]
         append!(ordered, (n for n in names(out) if n in extra))
         include_id || filter!(!=(output_id), ordered)
-        return select(out, ordered; copycols=false)
+        return select(out, ordered; copycols = false)
     end
     wanted = String[p == "id" ? String(output_id) : String(p) for p in properties]
     "geometry" in names(out) && !("geometry" in wanted) && push!(wanted, "geometry")
-    return select(out, [n for n in unique(wanted) if n in names(out)]; copycols=false)
+    return select(out, [n for n in unique(wanted) if n in names(out)]; copycols = false)
 end
 
 # `df` sorted by the columns of `columns.sort_cols` that it has, if it has the first.
@@ -386,7 +394,7 @@ end
 # The permutation that `_sort_rows` applies, or `nothing` for none.
 function _sort_order(df::AbstractDataFrame, columns::OgcColumns)
     (isempty(columns.sort_cols) || !(first(columns.sort_cols) in names(df))) && return nothing
-    return sortperm(df, [c for c in columns.sort_cols if c in names(df)]; alg=MergeSort)
+    return sortperm(df, [c for c in columns.sort_cols if c in names(df)]; alg = MergeSort)
 end
 
 """
@@ -410,11 +418,13 @@ The one place the result of an OGC call is shaped, from the joined pages `frame`
 `mode` is the [`OgcResultMode`](@ref) of the request. `max_rows` applies to the joined pages,
 so it bounds the total however the result was paged.
 """
-function _finalize_ogc(frame::DataFrame, meta::Metadata; mode::OgcResultMode,
-                       output_id::AbstractString, collection::AbstractString="",
-                       properties=nothing, columns::OgcColumns=OgcColumns(),
-                       extra_id_cols=(), include_id::Bool=true, convert_type::Bool=true,
-                       max_rows::Union{Nothing,Integer}=nothing, schema=nothing)
+function _finalize_ogc(
+        frame::DataFrame, meta::Metadata; mode::OgcResultMode,
+        output_id::AbstractString, collection::AbstractString = "",
+        properties = nothing, columns::OgcColumns = OgcColumns(),
+        extra_id_cols = (), include_id::Bool = true, convert_type::Bool = true,
+        max_rows::Union{Nothing, Integer} = nothing, schema = nothing
+    )
     df = _deal_with_empty(frame, properties, collection; mode, schema)
     df = copy(df)
     _snake_case_columns!(df)

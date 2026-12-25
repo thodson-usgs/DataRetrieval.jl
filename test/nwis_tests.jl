@@ -15,7 +15,7 @@
     )
     for (name, replacement) in replacements
         err = try
-            getfield(NWIS, name)("01646500", "00060"; start_date="2024-01-01")
+            getfield(NWIS, name)("01646500", "00060"; start_date = "2024-01-01")
             nothing
         catch e
             e
@@ -26,7 +26,11 @@
         @test occursin("ba80b09f313d607ee184f3f6fa4d48619446eb31", err.msg)
     end
 
-    err = try NWIS.url("01646500"); nothing catch e; e end
+    err = try
+        NWIS.url("01646500"); nothing
+    catch e
+        e
+    end
     @test err isa ErrorException
     @test occursin("NWIS.url has been removed; has no replacement", err.msg)
 end

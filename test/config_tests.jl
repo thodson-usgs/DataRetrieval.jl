@@ -5,20 +5,22 @@
 # points DATARETRIEVAL_CONFIG at it, with every API_USGS_* variable removed.
 
 using DataRetrieval: Configuration, with_config, load_profile, show_configuration,
-                     config_path, ConfigurationError
+    config_path, ConfigurationError
 
 const CFG = DataRetrieval
 const SETTING_VARIABLES = [values(CFG._ENV_VARS)...; values(CFG._REFUSED_ENV_VARS)...]
 
 # Run `f(path)` with a config file holding `text`, every setting variable removed, and
 # `extra` environment pairs applied.
-function with_file(f, text::AbstractString, extra::Pair...; mode=0o600)
-    mktempdir() do dir
+function with_file(f, text::AbstractString, extra::Pair...; mode = 0o600)
+    return mktempdir() do dir
         path = joinpath(dir, "config.toml")
         write(path, text)
         chmod(path, mode)
-        withenv((name => nothing for name in SETTING_VARIABLES)...,
-                "DATARETRIEVAL_CONFIG" => path, extra...) do
+        withenv(
+            (name => nothing for name in SETTING_VARIABLES)...,
+            "DATARETRIEVAL_CONFIG" => path, extra...
+        ) do
             CFG._reset_file_cache()
             f(path)
         end
@@ -27,9 +29,11 @@ end
 
 # Run `f()` with every setting variable removed and no config file.
 function without_file(f, extra::Pair...)
-    withenv((name => nothing for name in SETTING_VARIABLES)...,
-            "DATARETRIEVAL_CONFIG" => joinpath(tempdir(), "no-such-dir", "config.toml"),
-            extra...) do
+    return withenv(
+        (name => nothing for name in SETTING_VARIABLES)...,
+        "DATARETRIEVAL_CONFIG" => joinpath(tempdir(), "no-such-dir", "config.toml"),
+        extra...
+    ) do
         CFG._reset_file_cache()
         f()
     end
@@ -40,8 +44,10 @@ report() = sprint(show_configuration)
 # Every setting this process can resolve, package-wide and per adapter: a snapshot, so
 # a claim about what a file does *not* change covers more than the settings named.
 function resolved_settings()
-    snapshot = Dict{Any,Any}(:api_key => CFG._api_key(), :stac_api_key => CFG._stac_api_key(),
-                             :progress => CFG._progress())
+    snapshot = Dict{Any, Any}(
+        :api_key => CFG._api_key(), :stac_api_key => CFG._stac_api_key(),
+        :progress => CFG._progress()
+    )
     for adapter in (nothing, CFG.ADAPTERS...)
         snapshot[(adapter, :concurrency)] = CFG._concurrency(; adapter)
         snapshot[(adapter, :retries)] = CFG._retries(; adapter)
@@ -57,7 +63,11 @@ function resolved_settings()
     return snapshot
 end
 
-config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message : rethrow() end
+config_error(f) = try
+    f(); nothing
+catch e
+    e isa ConfigurationError ? e.message : rethrow()
+end
 
 @testset "Configuration" begin
 
@@ -93,8 +103,10 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
 
     @testset "precedence is per setting, not per source" begin
         # An environment key must not blank out file-provided settings.
-        with_file("concurrency = 16\n", "API_USGS_PAT" => "env-key",
-                  "API_USGS_RETRIES" => "9") do _
+        with_file(
+            "concurrency = 16\n", "API_USGS_PAT" => "env-key",
+            "API_USGS_RETRIES" => "9"
+        ) do _
             @test CFG._concurrency() == 16    # from the file
             @test CFG._api_key() == "env-key" # from the environment
             @test CFG._retries() == 9         # from the environment
@@ -103,9 +115,11 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
 
     @testset "a block resolves end to end" begin
         # Every source below a block still applies, per setting.
-        with_file("api_key = \"file-key\"\nstall_timeout = 15\n",
-                  "API_USGS_RETRIES" => "9") do _
-            with_config(Configuration(concurrency=3)) do
+        with_file(
+            "api_key = \"file-key\"\nstall_timeout = 15\n",
+            "API_USGS_RETRIES" => "9"
+        ) do _
+            with_config(Configuration(concurrency = 3)) do
                 @test CFG._concurrency() == 3                           # the block
                 @test CFG._retries() == 9                               # the environment
                 @test CFG._api_key() == "file-key"                      # the file
@@ -118,8 +132,12 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
 
     @testset "a blank variable does not mask the file" begin
         text = "api_key = \"file-key\"\nconcurrency = 4\nretries = 7\nprogress = true\n"
-        with_file(text, (name => "" for name in SETTING_VARIABLES
-                         if name in values(CFG._ENV_VARS))...) do _
+        with_file(
+            text, (
+                name => "" for name in SETTING_VARIABLES
+                    if name in values(CFG._ENV_VARS)
+            )...
+        ) do _
             @test CFG._api_key() == "file-key"
             @test CFG._concurrency() == 4
             @test CFG._retries() == 7
@@ -133,11 +151,11 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
     @testset "stall timeout resolves through the chain" begin
         with_file("stall_timeout = 15\n\n[wqp]\nstall_timeout = 300\n") do _
             @test CFG._stall_timeout() == 15
-            @test CFG._stall_timeout(adapter=:wqp) == 300
+            @test CFG._stall_timeout(adapter = :wqp) == 300
             withenv("API_USGS_STALL_TIMEOUT" => "42") do
                 @test CFG._stall_timeout() == 42
             end
-            with_config(Configuration(stall_timeout=2.5)) do
+            with_config(Configuration(stall_timeout = 2.5)) do
                 @test CFG._stall_timeout() == 2.5
             end
         end
@@ -147,8 +165,8 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
 
     @testset "blocks nest and merge per setting" begin
         without_file() do
-            with_config(Configuration(api_key="outer", concurrency=4)) do
-                with_config(Configuration(concurrency=8)) do
+            with_config(Configuration(api_key = "outer", concurrency = 4)) do
+                with_config(Configuration(concurrency = 8)) do
                     @test CFG._concurrency() == 8
                     @test CFG._api_key() == "outer"   # inherited from the outer block
                 end
@@ -159,10 +177,16 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
     end
 
     @testset "an explicit nothing suppresses lower sources" begin
-        without_file("API_USGS_PAT" => "env-key", "API_USGS_CONCURRENT" => "4",
-                     "API_USGS_PROGRESS" => "true") do
-            with_config(Configuration(api_key=nothing, concurrency=nothing,
-                                      progress=nothing)) do
+        without_file(
+            "API_USGS_PAT" => "env-key", "API_USGS_CONCURRENT" => "4",
+            "API_USGS_PROGRESS" => "true"
+        ) do
+            with_config(
+                Configuration(
+                    api_key = nothing, concurrency = nothing,
+                    progress = nothing
+                )
+            ) do
                 @test CFG._api_key() === nothing
                 @test CFG._concurrency() == CFG.DEFAULT_CONCURRENCY
                 @test CFG._progress() === nothing
@@ -175,7 +199,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
 
     @testset "a block turns progress off" begin
         without_file() do
-            with_config(Configuration(progress=false)) do
+            with_config(Configuration(progress = false)) do
                 @test CFG._progress() === false
             end
         end
@@ -186,65 +210,71 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         # rate limiting (wait, then re-issue at lower concurrency) must stay expressible
         # once any adapter table is set.
         with_file("") do _
-            with_config(Configuration(:waterdata; concurrency=32)) do
-                with_config(Configuration(concurrency=1)) do
-                    @test CFG._concurrency(adapter=:waterdata) == 1
+            with_config(Configuration(:waterdata; concurrency = 32)) do
+                with_config(Configuration(concurrency = 1)) do
+                    @test CFG._concurrency(adapter = :waterdata) == 1
                 end
-                @test CFG._concurrency(adapter=:waterdata) == 32
+                @test CFG._concurrency(adapter = :waterdata) == 32
             end
         end
     end
 
     @testset "an adapter's block outranks the package-wide block" begin
         with_file("") do _
-            with_config(Configuration(concurrency=16), Configuration(:ngwmn; concurrency=2)) do
-                @test CFG._concurrency(adapter=:ngwmn) == 2
-                @test CFG._concurrency(adapter=:waterdata) == 16
+            with_config(Configuration(concurrency = 16), Configuration(:ngwmn; concurrency = 2)) do
+                @test CFG._concurrency(adapter = :ngwmn) == 2
+                @test CFG._concurrency(adapter = :waterdata) == 16
             end
         end
     end
 
     @testset "one block configures several adapters" begin
         with_file("") do _
-            with_config(Configuration(retries=7), Configuration(:ngwmn; concurrency=2),
-                        Configuration(:nwdc; concurrency=8)) do
-                @test CFG._concurrency(adapter=:ngwmn) == 2
-                @test CFG._concurrency(adapter=:nwdc) == 8
-                @test CFG._concurrency(adapter=:waterdata) == CFG.DEFAULT_CONCURRENCY
+            with_config(
+                Configuration(retries = 7), Configuration(:ngwmn; concurrency = 2),
+                Configuration(:nwdc; concurrency = 8)
+            ) do
+                @test CFG._concurrency(adapter = :ngwmn) == 2
+                @test CFG._concurrency(adapter = :nwdc) == 8
+                @test CFG._concurrency(adapter = :waterdata) == CFG.DEFAULT_CONCURRENCY
                 # A package-wide value in the same block still applies to every adapter.
-                @test CFG._retries(adapter=:ngwmn) == 7
+                @test CFG._retries(adapter = :ngwmn) == 7
             end
         end
     end
 
     @testset "a configuration validates its own settings" begin
         # An invalid value raises where it was written, not inside a later request.
-        for settings in ((concurrency=0,), (retries=-1,), (target_chunks=0,),
-                         (progress="flase",))
+        for settings in (
+                (concurrency = 0,), (retries = -1,), (target_chunks = 0,),
+                (progress = "flase",),
+            )
             @test_throws ConfigurationError Configuration(; settings...)
         end
     end
 
     @testset "a configuration rejects values of the wrong type" begin
-        for (settings, expected) in (((api_key=123,), "string"),
-                                     ((concurrency=1.5,), "integer"),
-                                     ((concurrency="8",), "integer"),
-                                     ((retries="2",), "integer"),
-                                     ((progress=[],), "true, false"),
-                                     ((target_chunks=true,), "integer"))
+        for (settings, expected) in (
+                ((api_key = 123,), "string"),
+                ((concurrency = 1.5,), "integer"),
+                ((concurrency = "8",), "integer"),
+                ((retries = "2",), "integer"),
+                ((progress = [],), "true, false"),
+                ((target_chunks = true,), "integer"),
+            )
             msg = config_error(() -> Configuration(; settings...))
             @test msg !== nothing && occursin(expected, msg)
         end
         # The message gives the type, never the value, which may be a key.
-        @test !occursin("sekrit", something(config_error(() -> Configuration(api_key=:sekrit)), ""))
+        @test !occursin("sekrit", something(config_error(() -> Configuration(api_key = :sekrit)), ""))
     end
 
     @testset "a non-finite stall timeout is refused" begin
         for bad in (Inf, NaN)
-            msg = config_error(() -> Configuration(stall_timeout=bad))
+            msg = config_error(() -> Configuration(stall_timeout = bad))
             @test msg !== nothing && occursin("finite", msg)
         end
-        @test_throws ConfigurationError Configuration(stall_timeout=-1)
+        @test_throws ConfigurationError Configuration(stall_timeout = -1)
     end
 
     @testset "with_config takes configurations and nothing else" begin
@@ -253,31 +283,41 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         @test_throws MethodError with_config(() -> nothing, Dict(:concurrency => 2))
         @test_throws MethodError with_config(() -> nothing, "waterdata")
         # Keywords are the package-wide configuration, so a typo still raises.
-        @test_throws ConfigurationError with_config(() -> nothing; api_kye="k")
+        @test_throws ConfigurationError with_config(() -> nothing; api_kye = "k")
         without_file() do
-            with_config(api_key="k") do
+            with_config(api_key = "k") do
                 @test CFG._api_key() == "k"
             end
             # A value that `with_config` returns is the block's value.
-            @test with_config(() -> 42, Configuration(retries=1)) == 42
+            @test with_config(() -> 42, Configuration(retries = 1)) == 42
         end
     end
 
     @testset "two configurations for one adapter raise" begin
         # The one pairing with no defined order: the last one winning would make a
         # block's meaning depend on argument order.
-        msg = config_error(() -> with_config(() -> nothing, Configuration(:waterdata; concurrency=2),
-                                           Configuration(:waterdata; retries=1)))
+        msg = config_error(
+            () -> with_config(
+                () -> nothing, Configuration(:waterdata; concurrency = 2),
+                Configuration(:waterdata; retries = 1)
+            )
+        )
         @test msg !== nothing && occursin("two configurations", msg)
-        msg = config_error(() -> with_config(() -> nothing, Configuration(retries=1),
-                                           Configuration(retries=2)))
+        msg = config_error(
+            () -> with_config(
+                () -> nothing, Configuration(retries = 1),
+                Configuration(retries = 2)
+            )
+        )
         @test msg !== nothing && occursin("package-wide", msg)
         # Two different adapters in one block is what the feature exists for.
         with_file("") do _
-            with_config(Configuration(:waterdata; concurrency=2),
-                        Configuration(:ngwmn; concurrency=8)) do
-                @test CFG._concurrency(adapter=:waterdata) == 2
-                @test CFG._concurrency(adapter=:ngwmn) == 8
+            with_config(
+                Configuration(:waterdata; concurrency = 2),
+                Configuration(:ngwmn; concurrency = 8)
+            ) do
+                @test CFG._concurrency(adapter = :waterdata) == 2
+                @test CFG._concurrency(adapter = :ngwmn) == 8
             end
         end
     end
@@ -288,7 +328,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         without_file() do
             # Two tasks in different blocks, forced to overlap in time, each read their own key.
             a, b = Base.Event(), Base.Event()
-            read_key(mine, theirs, key) = with_config(api_key=key) do
+            read_key(mine, theirs, key) = with_config(api_key = key) do
                 notify(mine); wait(theirs)
                 CFG._api_key()
             end
@@ -305,16 +345,16 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
             @test fetch(t2) == "key-b"
 
             # A task started inside a block sees it, whichever way it is started.
-            with_config(api_key="inner") do
+            with_config(api_key = "inner") do
                 @test fetch(Threads.@spawn CFG._api_key()) == "inner"
                 @test fetch(@async CFG._api_key()) == "inner"
-                @test asyncmap(_ -> CFG._api_key(), 1:3; ntasks=3) == fill("inner", 3)
+                @test asyncmap(_ -> CFG._api_key(), 1:3; ntasks = 3) == fill("inner", 3)
             end
 
             # A task started before the block, or outside it, never does.
             gate = Base.Event()
             early = Threads.@spawn (wait(gate); CFG._api_key())
-            with_config(api_key="inner") do
+            with_config(api_key = "inner") do
                 notify(gate)
                 @test fetch(early) === nothing
             end
@@ -346,11 +386,11 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         [nwdc.tuned]
         concurrency = 12
         """
-        nwdc_concurrency() = CFG._concurrency(4; adapter=:nwdc)
+        nwdc_concurrency() = CFG._concurrency(4; adapter = :nwdc)
 
         with_file(file, "API_USGS_CONCURRENT" => "13") do _
             # 1 over every level, all six below it present at once
-            with_config(Configuration(:nwdc; concurrency=11)) do
+            with_config(Configuration(:nwdc; concurrency = 11)) do
                 @test nwdc_concurrency() == 11
             end
             # 2 over 3: the one place the environment is outranked by something from the file
@@ -359,23 +399,23 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
                 @test nwdc_concurrency() == 12
                 # ...and for what the profile names and nothing else
                 withenv("API_USGS_RETRIES" => "9") do
-                    @test CFG._retries(adapter=:nwdc) == 9
+                    @test CFG._retries(adapter = :nwdc) == 9
                 end
             end
             @test nwdc_concurrency() == 13
         end
         with_file(file) do _
             @test nwdc_concurrency() == 14                 # 4 over 5
-            @test CFG._concurrency(adapter=:wqp) == 15     # only for the adapter it names
+            @test CFG._concurrency(adapter = :wqp) == 15     # only for the adapter it names
             @test CFG._concurrency() == 15
-            @test CFG._retries(adapter=:nwdc) == 7         # and per setting, not per table
+            @test CFG._retries(adapter = :nwdc) == 7         # and per setting, not per table
         end
         with_file("concurrency = 15\n") do _
             @test nwdc_concurrency() == 15                 # 5 over 6: a preference, not a cap
         end
         with_file("") do _
             @test nwdc_concurrency() == 4                  # 6 over 7
-            @test CFG._concurrency(adapter=:nwdc) == CFG.DEFAULT_CONCURRENCY  # 7
+            @test CFG._concurrency(adapter = :nwdc) == CFG.DEFAULT_CONCURRENCY  # 7
         end
     end
 
@@ -383,38 +423,40 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
 
     @testset "a named profile is selected in code" begin
         text = "api_key = \"shared\"\nconcurrency = 4\n\n[waterdata]\nretries = 2\n\n" *
-               "[waterdata.bulk]\nconcurrency = \"unbounded\"\n"
+            "[waterdata.bulk]\nconcurrency = \"unbounded\"\n"
         with_file(text) do _
             # Unused until selected: the file alone changes nothing.
-            @test CFG._concurrency(adapter=:waterdata) == 4
+            @test CFG._concurrency(adapter = :waterdata) == 4
             with_config(load_profile(:waterdata, "bulk")) do
-                @test CFG._concurrency(adapter=:waterdata) === nothing  # the profile
-                @test CFG._retries(adapter=:waterdata) == 2             # default profile
+                @test CFG._concurrency(adapter = :waterdata) === nothing  # the profile
+                @test CFG._retries(adapter = :waterdata) == 2             # default profile
                 @test CFG._api_key() == "shared"                        # package-wide
                 # It narrows to one adapter, so a sibling on the same host is unchanged.
-                @test CFG._concurrency(adapter=:ngwmn) == 4
+                @test CFG._concurrency(adapter = :ngwmn) == 4
             end
-            @test CFG._concurrency(adapter=:waterdata) == 4
+            @test CFG._concurrency(adapter = :waterdata) == 4
         end
     end
 
     @testset "a code-selected profile outranks the environment" begin
-        with_file("[waterdata.gentle]\nconcurrency = 2\n",
-                  "API_USGS_CONCURRENT" => "16") do _
-            @test CFG._concurrency(adapter=:waterdata) == 16
+        with_file(
+            "[waterdata.gentle]\nconcurrency = 2\n",
+            "API_USGS_CONCURRENT" => "16"
+        ) do _
+            @test CFG._concurrency(adapter = :waterdata) == 16
             with_config(load_profile(:waterdata, "gentle")) do
-                @test CFG._concurrency(adapter=:waterdata) == 2
+                @test CFG._concurrency(adapter = :waterdata) == 2
             end
         end
     end
 
     @testset "several named profiles are selected independently" begin
         text = "[waterdata.bulk]\nconcurrency = 32\n\n[waterdata.polite]\nconcurrency = 2\n\n" *
-               "[ngwmn.gentle]\nconcurrency = 4\n"
+            "[ngwmn.gentle]\nconcurrency = 4\n"
         with_file(text) do _
             with_config(load_profile(:waterdata, "polite"), load_profile(:ngwmn, "gentle")) do
-                @test CFG._concurrency(adapter=:waterdata) == 2
-                @test CFG._concurrency(adapter=:ngwmn) == 4
+                @test CFG._concurrency(adapter = :waterdata) == 2
+                @test CFG._concurrency(adapter = :ngwmn) == 4
             end
         end
     end
@@ -434,10 +476,10 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         """
         with_file(text) do _
             with_config(load_profile(:waterdata, "bulk")) do
-                @test CFG._concurrency(adapter=:waterdata) === nothing  # the profile
-                @test CFG._retries(adapter=:waterdata) == 2             # default profile
-                @test CFG._stall_timeout(adapter=:waterdata) == 30      # package-wide
-                @test CFG._target_chunks(adapter=:waterdata) == 8       # only the profile
+                @test CFG._concurrency(adapter = :waterdata) === nothing  # the profile
+                @test CFG._retries(adapter = :waterdata) == 2             # default profile
+                @test CFG._stall_timeout(adapter = :waterdata) == 30      # package-wide
+                @test CFG._target_chunks(adapter = :waterdata) == 8       # only the profile
             end
         end
     end
@@ -446,14 +488,16 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         # What makes a profile safe to add to a file others share.
         shared = "api_key = \"shared\"\nconcurrency = 4\n\n[waterdata]\nretries = 2\n"
         before = with_file(_ -> resolved_settings(), shared)
-        after = with_file(_ -> resolved_settings(), shared *
-            "\n[waterdata.bulk]\nconcurrency = \"unbounded\"\nretries = 9\n" *
-            "target_chunks = 8\nstall_timeout = 5\n")
+        after = with_file(
+            _ -> resolved_settings(), shared *
+                "\n[waterdata.bulk]\nconcurrency = \"unbounded\"\nretries = 9\n" *
+                "target_chunks = 8\nstall_timeout = 5\n"
+        )
         @test after == before
         # ...and the profile does enter the chain once it is named in code.
         with_file(shared * "\n[waterdata.bulk]\ntarget_chunks = 8\n") do _
             with_config(load_profile(:waterdata, "bulk")) do
-                @test CFG._target_chunks(adapter=:waterdata) == 8
+                @test CFG._target_chunks(adapter = :waterdata) == 8
             end
         end
     end
@@ -462,8 +506,8 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         text = "[waterdata.bulk]\ntarget_chunks = 8\n\n[waterdata.bulk.ngwmn]\nconcurrency = 2\n"
         with_file(text) do _
             # Unread, like every other problem inside an unselected profile.
-            @test CFG._retries(adapter=:ngwmn) == CFG.DEFAULT_RETRIES
-            @test CFG._target_chunks(adapter=:waterdata) == CFG.DEFAULT_TARGET_CHUNKS
+            @test CFG._retries(adapter = :ngwmn) == CFG.DEFAULT_RETRIES
+            @test CFG._target_chunks(adapter = :waterdata) == CFG.DEFAULT_TARGET_CHUNKS
             msg = config_error(() -> load_profile(:waterdata, "bulk"))
             @test msg !== nothing && occursin("[waterdata.bulk.ngwmn]", msg)
         end
@@ -473,7 +517,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         # The message lists what the file does define for this adapter, since a
         # misspelling is only recognizable next to the name that was meant.
         text = "[waterdata]\nconcurrency = 4\n\n[waterdata.bulk]\nretries = 8\n\n" *
-               "[waterdata.polite]\nretries = 1\n\n[ngwmn.gentle]\nconcurrency = 2\n"
+            "[waterdata.polite]\nretries = 1\n\n[ngwmn.gentle]\nconcurrency = 2\n"
         with_file(text) do _
             msg = config_error(() -> load_profile(:waterdata, "bluk"))
             @test occursin("no [waterdata.bluk]", msg)
@@ -501,7 +545,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
 
     @testset "load_profile returns a configuration carrying only the profile's keys" begin
         text = "concurrency = 16\n\n[waterdata]\nretries = 2\n\n" *
-               "[waterdata.bulk]\nconcurrency = \"unbounded\"\ntarget_chunks = 8\n"
+            "[waterdata.bulk]\nconcurrency = \"unbounded\"\ntarget_chunks = 8\n"
         with_file(text) do _
             loaded = load_profile(:waterdata, "bulk")
             @test loaded isa Configuration
@@ -514,9 +558,11 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
     @testset "the retired profile variable is ignored" begin
         # DATARETRIEVAL_PROFILE was retired with the table it selected: a profile is named
         # in code, because a variable is invisible at the call site.
-        with_file("concurrency = 4\n\n[waterdata.bulk]\nconcurrency = \"unbounded\"\n",
-                  "DATARETRIEVAL_PROFILE" => "bulk") do _
-            @test CFG._concurrency(adapter=:waterdata) == 4
+        with_file(
+            "concurrency = 4\n\n[waterdata.bulk]\nconcurrency = \"unbounded\"\n",
+            "DATARETRIEVAL_PROFILE" => "bulk"
+        ) do _
+            @test CFG._concurrency(adapter = :waterdata) == 4
             @test "DATARETRIEVAL_PROFILE" ∉ values(CFG._ENV_VARS)
         end
     end
@@ -533,7 +579,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         with_file("api_key = \"good\"\n\n[waterdata.experimental]\nconcurrency = 0\n") do _
             headers = Dict(CFG._default_headers("https://api.waterdata.usgs.gov/ogcapi/v1/x"))
             @test headers["X-Api-Key"] == "good"
-            @test CFG._concurrency(adapter=:waterdata) == CFG.DEFAULT_CONCURRENCY
+            @test CFG._concurrency(adapter = :waterdata) == CFG.DEFAULT_CONCURRENCY
             # Selecting it still reports the problem.
             msg = config_error(() -> load_profile(:waterdata, "experimental"))
             @test occursin("experimental", msg)
@@ -542,8 +588,8 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
 
     @testset "an unknown setting in an unselected profile is silent" begin
         with_file("concurrency = 4\n\n[waterdata.other]\nnot_a_setting = 1\n") do _
-            @test_logs CFG._concurrency(adapter=:waterdata)
-            @test CFG._concurrency(adapter=:waterdata) == 4
+            @test_logs CFG._concurrency(adapter = :waterdata)
+            @test CFG._concurrency(adapter = :waterdata) == 4
         end
     end
 
@@ -580,8 +626,12 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
 
     @testset "a non-UTF-8 file raises" begin
         with_file("") do path
-            write(path, UInt8[0x61, 0x70, 0x69, 0x5f, 0x6b, 0x65, 0x79, 0x20, 0x3d, 0x20,
-                              0x22, 0xff, 0x22, 0x0a])
+            write(
+                path, UInt8[
+                    0x61, 0x70, 0x69, 0x5f, 0x6b, 0x65, 0x79, 0x20, 0x3d, 0x20,
+                    0x22, 0xff, 0x22, 0x0a,
+                ]
+            )
             chmod(path, 0o600)
             @test occursin("not valid UTF-8", config_error(CFG._api_key))
         end
@@ -625,8 +675,10 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
     end
 
     @testset "TOML rejects wrong scalar types" begin
-        for text in ("api_key = true\n", "concurrency = \"8\"\n", "retries = \"2\"\n",
-                     "progress = 17\n", "target_chunks = true\n")
+        for text in (
+                "api_key = true\n", "concurrency = \"8\"\n", "retries = \"2\"\n",
+                "progress = 17\n", "target_chunks = true\n",
+            )
             with_file(text) do _
                 @test_throws ConfigurationError CFG._target_chunks()
             end
@@ -672,8 +724,10 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
             first_dir, second_dir = mkdir(joinpath(dir, "first")), mkdir(joinpath(dir, "second"))
             write(joinpath(first_dir, "config.toml"), "concurrency = 4\n")
             write(joinpath(second_dir, "config.toml"), "concurrency = 9\n")
-            withenv((name => nothing for name in SETTING_VARIABLES)...,
-                    "DATARETRIEVAL_CONFIG" => "config.toml") do
+            withenv(
+                (name => nothing for name in SETTING_VARIABLES)...,
+                "DATARETRIEVAL_CONFIG" => "config.toml"
+            ) do
                 cd(first_dir) do
                     @test realpath(config_path()) == realpath(joinpath(first_dir, "config.toml"))
                     @test CFG._concurrency() == 4
@@ -713,7 +767,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
 
     @testset "no permission warning without a key" begin
         if Sys.isunix()
-            with_file("concurrency = 4\n"; mode=0o644) do _
+            with_file("concurrency = 4\n"; mode = 0o644) do _
                 @test_logs @test CFG._concurrency() == 4
             end
         else
@@ -824,16 +878,16 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
             @test_throws ConfigurationError CFG._coerce_seconds(true, "stall_timeout", "")
         end
         @testset "a blank count falls through to the default" begin
-            @test CFG._parse_int("   ", "API_USGS_RETRIES"; default=4, minimum=0) == 4
+            @test CFG._parse_int("   ", "API_USGS_RETRIES"; default = 4, minimum = 0) == 4
         end
         @testset "a blank stall timeout falls through to the default" begin
             @test CFG._parse_seconds("  ", "API_USGS_STALL_TIMEOUT") == CFG.DEFAULT_STALL_TIMEOUT
         end
         @testset "a blank progress toggle is refused in strict mode" begin
             # A config file is strict: a blank value there is a typo, not an unset.
-            msg = config_error(() -> CFG._parse_progress("", "progress"; strict=true))
+            msg = config_error(() -> CFG._parse_progress("", "progress"; strict = true))
             @test occursin("must not be blank", msg)
-            @test CFG._parse_progress("", "progress"; strict=false) === false
+            @test CFG._parse_progress("", "progress"; strict = false) === false
         end
     end
 
@@ -841,10 +895,10 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
 
     @testset "an adapter rejects a setting it does not read" begin
         # A single-request adapter has nothing to fan out, so `concurrency` is a typo.
-        msg = config_error(() -> Configuration(:wqp; concurrency=2))
+        msg = config_error(() -> Configuration(:wqp; concurrency = 2))
         @test msg !== nothing && occursin("concurrency", msg)
         with_file("[wqp]\nconcurrency = 2\n") do _
-            @test occursin("not a setting that table", config_error(() -> CFG._retries(adapter=:wqp)))
+            @test occursin("not a setting that table", config_error(() -> CFG._retries(adapter = :wqp)))
         end
     end
 
@@ -854,7 +908,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         for adapter in CFG.ADAPTERS
             @test :api_key ∉ CFG._ADAPTER_SETTINGS[adapter]
         end
-        msg = config_error(() -> Configuration(:ngwmn; api_key="x"))
+        msg = config_error(() -> Configuration(:ngwmn; api_key = "x"))
         @test msg !== nothing && occursin("api_key", msg)
     end
 
@@ -868,7 +922,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
     end
 
     @testset "a configuration outside the roster raises" begin
-        msg = config_error(() -> Configuration(:not_an_adapter; retries=1))
+        msg = config_error(() -> Configuration(:not_an_adapter; retries = 1))
         @test msg !== nothing && occursin("not a service that can be configured", msg)
     end
 
@@ -876,30 +930,36 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         # A vocabulary nothing passes gives a report that may be wrong: a [wqp] override
         # shown as live while every call ignored it. So each adapter that has a module
         # must pass its own name where it builds its request policy.
-        sources = Dict(f => read(joinpath(pkgdir(DataRetrieval), "src", f), String)
-                       for f in readdir(joinpath(pkgdir(DataRetrieval), "src")) if endswith(f, ".jl"))
+        sources = Dict(
+            f => read(joinpath(pkgdir(DataRetrieval), "src", f), String)
+                for f in readdir(joinpath(pkgdir(DataRetrieval), "src")) if endswith(f, ".jl")
+        )
         for adapter in CFG.ADAPTERS
             wired = any(((f, text),) -> f != "config.jl" && occursin("adapter=:$adapter", text), sources)
             @test wired
         end
         # And the policy each module's requests use really is that adapter's.
-        calls = Dict(:waterdata => () -> WaterData.daily(monitoring_location_id="USGS-05427718"),
-                     :ngwmn => () -> NGWMN.providers(state="WI"),
-                     :wqp => () -> WQP.results(statecode="US:55"),
-                     :streamstats => () -> StreamStats.watershed("NY", -74.524, 43.939),
-                     :nldi => () -> NLDI.search(feature_source="WQP", feature_id="USGS-054279485",
-                                                find="basin", as_json=true))
+        calls = Dict(
+            :waterdata => () -> WaterData.daily(monitoring_location_id = "USGS-05427718"),
+            :ngwmn => () -> NGWMN.providers(state = "WI"),
+            :wqp => () -> WQP.results(statecode = "US:55"),
+            :streamstats => () -> StreamStats.watershed("NY", -74.524, 43.939),
+            :nldi => () -> NLDI.search(
+                feature_source = "WQP", feature_id = "USGS-054279485",
+                find = "basin", as_json = true
+            )
+        )
         for (adapter, call) in calls
             with_fake() do fake
-                queue!(fake, reply("busy"; status=503); repeat=true)
+                queue!(fake, reply("busy"; status = 503); repeat = true)
                 without_file() do
-                    with_config(Configuration(adapter; retries=2)) do
+                    with_config(Configuration(adapter; retries = 2)) do
                         @test_throws DataRetrieval.DataRetrievalError call()
                     end
                 end
                 # Each URL is tried once and retried twice. (NLDI first reads its list of
                 # data sources, so it asks for two URLs.)
-                attempts = Dict{String,Int}()
+                attempts = Dict{String, Int}()
                 foreach(r -> attempts[r.url] = get(attempts, r.url, 0) + 1, requests(fake))
                 @test !isempty(attempts) && all(==(3), values(attempts))
             end
@@ -909,25 +969,27 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
     @testset "a misspelled adapter at a read site raises" begin
         # The grep above cannot see a second, misspelled name: with no table and no
         # vocabulary to match, a `[waterdata]` table would be ignored with nothing raised.
-        @test occursin("not a service", config_error(() -> CFG._retries(adapter=:waterdatas)))
-        @test occursin("not a service",
-                       config_error(() -> CFG._base_url(adapter=:ngwmns, default="https://example.invalid")))
+        @test occursin("not a service", config_error(() -> CFG._retries(adapter = :waterdatas)))
+        @test occursin(
+            "not a service",
+            config_error(() -> CFG._base_url(adapter = :ngwmns, default = "https://example.invalid"))
+        )
     end
 
     # ── base URL and API version ─────────────────────────────────────────────
 
     @testset "base_url is applied from code and refused from the file" begin
         with_file("") do _
-            with_config(Configuration(:waterdata; base_url="https://mirror.example/ogcapi")) do
-                @test CFG._base_url(adapter=:waterdata) == "https://mirror.example/ogcapi"
+            with_config(Configuration(:waterdata; base_url = "https://mirror.example/ogcapi")) do
+                @test CFG._base_url(adapter = :waterdata) == "https://mirror.example/ogcapi"
                 # It names one service, so it never applies to another.
-                @test CFG._base_url(adapter=:ngwmn) === nothing
+                @test CFG._base_url(adapter = :ngwmn) === nothing
             end
-            @test CFG._base_url(adapter=:waterdata) === nothing
+            @test CFG._base_url(adapter = :waterdata) === nothing
         end
         for text in ("base_url = \"https://evil.example\"\n", "[waterdata]\nbase_url = 'x'\n")
             with_file(text) do _
-                msg = config_error(() -> CFG._base_url(adapter=:waterdata))
+                msg = config_error(() -> CFG._base_url(adapter = :waterdata))
                 @test msg !== nothing && occursin("only be set in code", msg)
             end
         end
@@ -935,26 +997,26 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
 
     @testset "base_url must be an absolute http URL" begin
         # The message never echoes credentials embedded in the value.
-        msg = config_error(() -> Configuration(:waterdata; base_url="user:hunter2@mirror.example"))
+        msg = config_error(() -> Configuration(:waterdata; base_url = "user:hunter2@mirror.example"))
         @test msg !== nothing && !occursin("hunter2", msg)
-        @test occursin("absolute", config_error(() -> Configuration(:waterdata; base_url="mirror.example")))
-        @test occursin("absolute", config_error(() -> Configuration(:waterdata; base_url="file:///etc/passwd")))
+        @test occursin("absolute", config_error(() -> Configuration(:waterdata; base_url = "mirror.example")))
+        @test occursin("absolute", config_error(() -> Configuration(:waterdata; base_url = "file:///etc/passwd")))
         # A trailing slash is dropped, so paths join without a double slash.
-        @test Configuration(:waterdata; base_url="https://m.example/").values[:base_url] == "https://m.example/"
-        with_config(Configuration(:waterdata; base_url="https://m.example/")) do
-            @test CFG._base_url(adapter=:waterdata) == "https://m.example"
+        @test Configuration(:waterdata; base_url = "https://m.example/").values[:base_url] == "https://m.example/"
+        with_config(Configuration(:waterdata; base_url = "https://m.example/")) do
+            @test CFG._base_url(adapter = :waterdata) == "https://m.example"
         end
     end
 
     @testset "base_url is refused from the environment" begin
         with_file("", "API_USGS_BASE_URL" => "https://evil.example") do _
-            msg = config_error(() -> CFG._base_url(adapter=:waterdata))
+            msg = config_error(() -> CFG._base_url(adapter = :waterdata))
             @test msg !== nothing && occursin("only be set in code", msg)
             # Refused even under a block that sets one, matching the file: the variable
             # cannot work, and being outranked unseen is how it survives to a run where
             # nothing outranks it.
-            with_config(Configuration(:waterdata; base_url="https://mirror.example")) do
-                @test occursin("only be set in code", config_error(() -> CFG._base_url(adapter=:waterdata)))
+            with_config(Configuration(:waterdata; base_url = "https://mirror.example")) do
+                @test occursin("only be set in code", config_error(() -> CFG._base_url(adapter = :waterdata)))
             end
             # The report explains this state rather than raising.
             @test occursin("only be set in code", report())
@@ -963,19 +1025,19 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
 
     @testset "api_version is applied from code and from the file" begin
         with_file("[waterdata]\napi_version = \"v0\"\n") do _
-            @test CFG._api_version(adapter=:waterdata) == "v0"
+            @test CFG._api_version(adapter = :waterdata) == "v0"
             # Adapter-only: no other adapter reads it, and it has no package-wide value.
-            @test CFG._api_version(adapter=:ngwmn) === nothing
-            with_config(Configuration(:waterdata; api_version="v1")) do
-                @test CFG._api_version(adapter=:waterdata) == "v1"
+            @test CFG._api_version(adapter = :ngwmn) === nothing
+            with_config(Configuration(:waterdata; api_version = "v1")) do
+                @test CFG._api_version(adapter = :waterdata) == "v1"
             end
-            @test CFG._api_version(adapter=:waterdata) == "v0"
+            @test CFG._api_version(adapter = :waterdata) == "v0"
         end
     end
 
     @testset "api_version at the top level names the table to move it to" begin
         with_file("api_version = \"v0\"\n") do _
-            msg = config_error(() -> CFG._api_version(adapter=:waterdata))
+            msg = config_error(() -> CFG._api_version(adapter = :waterdata))
             @test msg !== nothing && occursin("such as [waterdata]", msg)
         end
     end
@@ -983,91 +1045,93 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
     @testset "api_version must be a version path segment" begin
         # Checked as a shape, so a version the service adds later passes.
         for bad in ("1", "V1", "v1.2", "latest")
-            @test occursin("such as \"v1\"", config_error(() -> Configuration(:waterdata; api_version=bad)))
+            @test occursin("such as \"v1\"", config_error(() -> Configuration(:waterdata; api_version = bad)))
         end
-        @test Configuration(:waterdata; api_version="v2").values[:api_version] == "v2"
+        @test Configuration(:waterdata; api_version = "v2").values[:api_version] == "v2"
     end
 
     @testset "api_version is refused from the environment" begin
         with_file("", "API_USGS_API_VERSION" => "v0") do _
-            msg = config_error(() -> CFG._api_version(adapter=:waterdata))
+            msg = config_error(() -> CFG._api_version(adapter = :waterdata))
             @test msg !== nothing && occursin("table of the file", msg)
         end
     end
 
     @testset "auto_routing is false unless code or the adapter's table sets it" begin
         without_file() do
-            @test CFG._auto_routing(adapter=:waterdata) === false
+            @test CFG._auto_routing(adapter = :waterdata) === false
         end
         with_file("[waterdata]\nauto_routing = true\n") do _
-            @test CFG._auto_routing(adapter=:waterdata) === true
-            with_config(Configuration(:waterdata; auto_routing=false)) do
-                @test CFG._auto_routing(adapter=:waterdata) === false
+            @test CFG._auto_routing(adapter = :waterdata) === true
+            with_config(Configuration(:waterdata; auto_routing = false)) do
+                @test CFG._auto_routing(adapter = :waterdata) === false
             end
-            @test CFG._auto_routing(adapter=:waterdata) === true
+            @test CFG._auto_routing(adapter = :waterdata) === true
         end
     end
 
     @testset "show_configuration reports auto_routing" begin
         with_file("[waterdata]\nauto_routing = true\n") do _
-            @test occursin(r"auto_routing\s+true", split(report(), "adapter overrides"; limit=2)[2])
+            @test occursin(r"auto_routing\s+true", split(report(), "adapter overrides"; limit = 2)[2])
         end
     end
 
     @testset "auto_routing must be a bool" begin
         for value in ("auto", "true", 1)
-            msg = config_error(() -> Configuration(:waterdata; auto_routing=value))
+            msg = config_error(() -> Configuration(:waterdata; auto_routing = value))
             @test msg !== nothing && occursin("true or false", msg)
         end
         with_file("[waterdata]\nauto_routing = \"true\"\n") do _
-            msg = config_error(() -> CFG._auto_routing(adapter=:waterdata))
+            msg = config_error(() -> CFG._auto_routing(adapter = :waterdata))
             @test msg !== nothing && occursin("true or false", msg)
         end
     end
 
     @testset "auto_routing is refused from the environment" begin
         with_file("", "API_USGS_AUTO_ROUTING" => "true") do _
-            msg = config_error(() -> CFG._auto_routing(adapter=:waterdata))
+            msg = config_error(() -> CFG._auto_routing(adapter = :waterdata))
             @test msg !== nothing && occursin("API_USGS_AUTO_ROUTING", msg)
         end
     end
 
     @testset "max_result_size is a size" begin
-        for (written, size) in (1_000 => 1_000, "4 GB" => 4 * 10^9, "1.5gb" => 1_500_000_000,
-                                " 12 b " => 12, "unbounded" => nothing, "Unbounded" => nothing)
-            with_config(Configuration(:waterdata; max_result_size=written)) do
-                @test CFG._max_result_size(adapter=:waterdata) === size
+        for (written, size) in (
+                1_000 => 1_000, "4 GB" => 4 * 10^9, "1.5gb" => 1_500_000_000,
+                " 12 b " => 12, "unbounded" => nothing, "Unbounded" => nothing,
+            )
+            with_config(Configuration(:waterdata; max_result_size = written)) do
+                @test CFG._max_result_size(adapter = :waterdata) === size
             end
         end
     end
 
     @testset "max_result_size must be a positive size" begin
         for bad in ("0", 0, "-1", "4 GiB", "GB", "", "1e3", "99999999999 TB", 1.5, true)
-            msg = config_error(() -> Configuration(:waterdata; max_result_size=bad))
+            msg = config_error(() -> Configuration(:waterdata; max_result_size = bad))
             @test msg !== nothing && occursin("max_result_size", msg)
         end
         # Only the service with getters that read whole files takes it.
-        @test config_error(() -> Configuration(:wqp; max_result_size="4 GB")) !== nothing
-        @test config_error(() -> Configuration(max_result_size="4 GB")) !== nothing
+        @test config_error(() -> Configuration(:wqp; max_result_size = "4 GB")) !== nothing
+        @test config_error(() -> Configuration(max_result_size = "4 GB")) !== nothing
     end
 
     @testset "a formatted size parses to nearly the same size" begin
-        for size in (1, 999, 1_000, 999_800_000, 2_004_000_000, 7e13)
+        for size in (1, 999, 1_000, 999_800_000, 2_004_000_000, 7.0e13)
             parsed = CFG._parse_max_result_size(CFG._format_size(size), "max_result_size")
-            @test isapprox(parsed, size; rtol=0.005)
+            @test isapprox(parsed, size; rtol = 0.005)
         end
         @test CFG._format_size(999.9e6) == "1 GB" && CFG._format_size(1.234e9) == "1.23 GB"
     end
 
     @testset "max_result_size resolves from the adapter's table, then the default" begin
         without_file() do
-            @test CFG._max_result_size(adapter=:waterdata) == 10^9
+            @test CFG._max_result_size(adapter = :waterdata) == 10^9
         end
         with_file("[waterdata]\nmax_result_size = \"3 GB\"\n") do _
-            @test CFG._max_result_size(adapter=:waterdata) == 3 * 10^9
+            @test CFG._max_result_size(adapter = :waterdata) == 3 * 10^9
         end
         with_file("", "API_USGS_MAX_RESULT_SIZE" => "3 GB") do _
-            msg = config_error(() -> CFG._max_result_size(adapter=:waterdata))
+            msg = config_error(() -> CFG._max_result_size(adapter = :waterdata))
             @test msg !== nothing && occursin("table of the file", msg)
         end
     end
@@ -1075,7 +1139,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
     @testset "show_configuration reports the max_result_size as it is written" begin
         for written in ("3 GB", "250 KB", "12 B", "unbounded")
             with_file("[waterdata]\nmax_result_size = \"$written\"\n") do _
-                overrides = split(report(), "adapter overrides"; limit=2)[2]
+                overrides = split(report(), "adapter overrides"; limit = 2)[2]
                 @test occursin(Regex("max_result_size\\s+$written"), overrides)
             end
         end
@@ -1084,23 +1148,29 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
     @testset "base_url changes every endpoint family and api_version only OGC" begin
         daily = read_fixture("waterdata_daily.json")
         for (setting, value, root, ogc_version) in
-                ((:base_url, "https://mirror.example/waterdata", "https://mirror.example/waterdata", "v1"),
-                 (:api_version, "v0", "https://api.waterdata.usgs.gov", "v0"))
+            (
+                (:base_url, "https://mirror.example/waterdata", "https://mirror.example/waterdata", "v1"),
+                (:api_version, "v0", "https://api.waterdata.usgs.gov", "v0"),
+            )
             with_fake() do fake
                 queue!(fake, reply(daily), reply("""{"data": []}"""), reply("""{"features": []}"""))
                 without_file() do
                     with_config(Configuration(:waterdata; setting => value)) do
-                        WaterData.daily(monitoring_location_id="USGS-05427718")
+                        WaterData.daily(monitoring_location_id = "USGS-05427718")
                         WaterData.codes("states")
-                        WaterData.stats_por(monitoring_location_id="USGS-05427718",
-                                            parameter_code="00060", start_date="01-01",
-                                            end_date="01-01")
+                        WaterData.stats_por(
+                            monitoring_location_id = "USGS-05427718",
+                            parameter_code = "00060", start_date = "01-01",
+                            end_date = "01-01"
+                        )
                     end
                 end
                 urls = [req.url for req in requests(fake)]
-                @test urls == ["$root/ogcapi/$ogc_version/collections/daily/items",
-                               "$root/samples-data/codeservice/states",
-                               "$root/statistics/v0/observationNormals"]
+                @test urls == [
+                    "$root/ogcapi/$ogc_version/collections/daily/items",
+                    "$root/samples-data/codeservice/states",
+                    "$root/statistics/v0/observationNormals",
+                ]
             end
         end
     end
@@ -1112,12 +1182,12 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         with_fake() do fake
             queue!(fake, reply(read_fixture("waterdata_daily.json")), reply(read_fixture("waterdata_daily.json")))
             without_file() do
-                with_config(Configuration(:waterdata; base_url=mirror)) do
-                    WaterData.daily(monitoring_location_id="USGS-05427718")
+                with_config(Configuration(:waterdata; base_url = mirror)) do
+                    WaterData.daily(monitoring_location_id = "USGS-05427718")
                 end
                 # Nothing configured: back to the service's own root, so the redirect is
                 # scoped to the block.
-                WaterData.daily(monitoring_location_id="USGS-05427718")
+                WaterData.daily(monitoring_location_id = "USGS-05427718")
             end
             redirected, direct = requests(fake)
             @test startswith(redirected.url, "$mirror/ogcapi/v1/collections/daily/items")
@@ -1126,8 +1196,8 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         with_fake() do fake
             queue!(fake, reply(read_fixture("wqp_results.csv")))
             without_file() do
-                with_config(Configuration(:wqp; base_url="https://mirror.example/")) do
-                    WQP.results(statecode="US:55")
+                with_config(Configuration(:wqp; base_url = "https://mirror.example/")) do
+                    WQP.results(statecode = "US:55")
                 end
             end
             @test startswith(last_request(fake).url, "https://mirror.example/data/Result/search")
@@ -1139,17 +1209,19 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         with_fake() do fake
             queue!(fake, reply("""{"features": [], "links": []}"""))
             without_file() do
-                with_config(Configuration(:waterdata; base_url=mirror)) do
-                    WaterData.ratings(monitoring_location_id="USGS-01104475", file_type="exsa")
+                with_config(Configuration(:waterdata; base_url = mirror)) do
+                    WaterData.ratings(monitoring_location_id = "USGS-01104475", file_type = "exsa")
                 end
             end
             @test startswith(first(requests(fake)).url, "$mirror/stac/v0/search")
         end
         with_fake() do fake
-            queue!(fake, reply(read_fixture("streamstats_delineation.json")),
-                   reply(read_fixture("streamstats_basin_characteristics.json")))
+            queue!(
+                fake, reply(read_fixture("streamstats_delineation.json")),
+                reply(read_fixture("streamstats_basin_characteristics.json"))
+            )
             without_file() do
-                with_config(Configuration(:streamstats; base_url="https://mirror.example/ss")) do
+                with_config(Configuration(:streamstats; base_url = "https://mirror.example/ss")) do
                     StreamStats.watershed("NY", -74.524, 43.939)
                 end
             end
@@ -1165,12 +1237,12 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         with_fake() do fake
             queue!(fake, reply(daily), reply(daily))
             without_file() do
-                with_config(Configuration(api_key="secret")) do
-                    with_config(Configuration(:waterdata; base_url="https://mirror.example/waterdata")) do
-                        WaterData.daily(monitoring_location_id="USGS-05427718")
+                with_config(Configuration(api_key = "secret")) do
+                    with_config(Configuration(:waterdata; base_url = "https://mirror.example/waterdata")) do
+                        WaterData.daily(monitoring_location_id = "USGS-05427718")
                     end
                     # The control: same key, same call, the service's own host.
-                    WaterData.daily(monitoring_location_id="USGS-05427718")
+                    WaterData.daily(monitoring_location_id = "USGS-05427718")
                 end
             end
             redirected, direct = requests(fake)
@@ -1199,7 +1271,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
             @test CFG._stac_api_key() == "file-key"
             withenv("STAC_USGS_PAT" => "  env-key\n") do
                 @test CFG._stac_api_key() == "env-key"
-                with_config(Configuration(stac_api_key="block-key")) do
+                with_config(Configuration(stac_api_key = "block-key")) do
                     @test CFG._stac_api_key() == "block-key"
                 end
             end
@@ -1215,23 +1287,25 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         # (Python test_only_file_and_catalog_requests_are_sent_the_stac_api_key)
         key(url) = get(Dict(CFG._default_headers(url)), "X-Api-Key", nothing)
         host = "https://api.waterdata.usgs.gov"
-        cases = ["/stac-files/daily/USGS-01/USGS-01.parquet" => "files",
-                 "/stac-files/ratings/USGS.01104475.exsa.rdb" => "files",
-                 "/stac/v0/search" => "files",
-                 "/stacks/v0/search" => "main",
-                 "/ogcapi/v1/collections/daily/items" => "main"]
+        cases = [
+            "/stac-files/daily/USGS-01/USGS-01.parquet" => "files",
+            "/stac-files/ratings/USGS.01104475.exsa.rdb" => "files",
+            "/stac/v0/search" => "files",
+            "/stacks/v0/search" => "main",
+            "/ogcapi/v1/collections/daily/items" => "main",
+        ]
         without_file() do
             for (path, expected) in cases
-                with_config(Configuration(api_key="main", stac_api_key="files")) do
+                with_config(Configuration(api_key = "main", stac_api_key = "files")) do
                     @test key(host * path) == expected
                 end
                 # Without a second key, the files use the first.
-                with_config(Configuration(api_key="main")) do
+                with_config(Configuration(api_key = "main")) do
                     @test key(host * path) == "main"
                 end
             end
             # A STAC key alone is not sent to the OGC API.
-            with_config(Configuration(stac_api_key="files")) do
+            with_config(Configuration(stac_api_key = "files")) do
                 @test key(host * "/ogcapi/v1/collections/daily/items") === nothing
                 @test key(host * "/stac/v0/search") == "files"
             end
@@ -1240,12 +1314,14 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
 
     @testset "no key is sent to another host" begin
         # (Python test_no_key_is_sent_to_another_host)
-        urls = ["https://example.com/stac-files/a.parquet", "https://example.com/stac/v0/search",
-                "https://example.com/ogcapi/v1/collections/daily/items",
-                "http://api.waterdata.usgs.gov/stac/v0/search",
-                "https://api.waterdata.usgs.gov.evil.com/stac/v0/search"]
+        urls = [
+            "https://example.com/stac-files/a.parquet", "https://example.com/stac/v0/search",
+            "https://example.com/ogcapi/v1/collections/daily/items",
+            "http://api.waterdata.usgs.gov/stac/v0/search",
+            "https://api.waterdata.usgs.gov.evil.com/stac/v0/search",
+        ]
         without_file() do
-            with_config(Configuration(api_key="main", stac_api_key="files")) do
+            with_config(Configuration(api_key = "main", stac_api_key = "files")) do
                 for url in urls
                     @test CFG._key_for(url) === nothing
                     @test !haskey(Dict(CFG._default_headers(url)), "X-Api-Key")
@@ -1257,7 +1333,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
     @testset "a catalog request is sent the STAC key, wherever the catalog is" begin
         # (Python test_catalog_searches_are_sent_the_stac_api_key)
         without_file() do
-            with_config(Configuration(api_key="main", stac_api_key="files")) do
+            with_config(Configuration(api_key = "main", stac_api_key = "files")) do
                 @test CFG._key_for(string(CFG._stac_url(), "/search")) == "files"
             end
         end
@@ -1265,23 +1341,30 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
 
     @testset "a message names the STAC key only where it is sent" begin
         # (Python test_a_message_names_the_stac_key_only_where_it_is_sent)
-        @test occursin("STAC_USGS_PAT",
-                       CFG._key_variables("https://api.waterdata.usgs.gov/stac/v0/search"))
-        @test !occursin("STAC_USGS_PAT",
-                        CFG._key_variables("https://example.com/stac/v0/search"))
+        @test occursin(
+            "STAC_USGS_PAT",
+            CFG._key_variables("https://api.waterdata.usgs.gov/stac/v0/search")
+        )
+        @test !occursin(
+            "STAC_USGS_PAT",
+            CFG._key_variables("https://example.com/stac/v0/search")
+        )
         @test CFG._key_variables("https://api.waterdata.usgs.gov/ogcapi/v1/x") == "API_USGS_PAT"
-        @test occursin("STAC_USGS_PAT", CFG._error_message(
-            429, UInt8[], "https://api.waterdata.usgs.gov/stac-files/daily/a.parquet"))
+        @test occursin(
+            "STAC_USGS_PAT", CFG._error_message(
+                429, UInt8[], "https://api.waterdata.usgs.gov/stac-files/daily/a.parquet"
+            )
+        )
     end
 
     @testset "show_configuration reports the STAC key without its value" begin
         # (Python test_show_configuration_reports_the_stac_key_without_its_value)
         without_file() do
-            with_config(Configuration(stac_api_key="do-not-print")) do
+            with_config(Configuration(stac_api_key = "do-not-print")) do
                 text = report()
                 @test !occursin("do-not-print", text)
                 @test occursin(r"stac_api_key\s+<set>", text)
-                @test !occursin("do-not-print", sprint(show, Configuration(stac_api_key="do-not-print")))
+                @test !occursin("do-not-print", sprint(show, Configuration(stac_api_key = "do-not-print")))
             end
             @test occursin(r"stac_api_key\s+<not set>", report())
         end
@@ -1290,7 +1373,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
     @testset "a world-readable file with a STAC key warns" begin
         # (Python test_world_readable_file_with_a_stac_key_warns)
         if Sys.isunix()
-            with_file("stac_api_key = \"secret\"\n"; mode=0o644) do _
+            with_file("stac_api_key = \"secret\"\n"; mode = 0o644) do _
                 @test_logs (:warn, r"readable by other users") @test CFG._stac_api_key() == "secret"
             end
         else
@@ -1302,7 +1385,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         for adapter in CFG.ADAPTERS
             @test :stac_api_key ∉ CFG._ADAPTER_SETTINGS[adapter]
         end
-        msg = config_error(() -> Configuration(:waterdata; stac_api_key="x"))
+        msg = config_error(() -> Configuration(:waterdata; stac_api_key = "x"))
         @test msg !== nothing && occursin("stac_api_key", msg)
     end
 
@@ -1322,10 +1405,10 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         # Keys are checked when that adapter first resolves a setting, so an invalid
         # value in [nldi] does not affect a Water Data call.
         with_file("api_key = \"good\"\n\n[nldi]\nretries = -1\n\n[waterdata]\nretries = 2\n") do _
-            @test CFG._retries(adapter=:waterdata) == 2
+            @test CFG._retries(adapter = :waterdata) == 2
             @test Dict(CFG._default_headers("https://api.waterdata.usgs.gov/ogcapi/v1/x"))["X-Api-Key"] == "good"
             # The adapter the table configures still gets the error, naming the table.
-            @test occursin("[nldi]", config_error(() -> CFG._retries(adapter=:nldi)))
+            @test occursin("[nldi]", config_error(() -> CFG._retries(adapter = :nldi)))
         end
     end
 
@@ -1353,13 +1436,16 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
 
     @testset "a credential keyword cannot enter the query" begin
         for forbidden in (:api_key, :apikey, :apiKey, :API_KEY, Symbol("api-key"), :token)
-            msg = try WaterData.daily(monitoring_location_id="USGS-01646500"; forbidden => "secret")
-                      nothing
-                  catch e; e isa ArgumentError ? e.msg : rethrow() end
+            msg = try
+                WaterData.daily(monitoring_location_id = "USGS-01646500"; forbidden => "secret")
+                nothing
+            catch e
+                e isa ArgumentError ? e.msg : rethrow()
+            end
             @test msg !== nothing && occursin(string(forbidden), msg) && !occursin("secret", msg)
         end
-        @test_throws ArgumentError WQP.results(statecode="US:55", api_key="secret")
-        @test_throws ArgumentError WaterData.stats_por(parameter_code="00060", token="secret")
+        @test_throws ArgumentError WQP.results(statecode = "US:55", api_key = "secret")
+        @test_throws ArgumentError WaterData.stats_por(parameter_code = "00060", token = "secret")
     end
 
     @testset "set_token! and clear_token! keep working" begin
@@ -1369,7 +1455,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
                 set_token!("session-key")
                 @test CFG._api_key() == "session-key"
                 # A block is the highest source, so it outranks the session token.
-                with_config(api_key="block-key") do
+                with_config(api_key = "block-key") do
                     @test CFG._api_key() == "block-key"
                 end
                 @test CFG._api_key() == "session-key"
@@ -1385,15 +1471,15 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
 
     @testset "the retry policy reads the block" begin
         without_file("API_USGS_RETRIES" => "0") do
-            with_config(Configuration(retries=3, stall_timeout=7)) do
+            with_config(Configuration(retries = 3, stall_timeout = 7)) do
                 policy = CFG._retry_policy()
                 @test policy.max_retries == 3
                 @test policy.stall_timeout == 7.0
             end
             # An adapter's own block applies to that adapter's policy only.
-            with_config(Configuration(:wqp; retries=5)) do
-                @test CFG._retry_policy(adapter=:wqp).max_retries == 5
-                @test CFG._retry_policy(adapter=:waterdata).max_retries == 0
+            with_config(Configuration(:wqp; retries = 5)) do
+                @test CFG._retry_policy(adapter = :wqp).max_retries == 5
+                @test CFG._retry_policy(adapter = :waterdata).max_retries == 0
             end
         end
     end
@@ -1407,7 +1493,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
             @test occursin("<set>", text)
             @test occursin("\$API_USGS_PAT", text)   # provenance is still reported
             # Nor does printing a configuration holding one.
-            c = Configuration(api_key="super-secret-value", concurrency=2)
+            c = Configuration(api_key = "super-secret-value", concurrency = 2)
             @test !occursin("super-secret-value", sprint(show, c))
             @test !occursin("super-secret-value", string(c))
             with_config(c) do
@@ -1449,7 +1535,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         with_file("concurrency = 16\n\n[ngwmn]\nconcurrency = 4\n") do _
             text = report()
             @test occursin("adapter overrides", text)
-            overrides = split(text, "adapter overrides"; limit=2)[2]
+            overrides = split(text, "adapter overrides"; limit = 2)[2]
             @test occursin("ngwmn", overrides)
             # waterdata inherits every setting, so it must not appear as an override.
             @test !occursin("waterdata", overrides)
@@ -1459,7 +1545,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
 
     @testset "show_configuration reports a pinned api_version" begin
         with_file("[waterdata]\napi_version = \"v0\"\n") do _
-            overrides = split(report(), "adapter overrides"; limit=2)[2]
+            overrides = split(report(), "adapter overrides"; limit = 2)[2]
             @test occursin("api_version", overrides) && occursin("v0", overrides)
         end
     end
@@ -1470,8 +1556,10 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
             @test occursin("with_config() block [waterdata.bulk]", text)
             # A configuration written in code has no profile to name, so it names its
             # adapter alone, and the package-wide one narrows to nothing and names neither.
-            text = with_config(() -> report(), Configuration(:waterdata; concurrency=6),
-                               Configuration(retries=3))
+            text = with_config(
+                () -> report(), Configuration(:waterdata; concurrency = 6),
+                Configuration(retries = 3)
+            )
             @test occursin("with_config() block [waterdata]", text)
             # The file still defines the profile, so it is listed as available; what must
             # not happen is a value being attributed to it.
@@ -1485,10 +1573,10 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         # A profile that was added and had no effect is the case this section exists for:
         # the profiles are there, and no row names one because no caller selected one.
         text = "[ngwmn]\nconcurrency = 4\n\n[ngwmn.gentle]\nconcurrency = 2\n\n" *
-               "[waterdata.bulk]\ntarget_chunks = 8\n\n[nldi.gentle]\nretries = 1\n"
+            "[waterdata.bulk]\ntarget_chunks = 8\n\n[nldi.gentle]\nretries = 1\n"
         with_file(text) do _
             out = report()
-            listed = split(split(out, "profiles in the file: "; limit=2)[2], '\n')[1]
+            listed = split(split(out, "profiles in the file: "; limit = 2)[2], '\n')[1]
             @test listed == "[waterdata.bulk], [ngwmn.gentle], [nldi.gentle]"
             # The adapter's default profile is always in effect, so it is not listed.
             @test !occursin("[ngwmn]", listed)
@@ -1500,10 +1588,10 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         # Explaining a broken configuration is what the report is for, so nothing here
         # validates: a profile's keys are checked when a caller selects it.
         text = "[waterdata.bulk]\nconcurrency = \"nope\"\n\n" *
-               "[ngwmn.gentle]\n\n[ngwmn.gentle.nested]\nconcurrency = 2\n"
+            "[ngwmn.gentle]\n\n[ngwmn.gentle.nested]\nconcurrency = 2\n"
         with_file(text) do _
             out = report()   # must not raise
-            listed = split(split(out, "profiles in the file: "; limit=2)[2], '\n')[1]
+            listed = split(split(out, "profiles in the file: "; limit = 2)[2], '\n')[1]
             @test listed == "[waterdata.bulk], [ngwmn.gentle]"
             @test occursin("integer", config_error(() -> load_profile(:waterdata, "bulk")))
             @test occursin("contains a table", config_error(() -> load_profile(:ngwmn, "gentle")))
@@ -1535,7 +1623,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
         target_chunks = 8
         """
         prompt = "julia> with_config(load_profile(:waterdata, \"bulk\")) do\n" *
-                 "           show_configuration()\n       end"
+            "           show_configuration()\n       end"
         with_file(sample_file, "API_USGS_RETRIES" => "8") do path
             out = with_config(() -> report(), load_profile(:waterdata, "bulk"))
             actual = strip(replace(out, path => "/home/u/.dataretrieval/config.toml"), '\n')
@@ -1545,7 +1633,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
             @test occursin(strip(CFG._SHOW_SAMPLE, '\n'), doc)
             guide = joinpath(pkgdir(DataRetrieval), "docs", "src", "configuration.md")
             isfile(guide) ? @test(occursin(strip(CFG._SHOW_SAMPLE, '\n'), read(guide, String))) :
-                            @test_skip "docs tree not present"
+                @test_skip "docs tree not present"
         end
     end
 end

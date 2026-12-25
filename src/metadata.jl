@@ -24,16 +24,18 @@ every value has the same.
 struct Metadata
     url::String
     elapsed::Float64
-    headers::Vector{Pair{String,String}}
-    comment::Union{Nothing,String}
+    headers::Vector{Pair{String, String}}
+    comment::Union{Nothing, String}
 end
 
-Metadata(url, elapsed, headers; comment=nothing) =
-    Metadata(String(url), Float64(elapsed), _string_pairs(headers),
-             comment === nothing ? nothing : String(comment))
+Metadata(url, elapsed, headers; comment = nothing) =
+    Metadata(
+    String(url), Float64(elapsed), _string_pairs(headers),
+    comment === nothing ? nothing : String(comment)
+)
 
 _string_pairs(headers) =
-    Pair{String,String}[String(k) => String(v) for (k, v) in headers]
+    Pair{String, String}[String(k) => String(v) for (k, v) in headers]
 
 # First value of header `name` (case-insensitive), or `nothing`.
 function _header(headers::AbstractVector{<:Pair}, name::AbstractString)
@@ -56,7 +58,7 @@ function Base.getindex(m::Metadata, name::AbstractString)
 end
 
 function Base.show(io::IO, m::Metadata)
-    print(io, "Metadata(url=", m.url, ")")
+    return print(io, "Metadata(url=", m.url, ")")
 end
 
 # ── On the table ─────────────────────────────────────────────────────────────
@@ -71,12 +73,12 @@ column whose values have several units, or a value without one, gets none. The k
 that `ratings` and TableMetadataTools.jl use, and the `:note` style keeps them when rows or
 columns are selected.
 """
-function _annotated(df::DataFrame, meta::Metadata, unit_cols=())
-    DataFrames.metadata!(df, "url", meta.url; style=:note)
+function _annotated(df::DataFrame, meta::Metadata, unit_cols = ())
+    DataFrames.metadata!(df, "url", meta.url; style = :note)
     for (name, unit_name) in unit_cols
         issubset((name, unit_name), names(df)) || continue
         unit = _common_unit(df[!, name], df[!, unit_name])
-        unit === nothing || DataFrames.colmetadata!(df, name, "unit", unit; style=:note)
+        unit === nothing || DataFrames.colmetadata!(df, name, "unit", unit; style = :note)
     end
     return df, meta
 end

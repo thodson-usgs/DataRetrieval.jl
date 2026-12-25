@@ -7,13 +7,15 @@
     characteristics_text = String(read_fixture("streamstats_basin_characteristics.json"))
     delineation = JSON.parse(delineation_text)
     characteristics = JSON.parse(characteristics_text)
-    not_found = Dict("name" => "", "description" => "", "code" => "NOTACODE", "unit" => "",
-                     "value" => -999.0, "msg" => "Basin Characteristic not found in database")
+    not_found = Dict(
+        "name" => "", "description" => "", "code" => "NOTACODE", "unit" => "",
+        "value" => -999.0, "msg" => "Basin Characteristic not found in database"
+    )
     with_not_found = JSON.json(vcat(characteristics, [not_found]))
     delineate_url = "https://streamstats.usgs.gov/ss-delineate/v1/delineate/sshydro/NY"
     hydro_url = "https://streamstats.usgs.gov/ss-hydro/v1/basin-characteristics/calculate"
 
-    services!(fake, hydro=characteristics_text) =
+    services!(fake, hydro = characteristics_text) =
         queue!(fake, reply(delineation_text), reply(hydro))
     labels(fake) = JSON.parse(bodystring(only(filter(r -> r.method == "POST", requests(fake)))))["bcrequest"]["bcLabels"]
 
@@ -48,10 +50,11 @@
                 ("DRNAREA, FOREST", "DRNAREA;FOREST"),
                 ("DRNAREA,", "DRNAREA"),
                 (SubString("DRNAREA;x", 1, 7), "DRNAREA"),
-                (true, "*"))
+                (true, "*"),
+            )
             with_fake() do fake
                 services!(fake)
-                StreamStats.watershed("NY", -74.524, 43.939; basin_characteristics=given)
+                StreamStats.watershed("NY", -74.524, 43.939; basin_characteristics = given)
                 @test labels(fake) == expected
             end
         end
@@ -61,7 +64,7 @@
         for none in (false, String[], [" "], "")
             with_fake() do fake
                 queue!(fake, reply(delineation_text))
-                ws, _ = StreamStats.watershed("NY", -74.524, 43.939; basin_characteristics=none)
+                ws, _ = StreamStats.watershed("NY", -74.524, 43.939; basin_characteristics = none)
                 @test nrow(ws.parameters) == 0
                 @test length(requests(fake)) == 1
             end
@@ -105,7 +108,7 @@
     @testset "the region code is escaped in the path" begin
         with_fake() do fake
             queue!(fake, reply(delineation_text))
-            StreamStats.watershed("NY?x=1", -74.524, 43.939; basin_characteristics=false)
+            StreamStats.watershed("NY?x=1", -74.524, 43.939; basin_characteristics = false)
             req = only(requests(fake))
             @test startswith(req.url, "https://streamstats.usgs.gov/ss-delineate/v1/delineate/sshydro/NY%3Fx%3D1")
             @test !haskey(query_params(req), "x")
@@ -114,9 +117,12 @@
 
     @testset "a characteristic that did not compute is missing, with one warning" begin
         for call in (
-                () -> StreamStats.watershed("NY", -74.524, 43.939;
-                                            basin_characteristics=["DRNAREA", "NOTACODE"]),
-                () -> StreamStats.watershed("NY", -74.524, 43.939))
+                () -> StreamStats.watershed(
+                    "NY", -74.524, 43.939;
+                    basin_characteristics = ["DRNAREA", "NOTACODE"]
+                ),
+                () -> StreamStats.watershed("NY", -74.524, 43.939),
+            )
             with_fake() do fake
                 services!(fake, with_not_found)
                 ws, _ = @test_logs (:warn, r"NOTACODE \(Basin Characteristic not found") call()
@@ -129,9 +135,11 @@
     end
 
     @testset "a value that is not a number is missing, with the warning" begin
-        odd = [Dict("code" => "A", "value" => nothing, "msg" => "no data"),
-               Dict("code" => "B", "value" => "n/a", "msg" => nothing),
-               Dict("code" => "C", "value" => -999, "msg" => "failed")]
+        odd = [
+            Dict("code" => "A", "value" => nothing, "msg" => "no data"),
+            Dict("code" => "B", "value" => "n/a", "msg" => nothing),
+            Dict("code" => "C", "value" => -999, "msg" => "failed"),
+        ]
         with_fake() do fake
             services!(fake, JSON.json(odd))
             ws, _ = @test_logs (:warn, r"A \(no data\), B \(\), C \(failed\)") StreamStats.watershed("NY", -74.524, 43.939)
@@ -151,13 +159,13 @@
         for crs in (4326, "4326", "EPSG:4326")
             with_fake() do fake
                 queue!(fake, reply(delineation_text))
-                ws, _ = StreamStats.watershed("NY", -74.524, 43.939; crs=crs, basin_characteristics=false)
+                ws, _ = StreamStats.watershed("NY", -74.524, 43.939; crs = crs, basin_characteristics = false)
                 @test ws isa StreamStats.Watershed
             end
         end
         with_fake() do fake
             err = try
-                StreamStats.watershed("NY", 586000, 4865000; crs=26918)
+                StreamStats.watershed("NY", 586000, 4865000; crs = 26918)
             catch e
                 e
             end
@@ -167,8 +175,10 @@
         end
         with_fake() do fake
             for bad in ([1, 2], 5)
-                @test_throws ArgumentError StreamStats.watershed("NY", -74.524, 43.939;
-                                                                 basin_characteristics=bad)
+                @test_throws ArgumentError StreamStats.watershed(
+                    "NY", -74.524, 43.939;
+                    basin_characteristics = bad
+                )
             end
             @test isempty(requests(fake))
         end
@@ -178,9 +188,10 @@
         for (body, pattern) in (
                 ("{\"detail\": \"Delineation not allowed.\"}", r": Delineation not allowed\. \(URL: "),
                 ("{\"detail\": [{\"msg\": \"Input should be a number\"}]}", r": Input should be a number\. \(URL: "),
-                ("[\"not\", \"an\", \"object\"]", r"^422: Unprocessable Content\. \[.*\] \(URL: "))
+                ("[\"not\", \"an\", \"object\"]", r"^422: Unprocessable Content\. \[.*\] \(URL: "),
+            )
             with_fake() do fake
-                queue!(fake, reply(body; status=422))
+                queue!(fake, reply(body; status = 422))
                 e = try
                     StreamStats.watershed("NY", -74.524, 43.939)
                 catch e
@@ -195,7 +206,7 @@
 
     @testset "a rejected query is not retried" begin
         with_fake() do fake
-            queue!(fake, reply("boom"; status=500))
+            queue!(fake, reply("boom"; status = 500))
             withenv("API_USGS_RETRIES" => "4") do
                 @test_throws ServiceUnavailable StreamStats.watershed("XX", -74.524, 43.939)
             end
@@ -208,9 +219,9 @@
         for (n, first_call) in ((1, "GET"), (2, "POST"))
             with_fake() do fake
                 if first_call == "GET"
-                    queue!(fake, reply("busy"; status=503), reply(delineation_text), reply(characteristics_text))
+                    queue!(fake, reply("busy"; status = 503), reply(delineation_text), reply(characteristics_text))
                 else
-                    queue!(fake, reply(delineation_text), reply("busy"; status=503), reply(characteristics_text))
+                    queue!(fake, reply(delineation_text), reply("busy"; status = 503), reply(characteristics_text))
                 end
                 withenv("API_USGS_RETRIES" => "1") do
                     ws, _ = StreamStats.watershed("NY", -74.524, 43.939)
@@ -225,7 +236,7 @@
     @testset "a Watershed is built from a response without a request" begin
         w1 = StreamStats.Watershed(delineation)
         w2 = StreamStats.Watershed(delineation)
-        push!(w1.parameters, (code="DRNAREA", name="", description="", unit="", value=1.0, msg=""))
+        push!(w1.parameters, (code = "DRNAREA", name = "", description = "", unit = "", value = 1.0, msg = ""))
         @test nrow(w2.parameters) == 0
         @test w1.polygon["features"][1]["geometry"]["type"] == "Polygon"
         null_id = JSON.parse(delineation_text)
@@ -255,7 +266,7 @@
 
     @testset "the basin is GeoJSON, or a table" begin
         ws = StreamStats.Watershed(delineation)
-        @test StreamStats.basin(ws; as_json=true) === ws.polygon
+        @test StreamStats.basin(ws; as_json = true) === ws.polygon
         DataRetrieval.StreamStats._WARNED_GEODATAFRAMES[] = false
         df = @test_logs (:warn, r"GeoDataFrames.jl is not loaded") StreamStats.basin(ws)
         @test df isa DataFrame

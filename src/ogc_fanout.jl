@@ -6,7 +6,7 @@
 # The plan for `args`: the chunks (see `plan_chunks`) that `request(args)` builds, at most
 # `target_chunks` of them as configured for `adapter`.
 _plan_ogc(args, request; adapter::Symbol) =
-    plan_chunks(args, a -> _request_bytes(request(a)); max_chunks=_target_chunks(adapter=adapter))
+    plan_chunks(args, a -> _request_bytes(request(a)); max_chunks = _target_chunks(adapter = adapter))
 
 # The URL of the whole query, to name it in the metadata of a split one. A query too long
 # to build as one request has no such URL; the first piece's stands in.
@@ -26,9 +26,11 @@ end
 Send `req` through the transport and return its reply (see `_request`). `adapter`
 names the calling service so its configuration applies.
 """
-_send_ogc(req::OgcRequest; ssl_check::Bool=true, warn::Bool=true, adapter=nothing) =
-    _request(req.method, req.url; body=req.body, headers=req.headers, query=req.query,
-             ssl_check=ssl_check, warn=warn, adapter=adapter)
+_send_ogc(req::OgcRequest; ssl_check::Bool = true, warn::Bool = true, adapter = nothing) =
+    _request(
+    req.method, req.url; body = req.body, headers = req.headers, query = req.query,
+    ssl_check = ssl_check, warn = warn, adapter = adapter
+)
 
 """
     _send_ogc_next(req, cursor; ssl_check=true, adapter=nothing)
@@ -36,22 +38,30 @@ _send_ogc(req::OgcRequest; ssl_check::Bool=true, warn::Bool=true, adapter=nothin
 Fetch the next page of `req` from `cursor`, the next-page URL the service sent, which
 carries its own query. A POST is sent again with its body.
 """
-_send_ogc_next(req::OgcRequest, cursor::AbstractString; ssl_check::Bool=true,
-               adapter=nothing) =
-    _request(req.method, cursor; body=req.body, headers=req.headers, ssl_check=ssl_check,
-             warn=false, adapter=adapter)
+_send_ogc_next(
+    req::OgcRequest, cursor::AbstractString; ssl_check::Bool = true,
+    adapter = nothing
+) =
+    _request(
+    req.method, cursor; body = req.body, headers = req.headers, ssl_check = ssl_check,
+    warn = false, adapter = adapter
+)
 
 # The `FanOut` that fetches each chunk of `items` (argument lists, `request(args)` builds one
 # request) and joins them. Nothing is sent until `resume!` runs it. `shape(joined)` is the
 # adapter's last step; `max_rows` stops a query early once that many rows are
 # held.
-function _ogc_call(items, request, whole; adapter::Symbol, service, ssl_check, no_paging,
-                   max_rows, shape)
+function _ogc_call(
+        items, request, whole; adapter::Symbol, service, ssl_check, no_paging,
+        max_rows, shape
+    )
     function fetch_chunk(args)
         req = request(args)
-        return _ogc_pages(() -> _send_ogc(req; ssl_check=ssl_check, adapter=adapter),
-                          cursor -> _send_ogc_next(req, cursor; ssl_check=ssl_check, adapter=adapter),
-                          no_paging, max_rows)
+        return _ogc_pages(
+            () -> _send_ogc(req; ssl_check = ssl_check, adapter = adapter),
+            cursor -> _send_ogc_next(req, cursor; ssl_check = ssl_check, adapter = adapter),
+            no_paging, max_rows
+        )
     end
     canonical = length(items) > 1 ? _canonical_url(request, whole) : nothing
     function finalize(results)
@@ -69,20 +79,24 @@ function _ogc_call(items, request, whole; adapter::Symbol, service, ssl_check, n
     # so rows counted before joining may overstate it: such a query is not stopped early.
     # A list that repeats a value does the same.
     overlap = items isa ChunkPlan &&
-              any(ax -> ax.key == "filter" || !allunique(ax.atoms), items.axes)
-    return FanOut(items, fetch_chunk; finalize=finalize, adapter=adapter, service=service,
-                  canonical_url=canonical, max_rows=overlap ? nothing : max_rows,
-                  rows=r -> nrow(first(r)))
+        any(ax -> ax.key == "filter" || !allunique(ax.atoms), items.axes)
+    return FanOut(
+        items, fetch_chunk; finalize = finalize, adapter = adapter, service = service,
+        canonical_url = canonical, max_rows = overlap ? nothing : max_rows,
+        rows = r -> nrow(first(r))
+    )
 end
 
 # Fetch every page of an OGC collection. `first_page()` sends the request and
 # `next_page(url)` fetches a next-page link; both return a reply. Paging stops once
 # `max_rows` rows are held. Returns the combined table and its metadata. A page that fails
 # after the first throws a `PaginationError`; the pages so far are not returned.
-function _ogc_pages(first_page, next_page, no_paging, max_rows=nothing)
-    return _paginate(first_page,
-                     reply -> _parse_ogc_page(reply, no_paging),
-                     next_page; row_cap=max_rows)
+function _ogc_pages(first_page, next_page, no_paging, max_rows = nothing)
+    return _paginate(
+        first_page,
+        reply -> _parse_ogc_page(reply, no_paging),
+        next_page; row_cap = max_rows
+    )
 end
 
 # One page: its rows and the cursor (the next-page URL, or `nothing`).
@@ -103,7 +117,7 @@ function _next_link(parsed, page_url)
         get(link, "rel", nothing) == "next" || continue
         href = get(link, "href", nothing)
         (href === nothing || href == "") && return nothing
-        return _resolve_next_url(href, page_url; service="OGC")
+        return _resolve_next_url(href, page_url; service = "OGC")
     end
     return nothing
 end

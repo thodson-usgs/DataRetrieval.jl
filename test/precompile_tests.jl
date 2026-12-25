@@ -10,9 +10,11 @@
         write(config, "api_key = \"$marker\"\nthis is not TOML\n")
         # Two keys, the progress line that a terminal gets, and values that raise in a query that
         # reads them.
-        settings = ["API_USGS_PAT=$marker", "STAC_USGS_PAT=$marker", "API_USGS_PROGRESS=1",
-                    "API_USGS_RETRIES=$marker", "API_USGS_BASE_URL=https://$marker.test",
-                    "DATARETRIEVAL_CONFIG=$config"]
+        settings = [
+            "API_USGS_PAT=$marker", "STAC_USGS_PAT=$marker", "API_USGS_PROGRESS=1",
+            "API_USGS_RETRIES=$marker", "API_USGS_BASE_URL=https://$marker.test",
+            "DATARETRIEVAL_CONFIG=$config",
+        ]
 
         # What a new session finds, and the bytes of the files that the package was compiled to.
         # The preference of PrecompileTools for one package turns the run on or off. It is set
@@ -20,12 +22,14 @@
         # have turned the run off.
         function new_session(; workload)
             depot = mkpath(joinpath(dir, "workload-$workload"))
-            write(joinpath(depot, "Project.toml"), """
+            write(
+                joinpath(depot, "Project.toml"), """
                 [extras]
                 DataRetrieval = "$(Base.PkgId(DataRetrieval).uuid)"
                 [preferences.DataRetrieval]
                 precompile_workload = $workload
-                """)
+                """
+            )
             output = joinpath(depot, "session.json")
             # `julia_cmd` repeats the coverage flag of this process, and counting lines slows the
             # precompiled queries far more than the others.
@@ -33,13 +37,17 @@
                        --project=$(Base.active_project())
                        $(joinpath(@__DIR__, "precompile_session.jl")) $output $settings`
             separator = Sys.iswindows() ? ";" : ":"
-            run(addenv(command, "JULIA_DEPOT_PATH" => join([depot; DEPOT_PATH], separator),
-                       "JULIA_LOAD_PATH" => join([depot, "@", "@stdlib"], separator)))
+            run(
+                addenv(
+                    command, "JULIA_DEPOT_PATH" => join([depot; DEPOT_PATH], separator),
+                    "JULIA_LOAD_PATH" => join([depot, "@", "@stdlib"], separator)
+                )
+            )
             files = [joinpath(root, f) for (root, _, fs) in walkdir(joinpath(depot, "compiled")) for f in fs]
             found = JSON.parsefile(output)
-            return (; state=found["state"], seconds=found["seconds"], cache=reduce(vcat, read.(files)))
+            return (; state = found["state"], seconds = found["seconds"], cache = reduce(vcat, read.(files)))
         end
-        installed, without = new_session(workload=true), new_session(workload=false)
+        installed, without = new_session(workload = true), new_session(workload = false)
 
         # Without package images the cache has no machine code. A run of the tests that measures
         # coverage on Julia 1.10 has none.

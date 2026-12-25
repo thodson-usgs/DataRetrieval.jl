@@ -20,8 +20,8 @@
 
 import ..Metadata, ..Unchunkable
 import .._stac_url, .._join_get_value, .._check_monitoring_location_id, .._as_str_list, .._apply_state,
-       .._format_api_dates, .._cql_in_clause, .._cql_text_literal, .._require_argument,
-       .._render_options, .._combine_chunk_metadata, .._group_int
+    .._format_api_dates, .._cql_in_clause, .._cql_text_literal, .._require_argument,
+    .._render_options, .._combine_chunk_metadata, .._group_int
 
 # The longest `/search` URL, in characters, that the catalog's firewall accepts. Measured
 # by bisection on 2026-11-22: a GET of 2,094 characters is served and one of 2,095 is
@@ -41,9 +41,11 @@ const _CATALOG_COLLECTIONS = ("daily", "continuous", "ratings")
 
 # The location arguments the catalog can select items by, in the order their clauses are
 # written. `state` is not one: it is resolved to `state_code`.
-const _CATALOG_LOCATION_ARGUMENTS = ("agency_code", "state_code", "state_name", "county_code",
-                                     "county_name", "site_type_code", "site_type",
-                                     "hydrologic_unit_code")
+const _CATALOG_LOCATION_ARGUMENTS = (
+    "agency_code", "state_code", "state_name", "county_code",
+    "county_name", "site_type_code", "site_type",
+    "hydrologic_unit_code",
+)
 
 # The location arguments `ratings` items can be selected by. The collection is queryable by
 # `agency_code` and `monitoring_location_id` (checked against
@@ -63,9 +65,11 @@ const _CATALOG_SHORTEN_REMEDY =
 # The distinct collection names, in the order given.
 function _catalog_collections(collection)
     given = collection === nothing ? String[] : _as_str_list(collection, "collection")
-    names = _require_argument("collection", isempty(given) ? nothing : unique(given);
-                              remedy="Pass one or more of $(_render_options(_CATALOG_COLLECTIONS)).")
-    foreach(n -> _require_one_of(n, _CATALOG_COLLECTIONS; name="collection"), names)
+    names = _require_argument(
+        "collection", isempty(given) ? nothing : unique(given);
+        remedy = "Pass one or more of $(_render_options(_CATALOG_COLLECTIONS))."
+    )
+    foreach(n -> _require_one_of(n, _CATALOG_COLLECTIONS; name = "collection"), names)
     return names
 end
 
@@ -76,21 +80,27 @@ function _catalog_ids(ids)
     checked = _check_monitoring_location_id(ids)
     checked === nothing && return nothing
     list = checked isa AbstractString ? [String(checked)] : unique(String.(checked))
-    isempty(list) && throw(ArgumentError(
-        "monitoring_location_id is empty, which selects no location. Pass one or more ids, " *
-        "e.g., \"USGS-01646500\", or omit it and select locations with another argument."))
+    isempty(list) && throw(
+        ArgumentError(
+            "monitoring_location_id is empty, which selects no location. Pass one or more ids, " *
+                "e.g., \"USGS-01646500\", or omit it and select locations with another argument."
+        )
+    )
     return list
 end
 
 # The STAC `datetime` parameter for `time`, or `nothing` for no time filter. The STAC
 # firewall rejects `datetime=../2026-01-01` with HTTP 403, and STAC reads an empty start
 # (`/2026-01-01`) as open, so that is sent. Neither the catalog nor the files take durations.
-_catalog_datetime(time) = _format_api_dates(time; name="time", durations=false, open_start="")
+_catalog_datetime(time) = _format_api_dates(time; name = "time", durations = false, open_start = "")
 
 function _catalog_limit(limit)
-    limit isa Integer && limit >= 1 || throw(ArgumentError(
-        "limit must be a positive integer, the page size of the catalog search (got " *
-        "$(repr(limit))). Every page is fetched, so it does not cap the result."))
+    limit isa Integer && limit >= 1 || throw(
+        ArgumentError(
+            "limit must be a positive integer, the page size of the catalog search (got " *
+                "$(repr(limit))). Every page is fetched, so it does not cap the result."
+        )
+    )
     return min(Int(limit), _CATALOG_PAGE_LIMIT)
 end
 
@@ -106,13 +116,13 @@ end
 # The arguments that have a value, as `name => value`. A `nothing` or empty value is not
 # given.
 function _given_arguments(named::AbstractVector{<:Pair})
-    given = Pair{String,Any}[]
+    given = Pair{String, Any}[]
     for (name, value) in named
         value === nothing && continue
         # `state` may be anything `to_state` reads, a FIPS code given as an integer included.
         list = name == "state" ? (value isa AbstractSet ? collect(value) : value) :
-               _as_str_list(value, name)
-        list isa Union{AbstractVector,Tuple} && isempty(list) && continue
+            _as_str_list(value, name)
+        list isa Union{AbstractVector, Tuple} && isempty(list) && continue
         push!(given, name => list)
     end
     return given
@@ -128,8 +138,10 @@ caller's filter are joined by `AND`; the filter is parenthesized so an `OR` in i
 inside it. A `nothing` or empty value counts as not given.
 """
 function _catalog_condition(user_filter, named::AbstractVector{<:Pair})
-    given = _apply_state(_given_arguments(named); to="fips", into="state_code",
-                         reject=("state_code", "state_name"))
+    given = _apply_state(
+        _given_arguments(named); to = "fips", into = "state_code",
+        reject = ("state_code", "state_name")
+    )
     clauses = String[]
     for name in _CATALOG_LOCATION_ARGUMENTS
         values = _lookup(given, name)
@@ -144,15 +156,20 @@ end
 # Refuse the location arguments the `ratings` collection cannot be queried by, before any
 # request, so a search the catalog would reject, or answer with nothing, uses no quota.
 function _require_ratings_filters(named::AbstractVector{<:Pair})
-    unsupported = [name for (name, _) in _given_arguments(named)
-                   if name ∉ _RATINGS_LOCATION_ARGUMENTS]
+    unsupported = [
+        name for (name, _) in _given_arguments(named)
+            if name ∉ _RATINGS_LOCATION_ARGUMENTS
+    ]
     isempty(unsupported) && return nothing
     names = join(("`$n`" for n in unsupported), ", ")
-    throw(ArgumentError(
-        "The \"ratings\" collection cannot be selected by $names: it is queryable by " *
-        "`monitoring_location_id` and `agency_code` only. Search \"daily\" with these " *
-        "arguments for the locations, then pass their `monitoring_location_id` values " *
-        "with the \"ratings\" collection."))
+    throw(
+        ArgumentError(
+            "The \"ratings\" collection cannot be selected by $names: it is queryable by " *
+                "`monitoring_location_id` and `agency_code` only. Search \"daily\" with these " *
+                "arguments for the locations, then pass their `monitoring_location_id` values " *
+                "with the \"ratings\" collection."
+        )
+    )
 end
 
 # ── Planning the searches: no request is sent ────────────────────────────────
@@ -162,16 +179,18 @@ _catalog_escaped_length(text::AbstractString) = ncodeunits(HTTP.URIs.escapeuri(t
 # The query every `/search` request of one search shares. `collection` is replaced per
 # search.
 function _catalog_base_query(collection::AbstractString, limit::Int, datetime, bbox)
-    query = Pair{String,String}["collections" => collection, "limit" => string(limit)]
+    query = Pair{String, String}["collections" => collection, "limit" => string(limit)]
     datetime === nothing || push!(query, "datetime" => datetime)
     bbox === nothing || push!(query, "bbox" => bbox)
     return query
 end
 
 # `base` with the collection named `collection` and, if there is one, `filter_text`.
-function _catalog_query(base, filter_text; collection::Union{Nothing,AbstractString}=nothing)
-    query = Pair{String,String}[first(p) == "collections" && collection !== nothing ?
-                                "collections" => String(collection) : p for p in base]
+function _catalog_query(base, filter_text; collection::Union{Nothing, AbstractString} = nothing)
+    query = Pair{String, String}[
+        first(p) == "collections" && collection !== nothing ?
+            "collections" => String(collection) : p for p in base
+    ]
     filter_text === nothing || push!(query, "filter" => String(filter_text))
     return query
 end
@@ -179,10 +198,15 @@ end
 # The length of the URL of `base` with `filter_text`; throws `Unchunkable` if over the limit.
 function _require_catalog_url_fits(url, base, filter_text; remedy::AbstractString)
     size = ncodeunits(_url_with_query(url, _catalog_query(base, filter_text)))
-    size > _CATALOG_URL_LIMIT && throw(Unchunkable(string(
-        "The catalog search URL would be ", _group_int(string(size)), " characters, and ",
-        "the Water Data catalog accepts at most ", _group_int(string(_CATALOG_URL_LIMIT)),
-        " characters. ", remedy)))
+    size > _CATALOG_URL_LIMIT && throw(
+        Unchunkable(
+            string(
+                "The catalog search URL would be ", _group_int(string(size)), " characters, and ",
+                "the Water Data catalog accepts at most ", _group_int(string(_CATALOG_URL_LIMIT)),
+                " characters. ", remedy
+            )
+        )
+    )
     return size
 end
 
@@ -199,8 +223,10 @@ URL within the limit less a small margin, sized by each id's escaped length (ids
 Throws `Unchunkable` when everything but the ids leaves no room for one id, and an
 `ArgumentError` for an id that no CQL-text literal can hold.
 """
-function _chunk_id_filters(ids::AbstractVector{String}, url, base, limit::Int, condition;
-                           remedy::AbstractString)
+function _chunk_id_filters(
+        ids::AbstractVector{String}, url, base, limit::Int, condition;
+        remedy::AbstractString
+    )
     function build(chunk)
         clause = _cql_in_clause(_CATALOG_ID_PROPERTY, chunk, _CATALOG_ID_REMEDY)
         return condition === nothing ? clause : string(clause, " AND ", condition)
@@ -229,16 +255,18 @@ end
 # One query per collection and per chunk of ids, collections first, so the items come
 # back in collection order. The URL differs between collections only by the name's
 # length, so the longest name sizes every search.
-function _catalog_queries(collections, ids, condition, limit::Int, datetime, bbox;
-                          url::AbstractString, remedy::AbstractString)
+function _catalog_queries(
+        collections, ids, condition, limit::Int, datetime, bbox;
+        url::AbstractString, remedy::AbstractString
+    )
     base = _catalog_base_query(argmax(length, collections), limit, datetime, bbox)
     filters = if ids === nothing
         _require_catalog_url_fits(url, base, condition; remedy)
-        Union{Nothing,String}[condition]
+        Union{Nothing, String}[condition]
     else
         _chunk_id_filters(ids, url, base, limit, condition; remedy)
     end
-    return [_catalog_query(base, f; collection=c) for c in collections for f in filters]
+    return [_catalog_query(base, f; collection = c) for c in collections for f in filters]
 end
 
 # ── Sending them ─────────────────────────────────────────────────────────────
@@ -248,7 +276,7 @@ end
 function _catalog_next_link(parsed, page_url, service)
     for link in get(parsed, "links", Any[])
         link isa AbstractDict && get(link, "rel", nothing) == "next" || continue
-        return _resolve_next_url(get(link, "href", nothing), page_url; service=service)
+        return _resolve_next_url(get(link, "href", nothing), page_url; service = service)
     end
     return nothing
 end
@@ -257,22 +285,23 @@ end
 function _parse_catalog_page(reply, service)
     parsed = _json_object(reply)
     features = get(parsed, "features", Any[])
-    return DataFrame(feature=Any[f for f in features]), _catalog_next_link(parsed, reply.url, service)
+    return DataFrame(feature = Any[f for f in features]), _catalog_next_link(parsed, reply.url, service)
 end
 
 # One search, every page of it: `(frame of items, Metadata)`.
 function _fetch_catalog_search(url, query, ssl_check, service)
     return _paginate(
-        () -> _request("GET", url; query=query, ssl_check=ssl_check),
+        () -> _request("GET", url; query = query, ssl_check = ssl_check),
         reply -> _parse_catalog_page(reply, service),
-        cursor -> _request("GET", cursor; ssl_check=ssl_check, warn=false))
+        cursor -> _request("GET", cursor; ssl_check = ssl_check, warn = false)
+    )
 end
 
 # An item that more than one search returned is kept once. Two collections can hold the
 # same location, so an item is identified by its collection and its id. One with no id is
 # never merged with another.
 function _catalog_unique_items(items)
-    seen = Set{Tuple{Any,Any}}()
+    seen = Set{Tuple{Any, Any}}()
     kept = Any[]
     for item in items
         id = item isa AbstractDict ? get(item, "id", nothing) : nothing
@@ -301,9 +330,11 @@ summed time and the headers of the response with the lowest quota left. `wrap_fe
 the function that sends one search. An interruption throws a resumable `FanOutInterrupted`,
 as everywhere else.
 """
-function _catalog_fanout(collections, ids, condition, limit::Int, datetime, bbox,
-                         ssl_check::Bool; service::AbstractString, remedy::AbstractString,
-                         finalize, wrap_fetch=identity)
+function _catalog_fanout(
+        collections, ids, condition, limit::Int, datetime, bbox,
+        ssl_check::Bool; service::AbstractString, remedy::AbstractString,
+        finalize, wrap_fetch = identity
+    )
     # The root is read once, so a `resume!` outside the original configuration block still
     # sends every search to the catalog the first ones went to.
     url = string(_stac_url(), "/search")
@@ -316,38 +347,49 @@ function _catalog_fanout(collections, ids, condition, limit::Int, datetime, bbox
         length(results) > 1 && (items = _catalog_unique_items(items))
         return finalize(items, _combine_chunk_metadata(Metadata[last(r) for r in results]))
     end
-    return FanOut(queries, wrap_fetch(query -> _fetch_catalog_search(url, query, ssl_check, service));
-                  finalize=combine, adapter=:waterdata, service=service, canonical_url=url)
+    return FanOut(
+        queries, wrap_fetch(query -> _fetch_catalog_search(url, query, ssl_check, service));
+        finalize = combine, adapter = :waterdata, service = service, canonical_url = url
+    )
 end
 
 # The checked arguments of one catalog call, as a fan-out. `finalize(items, metadata,
 # condition)` shapes the result, `condition` being the CQL expression that the location
 # arguments and `filter` made, or `nothing` when they made none (a search by id alone).
 # Every check that can fail does so here, before any request.
-function _catalog_call(collection; monitoring_location_id=nothing, agency_code=nothing,
-                       state=nothing, state_code=nothing, state_name=nothing,
-                       county_code=nothing, county_name=nothing, site_type_code=nothing,
-                       site_type=nothing, hydrologic_unit_code=nothing, time=nothing,
-                       bbox=nothing, user_filter=nothing, limit=_CATALOG_PAGE_LIMIT,
-                       ssl_check::Bool=true, remedy::AbstractString=_CATALOG_SHORTEN_REMEDY,
-                       finalize, wrap_fetch=identity)
+function _catalog_call(
+        collection; monitoring_location_id = nothing, agency_code = nothing,
+        state = nothing, state_code = nothing, state_name = nothing,
+        county_code = nothing, county_name = nothing, site_type_code = nothing,
+        site_type = nothing, hydrologic_unit_code = nothing, time = nothing,
+        bbox = nothing, user_filter = nothing, limit = _CATALOG_PAGE_LIMIT,
+        ssl_check::Bool = true, remedy::AbstractString = _CATALOG_SHORTEN_REMEDY,
+        finalize, wrap_fetch = identity
+    )
     collections = _catalog_collections(collection)
     ids = _catalog_ids(monitoring_location_id)
-    named = Pair{String,Any}["state" => state, "state_code" => state_code,
-                             "state_name" => state_name, "agency_code" => agency_code,
-                             "county_code" => county_code, "county_name" => county_name,
-                             "site_type_code" => site_type_code, "site_type" => site_type,
-                             "hydrologic_unit_code" => hydrologic_unit_code]
+    named = Pair{String, Any}[
+        "state" => state, "state_code" => state_code,
+        "state_name" => state_name, "agency_code" => agency_code,
+        "county_code" => county_code, "county_name" => county_name,
+        "site_type_code" => site_type_code, "site_type" => site_type,
+        "hydrologic_unit_code" => hydrologic_unit_code,
+    ]
     "ratings" in collections && _require_ratings_filters(named)
-    user_filter === nothing || user_filter isa AbstractString || throw(ArgumentError(
-        "filter must be a CQL2-text string, not $(typeof(user_filter)) (got " *
-        "$(repr(user_filter)))."))
+    user_filter === nothing || user_filter isa AbstractString || throw(
+        ArgumentError(
+            "filter must be a CQL2-text string, not $(typeof(user_filter)) (got " *
+                "$(repr(user_filter)))."
+        )
+    )
     datetime = _catalog_datetime(time)
     condition = _catalog_condition(user_filter, named)
-    return _catalog_fanout(collections, ids, condition, _catalog_limit(limit), datetime,
-                           _join_get_value(bbox), ssl_check; service=join(collections, ", "),
-                           remedy, wrap_fetch,
-                           finalize=(items, metadata) -> finalize(items, metadata, condition))
+    return _catalog_fanout(
+        collections, ids, condition, _catalog_limit(limit), datetime,
+        _join_get_value(bbox), ssl_check; service = join(collections, ", "),
+        remedy, wrap_fetch,
+        finalize = (items, metadata) -> finalize(items, metadata, condition)
+    )
 end
 
 """
@@ -421,15 +463,19 @@ A failed search throws a [`DataRetrievalError`](@ref). After a 429, a 5xx or a d
 connection it is a [`FanOutInterrupted`](@ref DataRetrieval.FanOutInterrupted), and
 `resume!(e.call)` finishes the search.
 """
-function search_items(collection; monitoring_location_id=nothing, agency_code=nothing,
-                      state=nothing, state_code=nothing, state_name=nothing,
-                      county_code=nothing, county_name=nothing, site_type_code=nothing,
-                      site_type=nothing, hydrologic_unit_code=nothing, time=nothing,
-                      bbox=nothing, filter=nothing, limit::Integer=_CATALOG_PAGE_LIMIT,
-                      ssl_check::Bool=true)
-    call = _catalog_call(collection; monitoring_location_id, agency_code, state, state_code,
-                         state_name, county_code, county_name, site_type_code, site_type,
-                         hydrologic_unit_code, time, bbox, user_filter=filter, limit,
-                         ssl_check, finalize=(items, metadata, _) -> (items, metadata))
+function search_items(
+        collection; monitoring_location_id = nothing, agency_code = nothing,
+        state = nothing, state_code = nothing, state_name = nothing,
+        county_code = nothing, county_name = nothing, site_type_code = nothing,
+        site_type = nothing, hydrologic_unit_code = nothing, time = nothing,
+        bbox = nothing, filter = nothing, limit::Integer = _CATALOG_PAGE_LIMIT,
+        ssl_check::Bool = true
+    )
+    call = _catalog_call(
+        collection; monitoring_location_id, agency_code, state, state_code,
+        state_name, county_code, county_name, site_type_code, site_type,
+        hydrologic_unit_code, time, bbox, user_filter = filter, limit,
+        ssl_check, finalize = (items, metadata, _) -> (items, metadata)
+    )
     return resume!(call)
 end

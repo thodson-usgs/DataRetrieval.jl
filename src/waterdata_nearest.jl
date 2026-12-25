@@ -9,8 +9,8 @@
 
 import DataFrames: AbstractDataFrame
 import ..resume!, ..partial_results, ..completed_chunks, ..FanOutInterrupted,
-       ..DataRetrievalError, ..Metadata, .._is_blank, .._iso_duration, .._parse_iso8601,
-       .._utc
+    ..DataRetrievalError, ..Metadata, .._is_blank, .._iso_duration, .._parse_iso8601,
+    .._utc
 
 """
     NearestResponseError(message)
@@ -32,7 +32,7 @@ const _NEAREST_MISSING = "`missing`, `nothing`, `NaN` or `\"\"`"
 const _NEAREST_EXAMPLE = "targets=[\"2024-01-01T12:00:00Z\"]"
 
 # A single value is one target; anything else that iterates holds several.
-_nearest_items(x::Union{AbstractString,TimeType,Number,Missing,Nothing}) = Any[x]
+_nearest_items(x::Union{AbstractString, TimeType, Number, Missing, Nothing}) = Any[x]
 _nearest_items(x) = collect(Any, x)
 
 # One target as a UTC `DateTime`, or `nothing` when it is not a time. A string without an
@@ -58,22 +58,37 @@ function _nearest_targets(targets)
     items = _nearest_items(targets)
     blank = [_is_blank(x) for x in items]
     first_number = findfirst(i -> !blank[i] && items[i] isa Number, eachindex(items))
-    first_number === nothing || throw(ArgumentError(string(
-        "targets must be timestamps, not numbers, which have no unit (got ",
-        items[first_number], "). Convert them first with Dates.unix2datetime(seconds), ",
-        "dividing milliseconds, microseconds or nanoseconds by 1e3, 1e6 or 1e9 first.")))
-    parsed = Vector{Union{Nothing,DateTime}}(nothing, length(items))
+    first_number === nothing || throw(
+        ArgumentError(
+            string(
+                "targets must be timestamps, not numbers, which have no unit (got ",
+                items[first_number], "). Convert them first with Dates.unix2datetime(seconds), ",
+                "dividing milliseconds, microseconds or nanoseconds by 1e3, 1e6 or 1e9 first."
+            )
+        )
+    )
+    parsed = Vector{Union{Nothing, DateTime}}(nothing, length(items))
     for (i, x) in enumerate(items)
         blank[i] && continue
         parsed[i] = _nearest_instant(x)
-        parsed[i] === nothing && throw(ArgumentError(string(
-            "targets could not be parsed as timestamps: ", repr(x), " (position ", i,
-            ", counting from 1). Pass DateTimes or ISO 8601 strings, e.g. ",
-            "\"2024-01-01T12:00:00Z\".")))
+        parsed[i] === nothing && throw(
+            ArgumentError(
+                string(
+                    "targets could not be parsed as timestamps: ", repr(x), " (position ", i,
+                    ", counting from 1). Pass DateTimes or ISO 8601 strings, e.g. ",
+                    "\"2024-01-01T12:00:00Z\"."
+                )
+            )
+        )
     end
-    isempty(items) && throw(ArgumentError(string(
-        "targets is empty; there is nothing to find a nearest value for. Pass at least ",
-        "one timestamp, e.g. ", _NEAREST_EXAMPLE, ".")))
+    isempty(items) && throw(
+        ArgumentError(
+            string(
+                "targets is empty; there is nothing to find a nearest value for. Pass at least ",
+                "one timestamp, e.g. ", _NEAREST_EXAMPLE, "."
+            )
+        )
+    )
     any(blank) && throw(ArgumentError(_nearest_missing_message(findall(blank), length(items))))
     return DateTime[parsed...]
 end
@@ -82,17 +97,23 @@ function _nearest_missing_message(missing_at::Vector{Int}, total::Int)
     count = length(missing_at)
     if count == total
         entries = count == 1 ? "its only entry is" : "all $count entries are"
-        return string("targets has no valid timestamps; ", entries, " missing (",
-                      _NEAREST_MISSING, "). Pass at least one timestamp, e.g. ",
-                      _NEAREST_EXAMPLE, ".")
+        return string(
+            "targets has no valid timestamps; ", entries, " missing (",
+            _NEAREST_MISSING, "). Pass at least one timestamp, e.g. ",
+            _NEAREST_EXAMPLE, "."
+        )
     end
     found = count == 1 ?
         string("1 missing timestamp (", _NEAREST_MISSING, "), at position ", missing_at[1]) :
-        string(count, " missing timestamps (", _NEAREST_MISSING, "); the first is at position ",
-               missing_at[1])
-    return string("targets contains ", found, ", counting from 1. Remove those entries or ",
-                  "replace them with valid timestamps, e.g. collect(skipmissing(targets)) ",
-                  "for entries that are `missing`.")
+        string(
+            count, " missing timestamps (", _NEAREST_MISSING, "); the first is at position ",
+            missing_at[1]
+        )
+    return string(
+        "targets contains ", found, ", counting from 1. Remove those entries or ",
+        "replace them with valid timestamps, e.g. collect(skipmissing(targets)) ",
+        "for entries that are `missing`."
+    )
 end
 
 # ── The window ───────────────────────────────────────────────────────────────
@@ -109,7 +130,7 @@ function _duration_ms(text::AbstractString)
     m = match(_ISO_DURATION_RE, s)
     if m !== nothing && any(!isnothing, m.captures[2:end])
         ms = _whole_ms(m[2], 7 * 86_400_000) + _whole_ms(m[3], 86_400_000) +
-             _whole_ms(m[4], 3_600_000) + _whole_ms(m[5], 60_000) + _whole_ms(m[6], 1000)
+            _whole_ms(m[4], 3_600_000) + _whole_ms(m[5], 60_000) + _whole_ms(m[6], 1000)
         return m[1] === nothing ? ms : -ms
     end
     m = match(_CLOCK_DURATION_RE, s)
@@ -121,7 +142,7 @@ end
 # Only a fixed-length period is a window: `Dates.toms` would turn a month into 30.44 days.
 _window_ms(x::Dates.FixedPeriod) = Dates.toms(x)
 _window_ms(x::Dates.CompoundPeriod) =
-    all(p -> p isa Dates.FixedPeriod, x.periods) ? sum(Dates.toms, x.periods; init=0) : nothing
+    all(p -> p isa Dates.FixedPeriod, x.periods) ? sum(Dates.toms, x.periods; init = 0) : nothing
 _window_ms(x::AbstractString) = _duration_ms(x)
 _window_ms(::Any) = nothing
 
@@ -130,19 +151,37 @@ _window_ms(::Any) = nothing
 # looks like a gap in the data) and one that is not a duration.
 function _nearest_window(window)
     example = "Pass an ISO 8601 duration, e.g. window=\"PT7M30S\", or a period such as " *
-              "Minute(7) + Second(30)."
-    window isa Number && throw(ArgumentError(string(
-        "window must be a duration string or period, not a number, which has no unit (got ",
-        repr(window), "). ", example)))
-    _is_blank(window) && throw(ArgumentError(
-        string("window is missing (got ", repr(window), "). ", example)))
+        "Minute(7) + Second(30)."
+    window isa Number && throw(
+        ArgumentError(
+            string(
+                "window must be a duration string or period, not a number, which has no unit (got ",
+                repr(window), "). ", example
+            )
+        )
+    )
+    _is_blank(window) && throw(
+        ArgumentError(
+            string("window is missing (got ", repr(window), "). ", example)
+        )
+    )
     ms = _window_ms(window)
-    ms === nothing && throw(ArgumentError(string(
-        "window could not be parsed as a fixed-length duration (got ", repr(window), "). ",
-        example)))
-    ms < 0 && throw(ArgumentError(string(
-        "window must not be negative; it already extends both before and after each ",
-        "target. Drop the sign, e.g. window=", repr(_iso_duration(Millisecond(-ms))), ".")))
+    ms === nothing && throw(
+        ArgumentError(
+            string(
+                "window could not be parsed as a fixed-length duration (got ", repr(window), "). ",
+                example
+            )
+        )
+    )
+    ms < 0 && throw(
+        ArgumentError(
+            string(
+                "window must not be negative; it already extends both before and after each ",
+                "target. Drop the sign, e.g. window=", repr(_iso_duration(Millisecond(-ms))), "."
+            )
+        )
+    )
     return Millisecond(ms)
 end
 
@@ -159,9 +198,11 @@ whole seconds, the lower rounded down and the upper up, so a target with a fract
 second asks for a little more than its window and never less.
 """
 function _nearest_filter(targets::AbstractVector{DateTime}, window::Millisecond)
-    clause(t) = string("(time >= '", _cql_instant(floor(t - window, Second)),
-                       "' AND time <= '", _cql_instant(ceil(t + window, Second)),
-                       "')")
+    clause(t) = string(
+        "(time >= '", _cql_instant(floor(t - window, Second)),
+        "' AND time <= '", _cql_instant(ceil(t + window, Second)),
+        "')"
+    )
     return join((clause(t) for t in targets), " OR ")
 end
 
@@ -182,11 +223,13 @@ end
 
 # The `time` column as `Union{Missing,DateTime}`: a result read with `convert_type=false`
 # has the service's text.
-_nearest_times(col::AbstractVector{<:Union{Missing,DateTime}}) = col
+_nearest_times(col::AbstractVector{<:Union{Missing, DateTime}}) = col
 function _nearest_times(col::AbstractVector)
-    return Union{Missing,DateTime}[let t = _is_blank(x) ? nothing : _nearest_instant(string(x))
-                                       t === nothing ? missing : t
-                                   end for x in col]
+    return Union{Missing, DateTime}[
+        let t = _is_blank(x) ? nothing : _nearest_instant(string(x))
+            t === nothing ? missing : t
+        end for x in col
+    ]
 end
 
 # A column to average: numbers, not booleans, and not a column that is only `missing`
@@ -222,12 +265,17 @@ end
 function (sel::NearestSelector)(df::AbstractDataFrame)
     nrow(df) == 0 && return _empty_nearest(df)
     absent = [c for c in _NEAREST_COLUMNS if c ∉ names(df)]
-    isempty(absent) || throw(NearestResponseError(string(
-        "The service response omitted columns required by nearest_continuous: ",
-        join(("'$c'" for c in absent), ", "), ". Retry the request; report the response ",
-        "if the problem persists.")))
+    isempty(absent) || throw(
+        NearestResponseError(
+            string(
+                "The service response omitted columns required by nearest_continuous: ",
+                join(("'$c'" for c in absent), ", "), ". Retry the request; report the response ",
+                "if the problem persists."
+            )
+        )
+    )
     times = _nearest_times(df.time)
-    by_series = Dict{Any,Vector{Int}}()
+    by_series = Dict{Any, Vector{Int}}()
     series_order = Any[]
     for i in 1:nrow(df)
         ismissing(times[i]) && continue
@@ -238,7 +286,7 @@ function (sel::NearestSelector)(df::AbstractDataFrame)
     end
     picks, ties, matched = Int[], Vector{Int}[], DateTime[]
     for series in series_order
-        rows = sort!(by_series[series]; by=i -> times[i])
+        rows = sort!(by_series[series]; by = i -> times[i])
         sorted = times[rows]
         for target in sel.targets
             from = searchsortedfirst(sorted, target - sel.window)
@@ -253,7 +301,7 @@ function (sel::NearestSelector)(df::AbstractDataFrame)
     end
     isempty(picks) && return _empty_nearest(df)
     out = df[picks, :]
-    out[!, "time"] = Union{Missing,DateTime}[times[i] for i in picks]
+    out[!, "time"] = Union{Missing, DateTime}[times[i] for i in picks]
     for (r, candidates) in enumerate(ties)
         isempty(candidates) && continue
         out[r, "time"] = matched[r]
@@ -263,7 +311,7 @@ function (sel::NearestSelector)(df::AbstractDataFrame)
             _is_nearest_numeric(col) || continue
             values = collect(skipmissing(col[candidates]))
             nonmissingtype(eltype(out[!, name])) <: AbstractFloat ||
-                (out[!, name] = convert(Vector{Union{Missing,Float64}}, out[!, name]))
+                (out[!, name] = convert(Vector{Union{Missing, Float64}}, out[!, name]))
             out[r, name] = isempty(values) ? missing : sum(values) / length(values)
         end
     end
@@ -301,7 +349,7 @@ function partial_results(call::NearestCall)
     if !any(r -> nrow(first(r)) > 0, done)
         # Only a split query has a URL of its own; one request has it once it is answered.
         url = something(call.inner.canonical_url, isempty(done) ? "" : last(first(done)).url)
-        meta = Metadata(url, 0.0, Pair{String,String}[])
+        meta = Metadata(url, 0.0, Pair{String, String}[])
         return Any[_nearest_result(call.selector, DataFrame(), meta)]
     end
     df, meta = call.inner.finalize(done)
@@ -384,24 +432,35 @@ When a request fails with a 429, a 5xx or a dropped connection, the call throws 
 nearest rows (see [`NearestCall`](@ref)). An answer without a column that the match needs throws
 a [`NearestResponseError`](@ref).
 """
-function nearest_continuous(targets; window="PT7M30S", on_tie=:first, kwargs...)
+function nearest_continuous(targets; window = "PT7M30S", on_tie = :first, kwargs...)
     for forbidden in (:time, :filter, :filter_lang)
-        haskey(kwargs, forbidden) && throw(ArgumentError(string(
-            "nearest_continuous sets ", forbidden, " itself. Remove ", forbidden,
-            " from the call; choose the times with targets and window.")))
+        haskey(kwargs, forbidden) && throw(
+            ArgumentError(
+                string(
+                    "nearest_continuous sets ", forbidden, " itself. Remove ", forbidden,
+                    " from the call; choose the times with targets and window."
+                )
+            )
+        )
     end
-    _require_one_of(on_tie isa AbstractString ? Symbol(on_tie) : on_tie, _NEAREST_TIE_RULES;
-                    name="on_tie")
-    selector = NearestSelector(_nearest_targets(targets), _nearest_window(window),
-                               Symbol(on_tie))
-    args = Pair{Symbol,Any}[k => v for (k, v) in pairs(kwargs) if k !== :properties]
+    _require_one_of(
+        on_tie isa AbstractString ? Symbol(on_tie) : on_tie, _NEAREST_TIE_RULES;
+        name = "on_tie"
+    )
+    selector = NearestSelector(
+        _nearest_targets(targets), _nearest_window(window),
+        Symbol(on_tie)
+    )
+    args = Pair{Symbol, Any}[k => v for (k, v) in pairs(kwargs) if k !== :properties]
     properties = _nearest_properties(get(kwargs, :properties, nothing))
     properties === nothing || push!(args, :properties => properties)
     df, meta = try
         # Not `continuous`: only the API takes a `filter`, and with `auto_routing` the result
         # would lack its `continuous_id`.
-        _collection_get("continuous"; args..., filter_lang="cql-text",
-                        filter=_nearest_filter(selector.targets, selector.window))
+        _collection_get(
+            "continuous"; args..., filter_lang = "cql-text",
+            filter = _nearest_filter(selector.targets, selector.window)
+        )
     catch e
         e isa FanOutInterrupted && e.call isa FanOut && throw(_shaped_interruption(e, selector))
         rethrow()

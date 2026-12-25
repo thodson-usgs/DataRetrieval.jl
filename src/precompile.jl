@@ -17,29 +17,34 @@
 using PrecompileTools: @setup_workload, @compile_workload
 
 const _CANNED_PAGE = """
-    {"type": "FeatureCollection", "features": [{"type": "Feature", "id": "a",
-     "geometry": {"type": "Point", "coordinates": [-77.1, 38.9]},
-     "properties": {"monitoring_location_id": "USGS-01646500", "time": "2024-01-01", "value": "1.5",
-                    "qualifier": ["ICE"], "last_modified": "2024-01-02T03:04:05+00:00"}}]}
-    """
+{"type": "FeatureCollection", "features": [{"type": "Feature", "id": "a",
+ "geometry": {"type": "Point", "coordinates": [-77.1, 38.9]},
+ "properties": {"monitoring_location_id": "USGS-01646500", "time": "2024-01-01", "value": "1.5",
+                "qualifier": ["ICE"], "last_modified": "2024-01-02T03:04:05+00:00"}}]}
+"""
 const _CANNED_CSV = """
-    Location_Identifier,Activity_StartDate,Activity_StartTime,Activity_StartTimeZone,Result_Measure
-    USGS-01646500,2024-01-01,10:00:00,EST,1.5
-    """
+Location_Identifier,Activity_StartDate,Activity_StartTime,Activity_StartTimeZone,Result_Measure
+USGS-01646500,2024-01-01,10:00:00,EST,1.5
+"""
 
 _canned_reply(method, url, headers, body; kwargs...) = HTTP.Response(
-    200, Pair{String,String}[], Vector{UInt8}(occursin(_SAMPLES_PATH, url) ? _CANNED_CSV : _CANNED_PAGE))
+    200, Pair{String, String}[], Vector{UInt8}(occursin(_SAMPLES_PATH, url) ? _CANNED_CSV : _CANNED_PAGE)
+)
 
 @setup_workload begin
-    withenv((name => nothing for name in (values(_ENV_VARS)..., values(_REFUSED_ENV_VARS)...))...,
-            CONFIG_PATH_ENV => "/dev/null") do
-        _with_handlers(; http=_canned_reply) do
-            with_progress(; stream=IOBuffer(), enabled=true) do _
+    withenv(
+        (name => nothing for name in (values(_ENV_VARS)..., values(_REFUSED_ENV_VARS)...))...,
+        CONFIG_PATH_ENV => "/dev/null"
+    ) do
+        _with_handlers(; http = _canned_reply) do
+            with_progress(; stream = IOBuffer(), enabled = true) do _
                 @compile_workload begin
                     # The commonest arguments: a call that names others compiles up to 0.7 s more.
-                    WaterData.daily(monitoring_location_id="USGS-01646500", parameter_code="00060",
-                                    time="2024-01-01/2024-01-02")
-                    WaterData.samples(monitoring_location_id="USGS-01646500")
+                    WaterData.daily(
+                        monitoring_location_id = "USGS-01646500", parameter_code = "00060",
+                        time = "2024-01-01/2024-01-02"
+                    )
+                    WaterData.samples(monitoring_location_id = "USGS-01646500")
                 end
             end
         end

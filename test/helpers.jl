@@ -61,9 +61,9 @@ using HTTP
 using Test
 
 export FakeHTTP, UnexpectedRequest, RecordedRequest, with_fake, queue!, reply,
-       connect_error, requests, last_request, sleeps, advance!, header, bodystring,
-       query_params, read_fixture, isolated_environment, FakeTTY,
-       texts_held
+    connect_error, requests, last_request, sleeps, advance!, header, bodystring,
+    query_params, read_fixture, isolated_environment, FakeTTY,
+    texts_held
 
 const FIXTURE_DIR = joinpath(@__DIR__, "fixtures")
 
@@ -75,8 +75,10 @@ struct UnexpectedRequest <: Exception
 end
 
 function Base.showerror(io::IO, e::UnexpectedRequest)
-    print(io, "UnexpectedRequest: ", e.reason, ": ", e.method, " ", e.url,
-          "\nQueue a response with `queue!(fake, reply(...))` inside `with_fake`.")
+    return print(
+        io, "UnexpectedRequest: ", e.reason, ": ", e.method, " ", e.url,
+        "\nQueue a response with `queue!(fake, reply(...))` inside `with_fake`."
+    )
 end
 
 """One request as the package sent it."""
@@ -84,7 +86,7 @@ struct RecordedRequest
     method::String
     url::String
     full_url::String
-    headers::Vector{Pair{String,String}}
+    headers::Vector{Pair{String, String}}
     body::Vector{UInt8}
     kwargs::NamedTuple
 end
@@ -102,9 +104,9 @@ bodystring(req::RecordedRequest) = String(copy(req.body))
 
 """Query parameters of the full URL as a `Dict` (a repeated name keeps its last value)."""
 function query_params(req::RecordedRequest)
-    out = Dict{String,String}()
-    for part in split(HTTP.URI(req.full_url).query, '&'; keepempty=false)
-        kv = split(part, '='; limit=2)
+    out = Dict{String, String}()
+    for part in split(HTTP.URI(req.full_url).query, '&'; keepempty = false)
+        kv = split(part, '='; limit = 2)
         out[HTTP.URIs.unescapeuri(kv[1])] = HTTP.URIs.unescapeuri(length(kv) == 2 ? kv[2] : "")
     end
     return out
@@ -137,11 +139,11 @@ mutable struct FakeHTTP
     FakeHTTP() = new(ReentrantLock(), Rule[], RecordedRequest[], Float64[], 1000.0)
 end
 
-_headers(h) = Pair{String,String}[String(k) => String(v) for (k, v) in h]
+_headers(h) = Pair{String, String}[String(k) => String(v) for (k, v) in h]
 
 function _full_url(url, query)
     query === nothing && return string(url)
-    return string(HTTP.URI(string(url); query=query))
+    return string(HTTP.URI(string(url); query = query))
 end
 
 _bytes(b::AbstractVector{UInt8}) = Vector{UInt8}(b)
@@ -155,7 +157,7 @@ throw, or a function of the `RecordedRequest` returning either. With `match`
 (a String, Regex or function), the items answer only matching requests. With
 `repeat=true`, the last item answers every later request too.
 """
-function queue!(fake::FakeHTTP, items...; match=nothing, repeat::Bool=false)
+function queue!(fake::FakeHTTP, items...; match = nothing, repeat::Bool = false)
     isempty(items) && throw(ArgumentError("queue! needs at least one response"))
     lock(fake.lock) do
         push!(fake.rules, Rule(match, collect(Any, items), repeat))
@@ -166,12 +168,12 @@ end
 # The next item for `req`, or nothing. The first rule that matches and still has
 # items wins, so specific `match` rules should be queued before general ones.
 function _take!(fake::FakeHTTP, req)
-    lock(fake.lock) do
+    return lock(fake.lock) do
         for rule in fake.rules
             isempty(rule.items) && continue
             _matches(rule.matcher, req) || continue
             return length(rule.items) == 1 && rule.repeat ? rule.items[1] :
-                   popfirst!(rule.items)
+                popfirst!(rule.items)
         end
         return nothing
     end
@@ -183,27 +185,37 @@ _is_redirect(status) = status in (301, 302, 303, 307, 308)
 # other than a redirect throws unless `status_exception=false`.
 function _deliver(item::HTTP.Response, req::RecordedRequest)
     request = HTTP.Request(req.method, req.full_url, copy(req.headers), copy(req.body))
-    response = HTTP.Response(item.status, [k => v for (k, v) in item.headers],
-                             copy(_bytes(item.body)); request=request)
+    response = HTTP.Response(
+        item.status, [k => v for (k, v) in item.headers],
+        copy(_bytes(item.body)); request = request
+    )
     response.request_url = req.full_url
     throws = get(req.kwargs, :status_exception, true) && response.status >= 300 &&
-             !_is_redirect(response.status)
+        !_is_redirect(response.status)
     throws && throw(HTTP.StatusError(response))
     return response
 end
 
 _deliver(item::Exception, req) = throw(item)
 
-function (fake::FakeHTTP)(method, url, headers=Pair{String,String}[], body=UInt8[];
-                          query=nothing, kwargs...)
-    req = RecordedRequest(string(method), string(url), _full_url(url, query),
-                          _headers(headers), _bytes(body), NamedTuple(kwargs))
+function (fake::FakeHTTP)(
+        method, url, headers = Pair{String, String}[], body = UInt8[];
+        query = nothing, kwargs...
+    )
+    req = RecordedRequest(
+        string(method), string(url), _full_url(url, query),
+        _headers(headers), _bytes(body), NamedTuple(kwargs)
+    )
     lock(fake.lock) do
         push!(fake.log, req)
     end
     item = _take!(fake, req)
-    item === nothing && throw(UnexpectedRequest(req.method, req.full_url,
-                                                "no queued response for this request"))
+    item === nothing && throw(
+        UnexpectedRequest(
+            req.method, req.full_url,
+            "no queued response for this request"
+        )
+    )
     # A function item runs outside the lock so it may do slow or concurrent work.
     item isa Function && (item = item(req))
     return _deliver(item, req)
@@ -237,9 +249,11 @@ Run `f(fake)` with the package's HTTP, sleep and clock handlers replaced by `fak
 Returns the value of `f`. Requests with no queued response throw
 `UnexpectedRequest`.
 """
-function with_fake(f::Function, fake::FakeHTTP=FakeHTTP())
-    DataRetrieval._with_handlers(; http=fake, sleep=s -> _record_sleep!(fake, s),
-                                 clock=() -> lock(() -> fake.clock, fake.lock)) do
+function with_fake(f::Function, fake::FakeHTTP = FakeHTTP())
+    return DataRetrieval._with_handlers(;
+        http = fake, sleep = s -> _record_sleep!(fake, s),
+        clock = () -> lock(() -> fake.clock, fake.lock)
+    ) do
         f(fake)
     end
 end
@@ -250,12 +264,12 @@ end
 A response to queue. `body` is a String or bytes. A JSON or CSV body needs no
 Content-Type unless the code under test reads it.
 """
-function reply(body=""; status::Integer=200, headers=Pair{String,String}[])
+function reply(body = ""; status::Integer = 200, headers = Pair{String, String}[])
     return HTTP.Response(status, _headers(headers), _bytes(body))
 end
 
 """A connection failure to queue, as HTTP.jl reports one."""
-connect_error(address::AbstractString="example.test:443", message::AbstractString="connection refused") =
+connect_error(address::AbstractString = "example.test:443", message::AbstractString = "connection refused") =
     HTTP.ConnectError(address, ErrorException(message))
 
 """The bytes of `test/fixtures/<name>`."""
@@ -284,13 +298,15 @@ function isolated_environment(f::Function)
     missing_config = joinpath(mktempdir(), "no-such-config.toml")
     saved_token = DataRetrieval._USGS_API_TOKEN_OVERRIDE[]
     DataRetrieval._USGS_API_TOKEN_OVERRIDE[] = nothing
-    try
-        withenv("API_USGS_PAT" => nothing,
-                "STAC_USGS_PAT" => nothing,
-                "API_USGS_CONCURRENT" => "1",
-                "API_USGS_RETRIES" => "0",
-                "API_USGS_STALL_TIMEOUT" => "0",
-                "DATARETRIEVAL_CONFIG" => missing_config) do
+    return try
+        withenv(
+            "API_USGS_PAT" => nothing,
+            "STAC_USGS_PAT" => nothing,
+            "API_USGS_CONCURRENT" => "1",
+            "API_USGS_RETRIES" => "0",
+            "API_USGS_STALL_TIMEOUT" => "0",
+            "DATARETRIEVAL_CONFIG" => missing_config
+        ) do
             f()
         end
     finally

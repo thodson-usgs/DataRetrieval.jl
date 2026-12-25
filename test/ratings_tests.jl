@@ -7,21 +7,24 @@ const STAC_SEARCH = "https://api.waterdata.usgs.gov/stac/v0/search"
 const GOOD_ASSET = "https://api.waterdata.usgs.gov/stac-files/ratings/USGS.01104475.exsa.rdb"
 const BAD_ASSET = "https://api.waterdata.usgs.gov/stac-files/ratings/USGS.99999999.exsa.rdb"
 
-feature(id, href; file_type="exsa") = Dict{String,Any}(
+feature(id, href; file_type = "exsa") = Dict{String, Any}(
     "id" => id, "properties" => Dict("file_type" => file_type),
-    "assets" => href === nothing ? Dict{String,Any}() :
-                Dict("data" => Dict("href" => href)))
+    "assets" => href === nothing ? Dict{String, Any}() :
+        Dict("data" => Dict("href" => href))
+)
 
-search_body(features...; links=Any[]) =
+search_body(features...; links = Any[]) =
     JSON.json(Dict("features" => collect(Any, features), "links" => links))
 
 stub_search() = search_body(feature("USGS-01104475.exsa.rdb", GOOD_ASSET))
 
-two_feature_search() = search_body(feature("USGS-99999999.exsa.rdb", BAD_ASSET),
-                                   feature("USGS-01104475.exsa.rdb", GOOD_ASSET))
+two_feature_search() = search_body(
+    feature("USGS-99999999.exsa.rdb", BAD_ASSET),
+    feature("USGS-01104475.exsa.rdb", GOOD_ASSET)
+)
 
 # Queue a catalog answer and the downloads that follow.
-queue_search!(fake, body) = queue!(fake, reply(body); match=STAC_SEARCH)
+queue_search!(fake, body) = queue!(fake, reply(body); match = STAC_SEARCH)
 
 function warnings_of(f)
     logs = Test.TestLogger()
@@ -35,11 +38,11 @@ end
     @testset "a search for one site and one type is filtered on the server" begin
         with_fake() do fake
             queue_search!(fake, stub_search())
-            queue!(fake, reply(BASIC_RDB); match=GOOD_ASSET)
-            out, meta = ratings(monitoring_location_id="USGS-01104475", file_type="exsa")
+            queue!(fake, reply(BASIC_RDB); match = GOOD_ASSET)
+            out, meta = ratings(monitoring_location_id = "USGS-01104475", file_type = "exsa")
             q = query_params(requests(fake)[1])
             @test q["filter"] ==
-                  "monitoring_location_id IN ('USGS-01104475') AND file_type = 'exsa'"
+                "monitoring_location_id IN ('USGS-01104475') AND file_type = 'exsa'"
             @test q["limit"] == "10000"
             @test meta isa Metadata
         end
@@ -48,26 +51,28 @@ end
     @testset "filter shapes" begin
         sent(; kwargs...) = with_fake() do fake
             queue_search!(fake, search_body())
-            ratings(; download_and_parse=false, kwargs...)
+            ratings(; download_and_parse = false, kwargs...)
             return query_params(only(requests(fake)))
         end
-        @test sent(monitoring_location_id=["USGS-A", "USGS-B"],
-                   file_type=["exsa", "base"])["filter"] ==
-              "monitoring_location_id IN ('USGS-A', 'USGS-B')"
-        @test sent(file_type="corr")["filter"] == "file_type = 'corr'"
+        @test sent(
+            monitoring_location_id = ["USGS-A", "USGS-B"],
+            file_type = ["exsa", "base"]
+        )["filter"] ==
+            "monitoring_location_id IN ('USGS-A', 'USGS-B')"
+        @test sent(file_type = "corr")["filter"] == "file_type = 'corr'"
         # No site and several types: nothing constrains the search.
-        @test !haskey(sent(file_type=["exsa", "corr"]), "filter")
-        @test sent(bbox=[-95.0, 40.0, -92.0, 42.0])["bbox"] == "-95.0,40.0,-92.0,42.0"
-        @test sent(limit=50_000_000)["limit"] == "10000"
+        @test !haskey(sent(file_type = ["exsa", "corr"]), "filter")
+        @test sent(bbox = [-95.0, 40.0, -92.0, 42.0])["bbox"] == "-95.0,40.0,-92.0,42.0"
+        @test sent(limit = 50_000_000)["limit"] == "10000"
     end
 
     @testset "an id with a quote is double-quoted, and one with both is refused" begin
         with_fake() do fake
             queue_search!(fake, search_body())
-            ratings(monitoring_location_id="USGS-x'-y", download_and_parse=false)
+            ratings(monitoring_location_id = "USGS-x'-y", download_and_parse = false)
             @test query_params(only(requests(fake)))["filter"] ==
-                  "monitoring_location_id IN (\"USGS-x'-y\") AND file_type = 'exsa'"
-            err = @test_throws ArgumentError ratings(monitoring_location_id="USGS-x'\"-y")
+                "monitoring_location_id IN (\"USGS-x'-y\") AND file_type = 'exsa'"
+            err = @test_throws ArgumentError ratings(monitoring_location_id = "USGS-x'\"-y")
             @test occursin("contains both", err.value.msg)
             @test occursin("\"AGENCY-ID\"", err.value.msg)
         end
@@ -75,24 +80,28 @@ end
 
     @testset "location ids must be AGENCY-ID strings" begin
         for bad in ("01104475", 1104475, ["USGS-1", 2], "USGS- 1")
-            @test_throws ArgumentError ratings(monitoring_location_id=bad)
+            @test_throws ArgumentError ratings(monitoring_location_id = bad)
         end
     end
 
     @testset "rejects an invalid file_type" begin
-        err = @test_throws ArgumentError ratings(monitoring_location_id="USGS-01104475",
-                                                 file_type="bogus")
+        err = @test_throws ArgumentError ratings(
+            monitoring_location_id = "USGS-01104475",
+            file_type = "bogus"
+        )
         @test occursin("Invalid file_type", err.value.msg)
         @test occursin("\"exsa\", \"base\", \"corr\"", err.value.msg)
-        @test_throws ArgumentError ratings(file_type=["exsa", "nope"])
+        @test_throws ArgumentError ratings(file_type = ["exsa", "nope"])
     end
 
     @testset "search is scoped to the ratings collection" begin
         # `/search` spans every collection, and a list of types sends no `file_type` filter.
         with_fake() do fake
             queue_search!(fake, search_body())
-            ratings(monitoring_location_id="USGS-01104475", file_type=["exsa", "corr"],
-                    download_and_parse=false)
+            ratings(
+                monitoring_location_id = "USGS-01104475", file_type = ["exsa", "corr"],
+                download_and_parse = false
+            )
             @test query_params(only(requests(fake)))["collections"] == "ratings"
         end
     end
@@ -100,8 +109,10 @@ end
     @testset "download_and_parse=false returns the features" begin
         with_fake() do fake
             queue_search!(fake, stub_search())
-            features, meta = ratings(monitoring_location_id="USGS-01104475",
-                                     download_and_parse=false)
+            features, meta = ratings(
+                monitoring_location_id = "USGS-01104475",
+                download_and_parse = false
+            )
             @test features isa Vector
             @test features[1]["id"] == "USGS-01104475.exsa.rdb"
             @test length(requests(fake)) == 1  # nothing was downloaded
@@ -112,8 +123,10 @@ end
     @testset "time" begin
         sent_time(time) = with_fake() do fake
             queue_search!(fake, search_body())
-            ratings(monitoring_location_id="USGS-01104475", time=time,
-                    download_and_parse=false)
+            ratings(
+                monitoring_location_id = "USGS-01104475", time = time,
+                download_and_parse = false
+            )
             return get(query_params(only(requests(fake))), "datetime", nothing)
         end
         # The STAC firewall rejects `../2026-04-29` with 403, so an open start is empty.
@@ -138,13 +151,15 @@ end
 
     @testset "rejects an unreadable time before any request" begin
         with_fake() do fake
-            err = @test_throws ArgumentError ratings(monitoring_location_id="USGS-01104475",
-                                                     time=["2026-04-29", "tomorrow"],
-                                                     download_and_parse=false)
+            err = @test_throws ArgumentError ratings(
+                monitoring_location_id = "USGS-01104475",
+                time = ["2026-04-29", "tomorrow"],
+                download_and_parse = false
+            )
             @test startswith(err.value.msg, "time could not be read as a date")
-            @test_throws ArgumentError ratings(time=["2026-13-45", nothing])
-            @test_throws ArgumentError ratings(time=1)
-            @test_throws ArgumentError ratings(time=["2026-04-01", "2026-04-02", "2026-04-03"])
+            @test_throws ArgumentError ratings(time = ["2026-13-45", nothing])
+            @test_throws ArgumentError ratings(time = 1)
+            @test_throws ArgumentError ratings(time = ["2026-04-01", "2026-04-02", "2026-04-03"])
             @test isempty(requests(fake))
         end
     end
@@ -153,7 +168,8 @@ end
         with_fake() do fake
             for bad in ("P7D", "PT36H", "2026-04-01/P7D", ["P7D", nothing], Day(7))
                 err = @test_throws ArgumentError ratings(
-                    monitoring_location_id="USGS-01104475", time=bad)
+                    monitoring_location_id = "USGS-01104475", time = bad
+                )
                 @test occursin(r"durations.*not supported|not a valid interval", err.value.msg)
             end
             @test isempty(requests(fake))
@@ -164,9 +180,11 @@ end
         mktempdir() do dir
             with_fake() do fake
                 queue_search!(fake, stub_search())
-                queue!(fake, reply(BASIC_RDB); match=GOOD_ASSET)
-                out, _ = ratings(monitoring_location_id="USGS-01104475", file_type="exsa",
-                                 file_path=joinpath(dir, "made", "here"))
+                queue!(fake, reply(BASIC_RDB); match = GOOD_ASSET)
+                out, _ = ratings(
+                    monitoring_location_id = "USGS-01104475", file_type = "exsa",
+                    file_path = joinpath(dir, "made", "here")
+                )
                 df = out["USGS-01104475.exsa.rdb"]
                 @test df isa DataFrame
                 @test issubset(["INDEP", "DEP"], names(df))
@@ -179,8 +197,8 @@ end
     @testset "frames record the RDB comment and the source URL" begin
         with_fake() do fake
             queue_search!(fake, stub_search())
-            queue!(fake, reply(BASIC_RDB); match=GOOD_ASSET)
-            out, _ = ratings(monitoring_location_id="USGS-01104475")
+            queue!(fake, reply(BASIC_RDB); match = GOOD_ASSET)
+            out, _ = ratings(monitoring_location_id = "USGS-01104475")
             df = out["USGS-01104475.exsa.rdb"]
             @test metadata(df, "comment") == ["# header line one", "# header line two"]
             @test metadata(df, "url") == GOOD_ASSET
@@ -188,8 +206,8 @@ end
         # A signed address shows no signature.
         with_fake() do fake
             queue_search!(fake, search_body(feature("USGS-01104475.exsa.rdb", GOOD_ASSET * "?sig=secret")))
-            queue!(fake, reply(BASIC_RDB); match=GOOD_ASSET)
-            out, _ = ratings(monitoring_location_id="USGS-01104475")
+            queue!(fake, reply(BASIC_RDB); match = GOOD_ASSET)
+            out, _ = ratings(monitoring_location_id = "USGS-01104475")
             @test metadata(out["USGS-01104475.exsa.rdb"], "url") == GOOD_ASSET * "?sig=***"
         end
     end
@@ -200,8 +218,8 @@ end
         mktempdir() do dir
             with_fake() do fake
                 queue_search!(fake, stub_search())
-                queue!(fake, reply(body); match=GOOD_ASSET)
-                out, _ = ratings(monitoring_location_id="USGS-01104475", file_path=dir)
+                queue!(fake, reply(body); match = GOOD_ASSET)
+                out, _ = ratings(monitoring_location_id = "USGS-01104475", file_path = dir)
                 @test haskey(out, "USGS-01104475.exsa.rdb")
                 @test read(joinpath(dir, "USGS-01104475.exsa.rdb")) == codeunits(body)
             end
@@ -210,14 +228,16 @@ end
 
     @testset "a list of types is filtered locally by the file_type property" begin
         host = "https://x.example"
-        body = search_body(feature("USGS-X.exsa.rdb", "$host/X.exsa.rdb"; file_type="exsa"),
-                           feature("USGS-X.base.rdb", "$host/X.base.rdb"; file_type="base"),
-                           feature("USGS-X.corr.rdb", "$host/X.corr.rdb"; file_type="corr"))
+        body = search_body(
+            feature("USGS-X.exsa.rdb", "$host/X.exsa.rdb"; file_type = "exsa"),
+            feature("USGS-X.base.rdb", "$host/X.base.rdb"; file_type = "base"),
+            feature("USGS-X.corr.rdb", "$host/X.corr.rdb"; file_type = "corr")
+        )
         with_fake() do fake
             queue_search!(fake, body)
-            queue!(fake, reply(BASIC_RDB); match="$host/X.exsa.rdb")
-            queue!(fake, reply(BASIC_RDB); match="$host/X.corr.rdb")
-            out, _ = ratings(monitoring_location_id="USGS-X", file_type=["exsa", "corr"])
+            queue!(fake, reply(BASIC_RDB); match = "$host/X.exsa.rdb")
+            queue!(fake, reply(BASIC_RDB); match = "$host/X.corr.rdb")
+            out, _ = ratings(monitoring_location_id = "USGS-X", file_type = ["exsa", "corr"])
             @test Set(keys(out)) == Set(["USGS-X.exsa.rdb", "USGS-X.corr.rdb"])
             @test !haskey(query_params(requests(fake)[1]), "file_type")
             @test !occursin("file_type", query_params(requests(fake)[1])["filter"])
@@ -228,7 +248,7 @@ end
     @testset "a location with no rating is absent, without a warning" begin
         with_fake() do fake
             queue_search!(fake, search_body())
-            (out, _), warnings = warnings_of(() -> ratings(monitoring_location_id="USGS-1"))
+            (out, _), warnings = warnings_of(() -> ratings(monitoring_location_id = "USGS-1"))
             @test isempty(out)
             @test isempty(warnings)
         end
@@ -237,10 +257,10 @@ end
     @testset "a failed file is skipped with a warning and the rest are returned" begin
         with_fake() do fake
             queue_search!(fake, two_feature_search())
-            queue!(fake, reply("not found"; status=404); match=BAD_ASSET)
-            queue!(fake, reply(BASIC_RDB); match=GOOD_ASSET)
+            queue!(fake, reply("not found"; status = 404); match = BAD_ASSET)
+            queue!(fake, reply(BASIC_RDB); match = GOOD_ASSET)
             (out, _), warnings = warnings_of() do
-                ratings(monitoring_location_id=["USGS-99999999", "USGS-01104475"])
+                ratings(monitoring_location_id = ["USGS-99999999", "USGS-01104475"])
             end
             @test sort(collect(keys(out))) == ["USGS-01104475.exsa.rdb"]
             @test nrow(out["USGS-01104475.exsa.rdb"]) == 3
@@ -249,12 +269,14 @@ end
     end
 
     @testset "a feature without an asset warns and is skipped" begin
-        body = search_body(feature("USGS-99999999.exsa.rdb", nothing),
-                           feature("USGS-01104475.exsa.rdb", GOOD_ASSET))
+        body = search_body(
+            feature("USGS-99999999.exsa.rdb", nothing),
+            feature("USGS-01104475.exsa.rdb", GOOD_ASSET)
+        )
         with_fake() do fake
             queue_search!(fake, body)
-            queue!(fake, reply(BASIC_RDB); match=GOOD_ASSET)
-            (out, _), warnings = warnings_of(() -> ratings(monitoring_location_id="USGS-1"))
+            queue!(fake, reply(BASIC_RDB); match = GOOD_ASSET)
+            (out, _), warnings = warnings_of(() -> ratings(monitoring_location_id = "USGS-1"))
             @test collect(keys(out)) == ["USGS-01104475.exsa.rdb"]
             @test occursin("no download URL", only(warnings))
         end
@@ -263,18 +285,20 @@ end
     @testset "a file that is not RDB is skipped" begin
         with_fake() do fake
             queue_search!(fake, two_feature_search())
-            queue!(fake, reply("<html><body>Service Unavailable</body></html>"); match=BAD_ASSET)
-            queue!(fake, reply(BASIC_RDB); match=GOOD_ASSET)
-            (out, _), warnings = warnings_of(() -> ratings(monitoring_location_id="USGS-1"))
+            queue!(fake, reply("<html><body>Service Unavailable</body></html>"); match = BAD_ASSET)
+            queue!(fake, reply(BASIC_RDB); match = GOOD_ASSET)
+            (out, _), warnings = warnings_of(() -> ratings(monitoring_location_id = "USGS-1"))
             @test collect(keys(out)) == ["USGS-01104475.exsa.rdb"]
             @test occursin("USGS-99999999", only(warnings)) && occursin("HTML", only(warnings))
         end
         with_fake() do fake      # a page that says it is one
             queue_search!(fake, two_feature_search())
-            queue!(fake, reply("<html>maintenance</html>"; headers=["Content-Type" => "text/html"]);
-                   match=BAD_ASSET)
-            queue!(fake, reply(BASIC_RDB); match=GOOD_ASSET)
-            (out, _), warnings = warnings_of(() -> ratings(monitoring_location_id="USGS-1"))
+            queue!(
+                fake, reply("<html>maintenance</html>"; headers = ["Content-Type" => "text/html"]);
+                match = BAD_ASSET
+            )
+            queue!(fake, reply(BASIC_RDB); match = GOOD_ASSET)
+            (out, _), warnings = warnings_of(() -> ratings(monitoring_location_id = "USGS-1"))
             @test collect(keys(out)) == ["USGS-01104475.exsa.rdb"]
             @test occursin("USGS-99999999", only(warnings)) && occursin("web page", only(warnings))
         end
@@ -283,17 +307,23 @@ end
     @testset "a feature id that is not a file name is skipped, and nothing is written outside" begin
         mktempdir() do tmp
             outside = joinpath(tmp, "escaped.rdb")
-            for escape in ("../escaped.rdb", outside, "..", ".", "sub/x.rdb", "..\\escaped.rdb",
-                           "a\nb.rdb", "NUL.exsa.rdb", "x.rdb.", "x"^300)
-                body = search_body(feature(escape, BAD_ASSET),
-                                   feature("USGS-01104475.exsa.rdb", GOOD_ASSET))
+            for escape in (
+                    "../escaped.rdb", outside, "..", ".", "sub/x.rdb", "..\\escaped.rdb",
+                    "a\nb.rdb", "NUL.exsa.rdb", "x.rdb.", "x"^300,
+                )
+                body = search_body(
+                    feature(escape, BAD_ASSET),
+                    feature("USGS-01104475.exsa.rdb", GOOD_ASSET)
+                )
                 with_fake() do fake
                     queue_search!(fake, body)
-                    queue!(fake, reply(BASIC_RDB); match=BAD_ASSET)
-                    queue!(fake, reply(BASIC_RDB); match=GOOD_ASSET)
+                    queue!(fake, reply(BASIC_RDB); match = BAD_ASSET)
+                    queue!(fake, reply(BASIC_RDB); match = GOOD_ASSET)
                     (out, _), warnings = warnings_of() do
-                        ratings(monitoring_location_id="USGS-1",
-                                file_path=joinpath(tmp, "ratings"))
+                        ratings(
+                            monitoring_location_id = "USGS-1",
+                            file_path = joinpath(tmp, "ratings")
+                        )
                     end
                     @test collect(keys(out)) == ["USGS-01104475.exsa.rdb"]
                     @test occursin("ratings catalog. Retrying", only(warnings))
@@ -311,10 +341,10 @@ end
         for (status, kind) in ((429, QuotaExhausted), (503, ServiceInterrupted))
             with_fake() do fake
                 queue_search!(fake, stub_search())
-                queue!(fake, reply("slow down"; status=status); match=GOOD_ASSET, repeat=true)
+                queue!(fake, reply("slow down"; status = status); match = GOOD_ASSET, repeat = true)
                 (err, warnings) = warnings_of() do
                     try
-                        ratings(monitoring_location_id="USGS-01104475")
+                        ratings(monitoring_location_id = "USGS-01104475")
                     catch e
                         e
                     end
@@ -324,7 +354,7 @@ end
                 @test isempty(warnings)
                 # the search is not sent again, and the download now succeeds
                 empty!(fake.rules)
-                queue!(fake, reply(BASIC_RDB); match=GOOD_ASSET)
+                queue!(fake, reply(BASIC_RDB); match = GOOD_ASSET)
                 out, meta = resume!(err.call)
                 @test nrow(out["USGS-01104475.exsa.rdb"]) == 3
                 @test count(r -> startswith(r.full_url, STAC_SEARCH), requests(fake)) == 1
@@ -336,9 +366,13 @@ end
         with_fake() do fake
             links = ["https://x.example/A", "https://x.example/B"]
             queue_search!(fake, search_body((feature("$(last(l)).exsa.rdb", l) for l in links)...))
-            queue!(fake, reply(BASIC_RDB); match=links[1], repeat=true)
-            queue!(fake, reply("down"; status=503), reply(BASIC_RDB); match=links[2])
-            err = try ratings(monitoring_location_id="USGS-1") catch e e end
+            queue!(fake, reply(BASIC_RDB); match = links[1], repeat = true)
+            queue!(fake, reply("down"; status = 503), reply(BASIC_RDB); match = links[2])
+            err = try
+                ratings(monitoring_location_id = "USGS-1")
+            catch e
+                e
+            end
             @test err isa ServiceInterrupted && (err.completed, err.total) == (1, 2)
             out, _ = resume!(err.call)
             @test sort!(collect(keys(out))) == ["A.exsa.rdb", "B.exsa.rdb"]
@@ -349,9 +383,9 @@ end
     @testset "a rate-limited search is resumable" begin
         # (Python test_get_ratings_search_429_is_resumable)
         with_fake() do fake
-            queue!(fake, reply("slow down"; status=429); match=STAC_SEARCH, repeat=true)
+            queue!(fake, reply("slow down"; status = 429); match = STAC_SEARCH, repeat = true)
             err = try
-                ratings(monitoring_location_id="USGS-01104475", download_and_parse=false)
+                ratings(monitoring_location_id = "USGS-01104475", download_and_parse = false)
             catch e
                 e
             end
@@ -369,8 +403,10 @@ end
             write(blocker, "x")
             with_fake() do fake
                 queue_search!(fake, stub_search())
-                @test_throws Base.IOError ratings(monitoring_location_id="USGS-01104475",
-                                                 file_path=joinpath(blocker, "sub"))
+                @test_throws Base.IOError ratings(
+                    monitoring_location_id = "USGS-01104475",
+                    file_path = joinpath(blocker, "sub")
+                )
             end
         end
     end
@@ -378,22 +414,36 @@ end
     @testset "the catalog's next link is followed" begin
         with_fake() do fake
             next = "$STAC_SEARCH?page=2"
-            queue_search!(fake, search_body(feature("A.exsa.rdb", "https://x.example/A");
-                                            links=[Dict("rel" => "next", "href" => next)]))
-            queue!(fake, reply(search_body(feature("B.exsa.rdb", "https://x.example/B")));
-                   match="page=2")
-            features, _ = ratings(monitoring_location_id="USGS-1", download_and_parse=false)
+            queue_search!(
+                fake, search_body(
+                    feature("A.exsa.rdb", "https://x.example/A");
+                    links = [Dict("rel" => "next", "href" => next)]
+                )
+            )
+            queue!(
+                fake, reply(search_body(feature("B.exsa.rdb", "https://x.example/B")));
+                match = "page=2"
+            )
+            features, _ = ratings(monitoring_location_id = "USGS-1", download_and_parse = false)
             @test [f["id"] for f in features] == ["A.exsa.rdb", "B.exsa.rdb"]
         end
     end
 
     @testset "the catalog's next link must stay on the catalog host" begin
         with_fake() do fake
-            queue_search!(fake, search_body(feature("a", nothing);
-                                            links=[Dict("rel" => "next",
-                                                        "href" => "https://evil.example/page2")]))
+            queue_search!(
+                fake, search_body(
+                    feature("a", nothing);
+                    links = [
+                        Dict(
+                            "rel" => "next",
+                            "href" => "https://evil.example/page2"
+                        ),
+                    ]
+                )
+            )
             err = try
-                ratings(monitoring_location_id="USGS-X")
+                ratings(monitoring_location_id = "USGS-X")
             catch e
                 e
             end
@@ -405,12 +455,21 @@ end
 
     @testset "a next link loses embedded credentials" begin
         with_fake() do fake
-            queue!(fake, reply(search_body(;
-                links=[Dict("rel" => "next",
-                            "href" => "https://u:p@api.waterdata.usgs.gov/stac/v0/search?page=2")]));
-                   match=r"search\?collections")
-            queue!(fake, reply(search_body()); match="search?page=2")
-            out, _ = ratings(monitoring_location_id="USGS-X")
+            queue!(
+                fake, reply(
+                    search_body(;
+                        links = [
+                            Dict(
+                                "rel" => "next",
+                                "href" => "https://u:p@api.waterdata.usgs.gov/stac/v0/search?page=2"
+                            ),
+                        ]
+                    )
+                );
+                match = r"search\?collections"
+            )
+            queue!(fake, reply(search_body()); match = "search?page=2")
+            out, _ = ratings(monitoring_location_id = "USGS-X")
             @test isempty(out)
             followed = requests(fake)[2]
             @test followed.full_url == "$STAC_SEARCH?page=2"
@@ -423,8 +482,8 @@ end
             asset = "https://objects.example.org/ratings/site.rdb"
             with_fake() do fake
                 queue_search!(fake, search_body(feature("site.rdb", asset)))
-                queue!(fake, reply(BASIC_RDB); match=asset)
-                ratings(monitoring_location_id="USGS-1")
+                queue!(fake, reply(BASIC_RDB); match = asset)
+                ratings(monitoring_location_id = "USGS-1")
                 search, download = requests(fake)
                 @test header(search, "X-Api-Key") == "test-fake-token-abc123"
                 @test download.url == asset

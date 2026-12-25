@@ -44,11 +44,11 @@ const _RETRY = _GATEWAY_STATUSES
 
 # Every request this module makes is for the `:streamstats` adapter, so its table in the
 # configuration file and its `with_config` blocks apply.
-_custom_get(url; kwargs...) = _transport_get(url; adapter=:streamstats, kwargs...)
-_request(method, url; kwargs...) = _transport_request(method, url; adapter=:streamstats, kwargs...)
+_custom_get(url; kwargs...) = _transport_get(url; adapter = :streamstats, kwargs...)
+_request(method, url; kwargs...) = _transport_request(method, url; adapter = :streamstats, kwargs...)
 
 # The StreamStats base this call targets, which a `with_config` block may redirect.
-_base_url() = _configured_base_url(; adapter=:streamstats, default=STREAMSTATS_URL)
+_base_url() = _configured_base_url(; adapter = :streamstats, default = STREAMSTATS_URL)
 
 """
     StreamStatsResponseError(message)
@@ -89,9 +89,11 @@ end
 
 const _PARAMETER_FIELDS = ("code", "name", "description", "unit", "value", "msg")
 
-_empty_parameters() = DataFrame(code=String[], name=String[], description=String[],
-                                unit=String[], value=Union{Missing,Float64}[],
-                                msg=String[])
+_empty_parameters() = DataFrame(
+    code = String[], name = String[], description = String[],
+    unit = String[], value = Union{Missing, Float64}[],
+    msg = String[]
+)
 
 function Watershed(delineation::AbstractDict)
     wsresp = try
@@ -99,7 +101,7 @@ function Watershed(delineation::AbstractDict)
     catch
         nothing
     end
-    features = Dict{String,Any}()
+    features = Dict{String, Any}()
     try
         for group in wsresp["featurecollection"], item in group
             features[String(item["name"])] = item["feature"]
@@ -108,18 +110,23 @@ function Watershed(delineation::AbstractDict)
         empty!(features)
     end
     if !haskey(features, "globalwatershedpoint") || !haskey(features, "globalwatershed")
-        throw(ArgumentError(
-            "delineation is not an SS-Delineate response: it has no " *
-            "bcrequest.wsresp.featurecollection with the globalwatershedpoint and " *
-            "globalwatershed features. Pass the parsed JSON body of an SS-Delineate " *
-            "response."))
+        throw(
+            ArgumentError(
+                "delineation is not an SS-Delineate response: it has no " *
+                    "bcrequest.wsresp.featurecollection with the globalwatershedpoint and " *
+                    "globalwatershed features. Pass the parsed JSON body of an SS-Delineate " *
+                    "response."
+            )
+        )
     end
-    return Watershed(features["globalwatershedpoint"], features["globalwatershed"],
-                     _empty_parameters(), string(something(get(wsresp, "workspace_id", ""), "")))
+    return Watershed(
+        features["globalwatershedpoint"], features["globalwatershed"],
+        _empty_parameters(), string(something(get(wsresp, "workspace_id", ""), ""))
+    )
 end
 
 function Base.show(io::IO, w::Watershed)
-    print(io, "Watershed(", size(w.parameters, 1), " basin characteristics)")
+    return print(io, "Watershed(", size(w.parameters, 1), " basin characteristics)")
 end
 
 """
@@ -158,26 +165,38 @@ SS-Delineate finds the watershed and SS-Hydro computes the characteristics, in o
 each. The `Metadata` has the URL of the first, the time that both took and the headers of the
 last response.
 """
-function watershed(region::AbstractString, lon::Real, lat::Real; crs=4326,
-                   basin_characteristics=nothing)
-    _require_one_of(crs, _WGS84; name="crs",
-        remedy="SS-Delineate accepts only longitude and latitude, so reproject the " *
-               "point to EPSG:4326 and pass its longitude as lon and its latitude " *
-               "as lat.")
-    isempty(strip(region)) && throw(ArgumentError(
-        "region is required. Pass the StreamStats code of a state or regional " *
-        "study, such as \"NY\"."))
+function watershed(
+        region::AbstractString, lon::Real, lat::Real; crs = 4326,
+        basin_characteristics = nothing
+    )
+    _require_one_of(
+        crs, _WGS84; name = "crs",
+        remedy = "SS-Delineate accepts only longitude and latitude, so reproject the " *
+            "point to EPSG:4326 and pass its longitude as lon and its latitude " *
+            "as lat."
+    )
+    isempty(strip(region)) && throw(
+        ArgumentError(
+            "region is required. Pass the StreamStats code of a state or regional " *
+                "study, such as \"NY\"."
+        )
+    )
     (isfinite(lon) && -180 <= lon <= 180 && isfinite(lat) && -90 <= lat <= 90) ||
-        throw(ArgumentError(
+        throw(
+        ArgumentError(
             "lon and lat must be a longitude in [-180, 180] and a latitude in " *
-            "[-90, 90] (got lon=$lon, lat=$lat)."))
+                "[-90, 90] (got lon=$lon, lat=$lat)."
+        )
+    )
     labels = _bc_labels(basin_characteristics)
 
     reply = _delineate(region, lon, lat)
     delineation = _parse_json(reply)
-    unreadable() = _unreadable(reply; service="SS-Delineate",
-                               expected="delineation point and basin polygon",
-                               remedy="Retry later")
+    unreadable() = _unreadable(
+        reply; service = "SS-Delineate",
+        expected = "delineation point and basin polygon",
+        remedy = "Retry later"
+    )
     delineation isa AbstractDict || throw(unreadable())
     ws = try
         Watershed(delineation)
@@ -196,7 +215,8 @@ function watershed(region::AbstractString, lon::Real, lat::Real; crs=4326,
         @warn string(
             "SS-Hydro did not compute these basin characteristics, so their value is ",
             "missing: ", join(missing_codes, ", "), ". Check the codes against ",
-            _base_url(), "/ss-hydro/v1/basin-characteristics/", state, ".")
+            _base_url(), "/ss-hydro/v1/basin-characteristics/", state, "."
+        )
     end
     full = Watershed(ws.point, ws.polygon, parameters, ws.workspace_id)
     return full, Metadata(meta.url, meta.elapsed + hydro_meta.elapsed, hydro_meta.headers)
@@ -226,7 +246,7 @@ ws, _ = StreamStats.watershed("NY", -74.524, 43.939; basin_characteristics=false
 outline = StreamStats.basin(ws)
 ```
 """
-function basin(ws::Watershed; as_json::Bool=false)
+function basin(ws::Watershed; as_json::Bool = false)
     as_json && return ws.polygon
     fallback = _features_frame(ws.polygon)
     # The GeoDataFrames extension's converter takes any GeoJSON FeatureCollection.
@@ -234,8 +254,8 @@ function basin(ws::Watershed; as_json::Bool=false)
     ext === nothing || return ext._to_geodataframe(ws.polygon, fallback)
     if !_WARNED_GEODATAFRAMES[]
         @warn "GeoDataFrames.jl is not loaded, so the geometry column holds a GeoJSON " *
-              "object. To get a polygon with a CRS, add GeoDataFrames, run " *
-              "`using GeoDataFrames` and repeat the call."
+            "object. To get a polygon with a CRS, add GeoDataFrames, run " *
+            "`using GeoDataFrames` and repeat the call."
         _WARNED_GEODATAFRAMES[] = true
     end
     return fallback
@@ -245,11 +265,13 @@ const _WARNED_GEODATAFRAMES = Ref(false)
 
 function _features_frame(collection)
     features = get(collection, "features", Any[])
-    rows = [begin
-                row = Dict{Symbol,Any}(Symbol(k) => v for (k, v) in get(f, "properties", Dict()))
-                row[:geometry] = get(f, "geometry", missing)
-                row
-            end for f in features]
+    rows = [
+        begin
+            row = Dict{Symbol, Any}(Symbol(k) => v for (k, v) in get(f, "properties", Dict()))
+            row[:geometry] = get(f, "geometry", missing)
+            row
+        end for f in features
+    ]
     return isempty(rows) ? DataFrame() : DataFrame(rows)
 end
 
@@ -258,29 +280,38 @@ end
 # The transport reads the reason in an error body `{"detail": ...}` (`_json_error_detail`).
 
 function _delineate(region, lon, lat)
-    url = string(_base_url(), "/ss-delineate/v1/delineate/sshydro/",
-                 HTTP.escapeuri(String(region)))
-    return _custom_get(url; query_params=["lat" => lat, "lon" => lon],
-                       retry_statuses=_RETRY)
+    url = string(
+        _base_url(), "/ss-delineate/v1/delineate/sshydro/",
+        HTTP.escapeuri(String(region))
+    )
+    return _custom_get(
+        url; query_params = ["lat" => lat, "lon" => lon],
+        retry_statuses = _RETRY
+    )
 end
 
 # SS-Hydro reads the characteristics to compute from the whole SS-Delineate
 # response, whose `bcrequest.bcLabels` names them.
 function _calculate(delineation, labels)
-    body = Dict{String,Any}(string(k) => v for (k, v) in delineation)
-    body["bcrequest"] = Dict{String,Any}(string(k) => v for (k, v) in delineation["bcrequest"])
+    body = Dict{String, Any}(string(k) => v for (k, v) in delineation)
+    body["bcrequest"] = Dict{String, Any}(string(k) => v for (k, v) in delineation["bcrequest"])
     body["bcrequest"]["bcLabels"] = labels
-    return _request("POST", string(_base_url(), "/ss-hydro/v1/basin-characteristics/calculate");
-                    body=Vector{UInt8}(codeunits(JSON.json(body))),
-                    headers=["Content-Type" => "application/json"],
-                    retry_statuses=_RETRY)
+    return _request(
+        "POST", string(_base_url(), "/ss-hydro/v1/basin-characteristics/calculate");
+        body = Vector{UInt8}(codeunits(JSON.json(body))),
+        headers = ["Content-Type" => "application/json"],
+        retry_statuses = _RETRY
+    )
 end
 
 function _unreadable(reply; service, expected, remedy)
-    return StreamStatsResponseError(string(
-        service, " returned a response with no ", expected, " (URL: ", reply.url, "). ",
-        "The service may have changed its response. ", remedy,
-        ", and report the change at https://github.com/thodson-usgs/DataRetrieval.jl/issues."))
+    return StreamStatsResponseError(
+        string(
+            service, " returned a response with no ", expected, " (URL: ", reply.url, "). ",
+            "The service may have changed its response. ", remedy,
+            ", and report the change at https://github.com/thodson-usgs/DataRetrieval.jl/issues."
+        )
+    )
 end
 
 function _parse_json(reply)
@@ -296,24 +327,31 @@ end
 _bc_labels(::Nothing) = "*"
 _bc_labels(all::Bool) = all ? "*" : ""
 _bc_labels(codes::AbstractString) = _bc_labels(split(codes, ','))
-_bc_labels(codes::Union{AbstractVector,Tuple,AbstractSet}) =
+_bc_labels(codes::Union{AbstractVector, Tuple, AbstractSet}) =
     all(c -> c isa AbstractString, codes) ?
-        join(filter(!isempty, [strip(String(c)) for c in codes]), ";") :
-        _bad_labels(codes)
+    join(filter(!isempty, [strip(String(c)) for c in codes]), ";") :
+    _bad_labels(codes)
 _bc_labels(other) = _bad_labels(other)
-_bad_labels(given) = throw(ArgumentError(
-    "basin_characteristics must be nothing, a Bool, a comma-separated string or a " *
-    "collection of codes such as [\"DRNAREA\", \"FOREST\"] (got $(repr(given)))."))
+_bad_labels(given) = throw(
+    ArgumentError(
+        "basin_characteristics must be nothing, a Bool, a comma-separated string or a " *
+            "collection of codes such as [\"DRNAREA\", \"FOREST\"] (got $(repr(given)))."
+    )
+)
 
 # The characteristics SS-Hydro returned as a table, with -999 (not computed) as
 # `missing`, and a "CODE (reason)" entry for each one that is missing.
 function _read_characteristics(reply)
     items = _parse_json(reply)
     (items isa AbstractVector && all(i -> i isa AbstractDict, items)) ||
-        throw(_unreadable(reply; service="SS-Hydro",
-            expected="list of basin characteristics",
-            remedy="Call StreamStats.watershed with basin_characteristics=false to get " *
-                   "the watershed without them"))
+        throw(
+        _unreadable(
+            reply; service = "SS-Hydro",
+            expected = "list of basin characteristics",
+            remedy = "Call StreamStats.watershed with basin_characteristics=false to get " *
+                "the watershed without them"
+        )
+    )
     parameters = _empty_parameters()
     missing_codes = String[]
     for item in items
@@ -321,13 +359,19 @@ function _read_characteristics(reply)
         # -999 is SS-Hydro's mark for "not computed"; a value that is not a number
         # cannot be used either, so it is reported the same way.
         number = value isa Real && !(value isa Bool) && value != _NOT_COMPUTED ?
-                 Float64(value) : missing
-        ismissing(number) && push!(missing_codes,
-            string(get(item, "code", ""), " (", something(get(item, "msg", ""), ""), ")"))
-        push!(parameters, (code=string(get(item, "code", "")), name=string(get(item, "name", "")),
-                           description=string(get(item, "description", "")),
-                           unit=string(get(item, "unit", "")), value=number,
-                           msg=string(something(get(item, "msg", ""), ""))))
+            Float64(value) : missing
+        ismissing(number) && push!(
+            missing_codes,
+            string(get(item, "code", ""), " (", something(get(item, "msg", ""), ""), ")")
+        )
+        push!(
+            parameters, (
+                code = string(get(item, "code", "")), name = string(get(item, "name", "")),
+                description = string(get(item, "description", "")),
+                unit = string(get(item, "unit", "")), value = number,
+                msg = string(something(get(item, "msg", ""), "")),
+            )
+        )
     end
     return parameters, missing_codes
 end

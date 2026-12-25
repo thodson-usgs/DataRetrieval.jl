@@ -15,7 +15,7 @@ const _OPEN_BOUND = ".."
 const _DURATION_RE = r"^[Pp]T?\d"
 
 # A period of Dates, or a sum of them such as `Day(1) + Hour(12)`.
-const _AnyPeriod = Union{Period,Dates.CompoundPeriod}
+const _AnyPeriod = Union{Period, Dates.CompoundPeriod}
 
 _is_duration(x) = x isa _AnyPeriod || (x isa AbstractString && occursin(_DURATION_RE, x))
 
@@ -26,20 +26,30 @@ _is_duration(x) = x isa _AnyPeriod || (x isa AbstractString && occursin(_DURATIO
 # `Day(7) - Hour(1)`, and a fraction of a second are first reduced to the largest units,
 # after the quarters are made months, because `canonicalize` does not combine the two.
 function _iso_duration(period::_AnyPeriod)
-    whole = Dates.CompoundPeriod(Period[p isa Dates.Quarter ? Month(p) : p
-                                        for p in convert(Dates.CompoundPeriod, period).periods])
-    any(p -> p isa Union{Millisecond,Microsecond,Nanosecond} || Dates.value(p) < 0,
-        whole.periods) && (whole = Dates.canonicalize(whole))
+    whole = Dates.CompoundPeriod(
+        Period[
+            p isa Dates.Quarter ? Month(p) : p
+                for p in convert(Dates.CompoundPeriod, period).periods
+        ]
+    )
+    any(
+        p -> p isa Union{Millisecond, Microsecond, Nanosecond} || Dates.value(p) < 0,
+        whole.periods
+    ) && (whole = Dates.canonicalize(whole))
     parts = whole.periods
     (isempty(parts) || any(p -> Dates.value(p) < 0, parts)) && return nothing
-    number(T) = sum(p -> p isa T ? Dates.value(p) : 0, parts; init=0)
+    number(T) = sum(p -> p isa T ? Dates.value(p) : 0, parts; init = 0)
     written(n, letter) = n == 0 ? "" : string(n, letter)
-    date = string(written(number(Year), "Y"), written(number(Month), "M"),
-                  written(7 * number(Week) + number(Day), "D"))
+    date = string(
+        written(number(Year), "Y"), written(number(Month), "M"),
+        written(7 * number(Week) + number(Day), "D")
+    )
     nanoseconds = 10^6 * number(Millisecond) + 10^3 * number(Microsecond) + number(Nanosecond)
     seconds = string(number(Second), _decimals(nanoseconds, 9))
-    clock = string(written(number(Hour), "H"), written(number(Minute), "M"),
-                   seconds == "0" ? "" : seconds * "S")
+    clock = string(
+        written(number(Hour), "H"), written(number(Minute), "M"),
+        seconds == "0" ? "" : seconds * "S"
+    )
     return string("P", date, isempty(clock) ? "" : "T", clock)
 end
 
@@ -50,8 +60,11 @@ _decimals(n::Integer, digits::Integer) = n == 0 ? "" : "." * rstrip(lpad(n, digi
 _format_duration(x::AbstractString, ::AbstractString) = String(x)
 function _format_duration(x::_AnyPeriod, name::AbstractString)
     duration = _iso_duration(x)
-    duration === nothing && throw(ArgumentError(
-        "$name must be a positive period, such as Day(7) for the last seven days (got $x)."))
+    duration === nothing && throw(
+        ArgumentError(
+            "$name must be a positive period, such as Day(7) for the last seven days (got $x)."
+        )
+    )
     return duration
 end
 
@@ -108,18 +121,25 @@ _is_open_bound(x) = x === nothing || x === missing || x == "" || x == _OPEN_BOUN
 # One non-blank element as an instant. A `Date` is midnight of that day, and a `DateTime` is
 # UTC, as a string without an offset is. Anything else throws an `ArgumentError` naming `name`.
 _to_instant(x::DateTime, ::AbstractString) =
-    _Instant(DateTime(Dates.year(x), Dates.month(x), Dates.day(x), Dates.hour(x),
-                      Dates.minute(x), Dates.second(x)),
-             Dates.millisecond(x) * 1000)
+    _Instant(
+    DateTime(
+        Dates.year(x), Dates.month(x), Dates.day(x), Dates.hour(x),
+        Dates.minute(x), Dates.second(x)
+    ),
+    Dates.millisecond(x) * 1000
+)
 _to_instant(x::Date, ::AbstractString) = _Instant(DateTime(x), 0)
 _to_instant(x::_Instant, ::AbstractString) = x
 function _to_instant(x, name::AbstractString)
     parsed = x isa AbstractString ? _parse_instant(x) : nothing
-    parsed === nothing && throw(ArgumentError(
-        "$name could not be read as a date or datetime: $(repr(x)). " *
-        "Pass an ISO 8601 date or datetime, such as \"2024-01-01\" or " *
-        "\"2024-01-01T12:00:00Z\" (a Date or DateTime also works), and nothing for an " *
-        "open end of a range ([\"2024-01-01\", nothing])."))
+    parsed === nothing && throw(
+        ArgumentError(
+            "$name could not be read as a date or datetime: $(repr(x)). " *
+                "Pass an ISO 8601 date or datetime, such as \"2024-01-01\" or " *
+                "\"2024-01-01T12:00:00Z\" (a Date or DateTime also works), and nothing for an " *
+                "open end of a range ([\"2024-01-01\", nothing])."
+        )
+    )
     return parsed
 end
 
@@ -129,14 +149,16 @@ function _format_instant(x, date::Bool, name::AbstractString)
     _is_open_bound(x) && return _OPEN_BOUND
     t = _to_instant(x, name)
     date && return Dates.format(t.seconds, dateformat"yyyy-mm-dd")
-    return string(Dates.format(t.seconds, dateformat"yyyy-mm-dd\THH:MM:SS"),
-                  _decimals(t.micro, 6), "Z")
+    return string(
+        Dates.format(t.seconds, dateformat"yyyy-mm-dd\THH:MM:SS"),
+        _decimals(t.micro, 6), "Z"
+    )
 end
 
 # The elements of a date argument. A lone value is one element, a pair or a range is two, and
 # a vector or tuple is its elements.
 _date_items(x::Pair, ::AbstractString) = Any[first(x), last(x)]
-_date_items(x::Union{AbstractVector,Tuple}, ::AbstractString) = collect(Any, x)
+_date_items(x::Union{AbstractVector, Tuple}, ::AbstractString) = collect(Any, x)
 # A range of dates is its first day to the end of its last. As a vector, a range of two days
 # would be a start and an end, and leave out all but midnight of the second.
 function _date_items(x::AbstractRange{Date}, name::AbstractString)
@@ -146,26 +168,35 @@ function _date_items(x::AbstractRange{Date}, name::AbstractString)
 end
 _date_items(x::AbstractRange{<:TimeType}, name::AbstractString) =
     _refuse_range(name, "a range of $(eltype(x))s")
-_refuse_range(name::AbstractString, problem::AbstractString) = throw(ArgumentError(
-    "$name is $problem. For whole days, pass a range of Dates with a step of one day, such " *
-    "as Date(2024, 1, 1):Day(1):Date(2024, 1, 31). For any other span, pass a start and an " *
-    "end, such as [DateTime(2024, 1, 1, 6), DateTime(2024, 1, 2)]."))
+_refuse_range(name::AbstractString, problem::AbstractString) = throw(
+    ArgumentError(
+        "$name is $problem. For whole days, pass a range of Dates with a step of one day, such " *
+            "as Date(2024, 1, 1):Day(1):Date(2024, 1, 31). For any other span, pass a start and an " *
+            "end, such as [DateTime(2024, 1, 1, 6), DateTime(2024, 1, 2)]."
+    )
+)
 # Bytes are one (unreadable) value, not a vector of integers.
 _date_items(x::AbstractVector{UInt8}, ::AbstractString) = Any[x]
-_date_items(x::AbstractDict, name::AbstractString) = throw(ArgumentError(
-    "$name must be a date, a string, or a vector of them, not $(typeof(x))."))
+_date_items(x::AbstractDict, name::AbstractString) = throw(
+    ArgumentError(
+        "$name must be a date, a string, or a vector of them, not $(typeof(x))."
+    )
+)
 _date_items(x, ::AbstractString) = Any[x]
 
 # A "start/end" string as its two sides; each is then formatted as an element of a vector is,
 # so "2024-01-01T10:00:00/.." sends the same range as ["2024-01-01T10:00:00", nothing].
 # Neither side may be a duration: Water Data and NGWMN answer "2024-01-01/P7D" with 400.
 function _split_interval(interval::AbstractString, name::AbstractString)
-    sides = String.(strip.(split(interval, '/'; keepempty=true)))
+    sides = String.(strip.(split(interval, '/'; keepempty = true)))
     (length(sides) != 2 || any(_is_duration, sides)) &&
-        throw(ArgumentError(
+        throw(
+        ArgumentError(
             "$name is not a valid interval: $(repr(interval)). Pass a start and an end " *
-            "separated by a slash, such as \"2024-01-01/2024-12-31\", with .. for an open " *
-            "end (\"2024-01-01/..\"). Neither side can be a duration."))
+                "separated by a slash, such as \"2024-01-01/2024-12-31\", with .. for an open " *
+                "end (\"2024-01-01/..\"). Neither side can be a duration."
+        )
+    )
     return Any[sides[1], sides[2]]
 end
 
@@ -179,20 +210,26 @@ function _date_sides(input; name::AbstractString, durations::Bool)
         (items = _split_interval(items[1], name))
     all(_is_open_bound, items) && return nothing
     single = durations ? "an instant or a duration (\"2020-01-01\", Day(7))" :
-                         "an instant (\"2020-01-01\")"
-    length(items) > 2 && throw(ArgumentError(
-        "$name takes at most 2 values, got $(length(items)): $(repr(items)). " *
-        "Pass one value for $single, or two for a closed interval " *
-        "([\"2020-01-01\", \"2020-12-31\"])."))
+        "an instant (\"2020-01-01\")"
+    length(items) > 2 && throw(
+        ArgumentError(
+            "$name takes at most 2 values, got $(length(items)): $(repr(items)). " *
+                "Pass one value for $single, or two for a closed interval " *
+                "([\"2020-01-01\", \"2020-12-31\"])."
+        )
+    )
     return items
 end
 
 function _refuse_durations(items, name::AbstractString)
     i = findfirst(_is_duration, items)
     i === nothing && return nothing
-    throw(ArgumentError(
-        "$name is a duration ($(items[i])), and durations are not supported by this " *
-        "service. Provide a date or interval instead, such as [\"2024-01-01\", nothing]."))
+    throw(
+        ArgumentError(
+            "$name is a duration ($(items[i])), and durations are not supported by this " *
+                "service. Provide a date or interval instead, such as [\"2024-01-01\", nothing]."
+        )
+    )
 end
 
 """
@@ -221,9 +258,11 @@ not positive, or any other range of dates or times throws an `ArgumentError` tha
 with `name`, so the caller can correct the argument they passed. With `durations=false`, for
 a service that does not take them, so does a duration or a period.
 """
-function _format_api_dates(input; date::Bool=false, name::AbstractString="date input",
-                           durations::Bool=true, open_start::AbstractString=_OPEN_BOUND,
-                           start_excluded::Bool=false)
+function _format_api_dates(
+        input; date::Bool = false, name::AbstractString = "date input",
+        durations::Bool = true, open_start::AbstractString = _OPEN_BOUND,
+        start_excluded::Bool = false
+    )
     items = _date_sides(input; name, durations)
     items === nothing && return nothing
     length(items) == 1 && _is_duration(items[1]) && return _format_duration(items[1], name)

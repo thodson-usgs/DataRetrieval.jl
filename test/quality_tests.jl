@@ -8,7 +8,7 @@ import Aqua
 @testset "Quality" begin
     @testset "Aqua" begin
         # `undocumented_names` checks nothing before Julia 1.11.
-        Aqua.test_all(DataRetrieval; undocumented_names=true)
+        Aqua.test_all(DataRetrieval; undocumented_names = true)
     end
 
     # The names in the `@docs` blocks, each with the module its page or section sets.
@@ -34,8 +34,10 @@ import Aqua
     # `public` is part of the language from Julia 1.11.
     if VERSION >= v"1.11"
         @testset "the API reference and `public` name the same functions and types of a service" begin
-            declared = [string(nameof(mod), ".", name) for mod in service_modules()
-                        for name in names(mod) if name !== nameof(mod)]
+            declared = [
+                string(nameof(mod), ".", name) for mod in service_modules()
+                    for name in names(mod) if name !== nameof(mod)
+            ]
             @test symdiff(declared, filter(!startswith("."), listed)) == []
             # What `?` shows in the REPL.
             help(id) = string(Core.eval(Main, REPL.helpmode(devnull, id, DataRetrieval)))

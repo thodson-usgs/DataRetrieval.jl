@@ -52,8 +52,8 @@ the extra `headers` and the `body` (empty for a GET). The transport adds the def
 struct OgcRequest
     method::String
     url::String
-    query::Vector{Pair{String,String}}
-    headers::Vector{Pair{String,String}}
+    query::Vector{Pair{String, String}}
+    headers::Vector{Pair{String, String}}
     body::String
 end
 
@@ -80,13 +80,19 @@ _is_collection(x) = _is_list(x) || x isa AbstractSet
 function _normalize_str_iterable(value, name::AbstractString)
     value === nothing && return nothing
     value isa AbstractString && return String(value)
-    _is_collection(value) || throw(ArgumentError(
-        "$name must be a string or a vector of strings, not $(typeof(value)) " *
-        "(got $(repr(value)))."))
+    _is_collection(value) || throw(
+        ArgumentError(
+            "$name must be a string or a vector of strings, not $(typeof(value)) " *
+                "(got $(repr(value)))."
+        )
+    )
     out = String[]
     for v in value
-        v isa AbstractString || throw(ArgumentError(
-            "$name elements must be strings, not $(typeof(v)) (got $(repr(v)))."))
+        v isa AbstractString || throw(
+            ArgumentError(
+                "$name elements must be strings, not $(typeof(v)) (got $(repr(v)))."
+            )
+        )
         push!(out, String(v))
     end
     return out
@@ -114,8 +120,11 @@ function _check_monitoring_location_id(value)
     end
     normalized === nothing && return nothing
     for item in (normalized isa String ? (normalized,) : normalized)
-        occursin(_MONITORING_LOCATION_ID_RE, item) || throw(ArgumentError(
-            "Invalid monitoring_location_id: $(repr(item)). $_ID_EXAMPLE"))
+        occursin(_MONITORING_LOCATION_ID_RE, item) || throw(
+            ArgumentError(
+                "Invalid monitoring_location_id: $(repr(item)). $_ID_EXAMPLE"
+            )
+        )
     end
     return normalized
 end
@@ -158,18 +167,22 @@ name is refused, and each value is checked and normalized as `_normalize_arg` do
 `state_rule`, a `(to=, into=, reject=)` named tuple, resolves the unified `state` argument
 (a name, postal code or FIPS code) into the API parameter `into`; see `_apply_state`.
 """
-function _ogc_args(kwargs; exclude=(), no_normalize=(), json_arrays=(), state_rule=nothing)
+function _ogc_args(kwargs; exclude = (), no_normalize = (), json_arrays = (), state_rule = nothing)
     skip = Set(String.(exclude))
-    args = Pair{String,Any}[String(k) => v for (k, v) in pairs(kwargs)
-                            if v !== nothing && String(k) ∉ skip]
+    args = Pair{String, Any}[
+        String(k) => v for (k, v) in pairs(kwargs)
+            if v !== nothing && String(k) ∉ skip
+    ]
     _refuse_credential_keywords(first.(args))
     if state_rule !== nothing
-        args = _apply_state(args; to=state_rule.to, into=state_rule.into,
-                            reject=state_rule.reject)
+        args = _apply_state(
+            args; to = state_rule.to, into = state_rule.into,
+            reject = state_rule.reject
+        )
     end
     no_norm = union(_NO_NORMALIZE_PARAMS, Set(String.(no_normalize)))
     json_names = Set(String.(json_arrays))
-    prepared = Pair{String,Any}[]
+    prepared = Pair{String, Any}[]
     for (key, value) in args
         value = _normalize_arg(key, value, no_norm)
         # An empty list is dropped later, as for any filter.
@@ -181,25 +194,27 @@ end
 
 # ── Request building helpers ─────────────────────────────────────────────────
 
-function _lookup(args::AbstractVector{<:Pair}, key::AbstractString, default=nothing)
+function _lookup(args::AbstractVector{<:Pair}, key::AbstractString, default = nothing)
     i = findfirst(p -> first(p) == key, args)
     return i === nothing ? default : last(args[i])
 end
 
 _with_arg(args::AbstractVector{<:Pair}, key::AbstractString, value) =
-    vcat(Pair{String,Any}[p for p in args if first(p) != key], Pair{String,Any}[key => value])
+    vcat(Pair{String, Any}[p for p in args if first(p) != key], Pair{String, Any}[key => value])
 
 _drop_args(args::AbstractVector{<:Pair}, keys) =
-    Pair{String,Any}[p for p in args if first(p) ∉ keys]
+    Pair{String, Any}[p for p in args if first(p) ∉ keys]
 
 # The API keys every collection on `id`; callers name it after the collection
 # (`monitoring_location_id`, `daily_id`). Dropping an alias without moving its value to
 # `id` would send an unfiltered query. An explicit `id` wins, and a collection-scoped
 # name (`monitoring_locations_id`) wins over the function's own `id_name`.
-function _switch_arg_id(args::AbstractVector{<:Pair}, id_name::AbstractString,
-                        collection::AbstractString)
+function _switch_arg_id(
+        args::AbstractVector{<:Pair}, id_name::AbstractString,
+        collection::AbstractString
+    )
     collection_id = replace(collection, "-" => "_") * "_id"
-    out = Pair{String,Any}[p for p in args]
+    out = Pair{String, Any}[p for p in args]
     if _lookup(out, "id") === nothing
         for alias in (collection_id, id_name)
             value = _lookup(out, alias)
@@ -235,11 +250,14 @@ function _pop_json_filter(args::AbstractVector{<:Pair})
     catch
         nothing
     end
-    parsed isa AbstractDict || throw(ArgumentError(
-        "filter is not a CQL2 JSON object: $(repr(raw)). Pass one as a string, such as " *
-        "raw\"\"\"{\"op\": \"=\", \"args\": [{\"property\": \"approval_status\"}, " *
-        "\"Approved\"]}\"\"\", " *
-        "or pass filter_lang=\"cql-text\" with a text filter."))
+    parsed isa AbstractDict || throw(
+        ArgumentError(
+            "filter is not a CQL2 JSON object: $(repr(raw)). Pass one as a string, such as " *
+                "raw\"\"\"{\"op\": \"=\", \"args\": [{\"property\": \"approval_status\"}, " *
+                "\"Approved\"]}\"\"\", " *
+                "or pass filter_lang=\"cql-text\" with a text filter."
+        )
+    )
     return rest, parsed
 end
 
@@ -251,11 +269,13 @@ _join_get_value(v) = _is_list(v) ? join(string.(v), ',') : v
 # "match empty". With `use_cql2`, a list of more than one value is a predicate; every
 # other list is joined with commas into the URL.
 function _partition_request_params(args::AbstractVector{<:Pair}; use_cql2::Bool)
-    kept = Pair{String,Any}[p for p in args if !(_is_list(last(p)) && isempty(last(p)))]
+    kept = Pair{String, Any}[p for p in args if !(_is_list(last(p)) && isempty(last(p)))]
     is_predicate(p) = use_cql2 && _is_list(last(p)) && length(last(p)) > 1
-    predicates = Pair{String,Any}[p for p in kept if is_predicate(p)]
-    url_params = Pair{String,Any}[first(p) => _join_get_value(last(p))
-                                  for p in kept if !is_predicate(p)]
+    predicates = Pair{String, Any}[p for p in kept if is_predicate(p)]
+    url_params = Pair{String, Any}[
+        first(p) => _join_get_value(last(p))
+            for p in kept if !is_predicate(p)
+    ]
     return url_params, predicates
 end
 
@@ -273,8 +293,12 @@ end
 # parameter, and the caller's JSON filter. A filter with nothing to AND is sent as it is.
 function _cql2_body(predicates, json_filter)
     isempty(predicates) && json_filter !== nothing && return JSON.json(json_filter)
-    parts = String[string("{\"op\":\"in\",\"args\":[{\"property\":", JSON.json(key), "},",
-                          JSON.json(collect(values)), "]}") for (key, values) in predicates]
+    parts = String[
+        string(
+            "{\"op\":\"in\",\"args\":[{\"property\":", JSON.json(key), "},",
+            JSON.json(collect(values)), "]}"
+        ) for (key, values) in predicates
+    ]
     json_filter === nothing || push!(parts, JSON.json(json_filter))
     return string("{\"op\":\"and\",\"args\":[", join(parts, ","), "]}")
 end
@@ -296,8 +320,11 @@ end
 function _page_size(limit)
     limit === nothing && return _MAX_PAGE_SIZE
     n = limit isa AbstractString ? tryparse(Int, limit) : limit
-    n isa Integer && !(n isa Bool) && n >= 1 || throw(ArgumentError(
-        "limit must be a positive integer, such as 1000 (got $(repr(limit)))."))
+    n isa Integer && !(n isa Bool) && n >= 1 || throw(
+        ArgumentError(
+            "limit must be a positive integer, such as 1000 (got $(repr(limit)))."
+        )
+    )
     return min(Int(n), _MAX_PAGE_SIZE)
 end
 
@@ -315,32 +342,36 @@ dialect says lists are CQL2 (a POST), and is joined with commas otherwise (a GET
 a CQL text `filter` the lists are folded into the filter instead and the request stays a
 GET. A `filter_lang="cql-json"` filter is the POST body.
 """
-function _construct_api_request(collection::AbstractString, args::AbstractVector{<:Pair};
-                                base_url::AbstractString, dialect::OgcDialect=OgcDialect(),
-                                properties=nothing, bbox=nothing, limit=nothing,
-                                skip_geometry=nothing)
+function _construct_api_request(
+        collection::AbstractString, args::AbstractVector{<:Pair};
+        base_url::AbstractString, dialect::OgcDialect = OgcDialect(),
+        properties = nothing, bbox = nothing, limit = nothing,
+        skip_geometry = nothing
+    )
     url = _items_url(collection, base_url)
-    formatted = Pair{String,Any}[]
+    formatted = Pair{String, Any}[]
     for (key, value) in args
         if key in _DATE_RANGE_PARAMS
-            value = _format_api_dates(value; name=key,
-                date=collection in dialect.date_only_collections && key != "last_modified",
-                open_start=dialect.open_start, durations=dialect.durations,
-                start_excluded=dialect.start_excluded)
+            value = _format_api_dates(
+                value; name = key,
+                date = collection in dialect.date_only_collections && key != "last_modified",
+                open_start = dialect.open_start, durations = dialect.durations,
+                start_excluded = dialect.start_excluded
+            )
             value === nothing && continue
         end
         push!(formatted, key => value)
     end
     rest, json_filter = _pop_json_filter(formatted)
-    params, predicates = _partition_request_params(rest; use_cql2=dialect.lists_as_cql2)
+    params, predicates = _partition_request_params(rest; use_cql2 = dialect.lists_as_cql2)
     text_filter = _lookup(params, "filter")
     if !isempty(predicates) && text_filter !== nothing
         # The server ignores a POST body when the URL has a text filter.
         params = _with_arg(params, "filter", _and_in_clauses(predicates, text_filter))
-        predicates = Pair{String,Any}[]
+        predicates = Pair{String, Any}[]
     end
 
-    query = Pair{String,String}[]
+    query = Pair{String, String}[]
     for (key, value) in params
         key == "filter_lang" && (key = "filter-lang")
         push!(query, key => _query_value(value))
@@ -348,10 +379,12 @@ function _construct_api_request(collection::AbstractString, args::AbstractVector
     _shared_query!(query, properties, bbox, limit, skip_geometry)
 
     if !isempty(predicates) || json_filter !== nothing
-        return OgcRequest("POST", url, query, ["Content-Type" => _CQL2_JSON_TYPE],
-                          _cql2_body(predicates, json_filter))
+        return OgcRequest(
+            "POST", url, query, ["Content-Type" => _CQL2_JSON_TYPE],
+            _cql2_body(predicates, json_filter)
+        )
     end
-    return OgcRequest("GET", url, query, Pair{String,String}[], "")
+    return OgcRequest("GET", url, query, Pair{String, String}[], "")
 end
 
 """
@@ -361,12 +394,16 @@ end
 A POST request that sends `cql_body`, a CQL2 JSON string, as it is. The shared
 parameters go in the URL.
 """
-function _construct_cql_request(collection::AbstractString, cql_body::AbstractString;
-                                base_url::AbstractString, properties=nothing, bbox=nothing,
-                                limit=nothing, skip_geometry=nothing)
-    query = _shared_query!(Pair{String,String}[], properties, bbox, limit, skip_geometry)
-    return OgcRequest("POST", _items_url(collection, base_url), query,
-                      ["Content-Type" => _CQL2_JSON_TYPE], String(cql_body))
+function _construct_cql_request(
+        collection::AbstractString, cql_body::AbstractString;
+        base_url::AbstractString, properties = nothing, bbox = nothing,
+        limit = nothing, skip_geometry = nothing
+    )
+    query = _shared_query!(Pair{String, String}[], properties, bbox, limit, skip_geometry)
+    return OgcRequest(
+        "POST", _items_url(collection, base_url), query,
+        ["Content-Type" => _CQL2_JSON_TYPE], String(cql_body)
+    )
 end
 
 # The shared parameters, taken out of a function's arguments.
@@ -379,18 +416,25 @@ The request that sends `cql_body`, a CQL2 JSON string, as it is, with the shared
 parameters (`properties`, `bbox`, `limit`, `skip_geometry`) of the prepared `args` in
 the URL. Any other argument is not read: the body holds the query.
 """
-function _ogc_cql_request(collection::AbstractString, output_id::AbstractString,
-                          cql_body::AbstractString, args::AbstractVector{<:Pair};
-                          base_url::AbstractString)
+function _ogc_cql_request(
+        collection::AbstractString, output_id::AbstractString,
+        cql_body::AbstractString, args::AbstractVector{<:Pair};
+        base_url::AbstractString
+    )
     others = [first(p) for p in args if first(p) ∉ _SHARED_PARAMS]
-    isempty(others) || throw(ArgumentError(
-        "cql is the whole query, so $(join(others, ", ")) would be ignored. Remove " *
-        "$(length(others) == 1 ? "it" : "them") or put the condition in the CQL " *
-        "filter. Only $(join(_SHARED_PARAMS, ", ")) can accompany cql."))
+    isempty(others) || throw(
+        ArgumentError(
+            "cql is the whole query, so $(join(others, ", ")) would be ignored. Remove " *
+                "$(length(others) == 1 ? "it" : "them") or put the condition in the CQL " *
+                "filter. Only $(join(_SHARED_PARAMS, ", ")) can accompany cql."
+        )
+    )
     properties = _switch_properties_id(_lookup(args, "properties"), output_id, collection)
-    return _construct_cql_request(collection, cql_body; base_url, properties,
-                                  bbox=_lookup(args, "bbox"), limit=_lookup(args, "limit"),
-                                  skip_geometry=_lookup(args, "skip_geometry"))
+    return _construct_cql_request(
+        collection, cql_body; base_url, properties,
+        bbox = _lookup(args, "bbox"), limit = _lookup(args, "limit"),
+        skip_geometry = _lookup(args, "skip_geometry")
+    )
 end
 
 """
@@ -403,9 +447,11 @@ HTTP 400), a CQL text `filter` is checked for a comparison with an unquoted numb
 request is built by `_construct_api_request`. `extra_query` pairs are added to the URL as they
 are.
 """
-function _ogc_request(collection::AbstractString, output_id::AbstractString,
-                      args::AbstractVector{<:Pair}; base_url::AbstractString,
-                      dialect::OgcDialect=OgcDialect(), extra_query=())
+function _ogc_request(
+        collection::AbstractString, output_id::AbstractString,
+        args::AbstractVector{<:Pair}; base_url::AbstractString,
+        dialect::OgcDialect = OgcDialect(), extra_query = ()
+    )
     args = _switch_arg_id(args, output_id, collection)
     properties = _switch_properties_id(_lookup(args, "properties"), output_id, collection)
     shared = Dict(k => _lookup(args, k) for k in _SHARED_PARAMS)
@@ -416,9 +462,11 @@ function _ogc_request(collection::AbstractString, output_id::AbstractString,
     elseif filter isa AbstractString && _lookup(args, "filter_lang") in (nothing, "cql-text")
         _check_numeric_filter_pitfall(filter)
     end
-    req = _construct_api_request(collection, args; base_url, dialect, properties,
-                                 bbox=shared["bbox"], limit=shared["limit"],
-                                 skip_geometry=shared["skip_geometry"])
+    req = _construct_api_request(
+        collection, args; base_url, dialect, properties,
+        bbox = shared["bbox"], limit = shared["limit"],
+        skip_geometry = shared["skip_geometry"]
+    )
     return _with_extra_query(req, extra_query)
 end
 
@@ -427,7 +475,7 @@ end
 function _with_extra_query(req::OgcRequest, extra)
     isempty(extra) && return req
     names = Set(String(first(p)) for p in extra)
-    query = Pair{String,String}[p for p in req.query if first(p) ∉ names]
+    query = Pair{String, String}[p for p in req.query if first(p) ∉ names]
     append!(query, (String(k) => _query_value(v) for (k, v) in extra))
     return OgcRequest(req.method, req.url, query, req.headers, req.body)
 end

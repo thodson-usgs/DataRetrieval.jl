@@ -29,7 +29,7 @@ those of `Configuration(:ngwmn; ...)`, and the API key is the one that `WaterDat
 module NGWMN
 
 import .._ogc_args, .._ogc_request, .._result_mode, .._finalize_ogc, ..OgcDialect, ..OgcColumns,
-       .._refuse_credential_keywords, .._json_object, .._lookup
+    .._refuse_credential_keywords, .._json_object, .._lookup
 import .._plan_ogc, .._ogc_call, ..resume!, .._ngwmn_api_url
 import .._custom_get as _transport_get
 import ..@_public
@@ -38,7 +38,7 @@ import ..@_public
 
 # Every request this module makes is for the `:ngwmn` adapter, so its table in the
 # configuration file and its `with_config` blocks apply.
-_custom_get(url; kwargs...) = _transport_get(url; adapter=:ngwmn, kwargs...)
+_custom_get(url; kwargs...) = _transport_get(url; adapter = :ngwmn, kwargs...)
 
 # NGWMN reads a comma-joined GET value as a list, and its firewall rejects a text filter
 # that names a site, so a list is never folded into a CQL2 predicate. Its firewall also
@@ -46,16 +46,21 @@ _custom_get(url; kwargs...) = _transport_get(url; adapter=:ngwmn, kwargs...)
 # (`/2016-01-01`), which it treats as open. It answers a duration (`datetime=P7D`) with HTTP
 # 400. It leaves out a value at the exact start of an interval, which many are, because many
 # wells have one value a day, at midnight. It has no date-only collections.
-const OGC_DIALECT = OgcDialect(open_start="", durations=false, start_excluded=true)
+const OGC_DIALECT = OgcDialect(open_start = "", durations = false, start_excluded = true)
 
 # Water-level observations are timestamped by `sample_time` (Water Data uses `time`) and
 # report depths and levels in feet. The service sends its numbers as strings.
 const OGC_COLUMNS = OgcColumns(
-    time_cols=Set(["sample_time"]),
-    numerical_cols=Set(["water_depth_below_land_surface_ft",
-                        "water_level_above_site_datum_ft",
-                        "water_level_above_navd88_ft"]),
-    sort_cols=["sample_time", "monitoring_location_id"])
+    time_cols = Set(["sample_time"]),
+    numerical_cols = Set(
+        [
+            "water_depth_below_land_surface_ft",
+            "water_level_above_site_datum_ft",
+            "water_level_above_navd88_ft",
+        ]
+    ),
+    sort_cols = ["sample_time", "monitoring_location_id"]
+)
 
 # The service names the feature id `id`; there is no service-specific name as there is for
 # the Water Data collections.
@@ -66,22 +71,26 @@ const _OUTPUT_ID = "id"
 # asymmetry. A live test (`ngwmn_state_queryables_check`) fails if the API unifies them, and
 # the rule can then go.
 const _STATE_RULES = Dict(
-    "sites" => (to="name", into="state_name", reject=()),
-    "providers" => (to="postal", into="state", reject=()),
+    "sites" => (to = "name", into = "state_name", reject = ()),
+    "providers" => (to = "postal", into = "state", reject = ()),
 )
 
 # The filters that the functions take, from the queryables of each collection.
-const _SITE_FILTERS = ("monitoring_location_id", "agency_code", "monitoring_location_number",
+const _SITE_FILTERS = (
+    "monitoring_location_id", "agency_code", "monitoring_location_number",
     "altitude", "national_aquifer_code", "national_aquifer_description", "country_code",
     "country_name", "state", "county_name", "aquifer_name", "site_type", "aquifer_type_code",
     "qw_sys_name", "qw_sn_flag", "qw_baseline_flag", "qw_well_chars", "qw_well_type",
     "qw_well_purpose", "wl_sys_name", "wl_sn_flag", "wl_baseline_flag", "wl_well_chars",
-    "wl_well_type", "wl_well_purpose")
+    "wl_well_type", "wl_well_purpose",
+)
 
-const _WATER_LEVEL_FILTERS = ("monitoring_location_id", "monitoring_location_obs_number",
+const _WATER_LEVEL_FILTERS = (
+    "monitoring_location_id", "monitoring_location_obs_number",
     "sample_time", "data_provided_by", "water_depth_below_land_surface_ft",
     "water_level_above_site_datum_ft", "monitoring_location_vertical_datum",
-    "water_level_above_navd88_ft", "datetime")
+    "water_level_above_navd88_ft", "datetime",
+)
 
 # The collection each function queries, and the arguments it takes besides `properties`,
 # `limit`, `convert_type` and `ssl_check`, which every one takes.
@@ -89,57 +98,80 @@ const _COLLECTIONS = Dict(
     "sites" => (_SITE_FILTERS..., "skip_geometry", "bbox"),
     "waterLevelObs" => _WATER_LEVEL_FILTERS,
     "lithologyObs" => ("monitoring_location_id", "monitoring_location_obs_number"),
-    "constructionObs" => ("monitoring_location_id", "monitoring_location_obs_number",
-                          "material"),
+    "constructionObs" => (
+        "monitoring_location_id", "monitoring_location_obs_number",
+        "material",
+    ),
     "providers" => ("state", "agency_code", "organization_type"),
 )
 const _COMMON_ARGUMENTS = ("properties", "limit")
 
 # Refuse an argument the function does not take, before any request is sent. An argument whose
 # value is `nothing` is not given, so a wrapper can forward its optional arguments.
-function _check_ngwmn_arguments(collection::AbstractString, function_name::AbstractString,
-                                kwargs)
+function _check_ngwmn_arguments(
+        collection::AbstractString, function_name::AbstractString,
+        kwargs
+    )
     valid = (_COLLECTIONS[collection]..., _COMMON_ARGUMENTS...)
-    unknown = sort!(String[String(k) for (k, v) in pairs(kwargs)
-                           if v !== nothing && String(k) ∉ valid])
+    unknown = sort!(
+        String[
+            String(k) for (k, v) in pairs(kwargs)
+                if v !== nothing && String(k) ∉ valid
+        ]
+    )
     isempty(unknown) && return nothing
-    throw(ArgumentError(string(
-        "Unknown argument", length(unknown) == 1 ? " " : "s ", join(repr.(unknown), ", "),
-        " for NGWMN.", function_name, ". Valid arguments are: ", join(valid, ", "),
-        ", convert_type, ssl_check.")))
+    throw(
+        ArgumentError(
+            string(
+                "Unknown argument", length(unknown) == 1 ? " " : "s ", join(repr.(unknown), ", "),
+                " for NGWMN.", function_name, ". Valid arguments are: ", join(valid, ", "),
+                ", convert_type, ssl_check."
+            )
+        )
+    )
 end
 
 # The columns of an empty result, from the collection's schema.
 function _schema_columns(collection::AbstractString; ssl_check::Bool)
-    reply = _custom_get(string(_ngwmn_api_url(), "/collections/", collection, "/schema");
-                        ssl_check=ssl_check)
-    return collect(keys(get(_json_object(reply), "properties", Dict{String,Any}())))
+    reply = _custom_get(
+        string(_ngwmn_api_url(), "/collections/", collection, "/schema");
+        ssl_check = ssl_check
+    )
+    return collect(keys(get(_json_object(reply), "properties", Dict{String, Any}())))
 end
 
 # The one path every function goes through: check and prepare the arguments, fetch every page
 # (chunked, concurrent and resumable) and shape the result.
-function _ngwmn_get(collection::AbstractString, function_name::AbstractString;
-                    ssl_check=true, convert_type=true, kwargs...)
+function _ngwmn_get(
+        collection::AbstractString, function_name::AbstractString;
+        ssl_check = true, convert_type = true, kwargs...
+    )
     _refuse_credential_keywords(keys(kwargs))
     _check_ngwmn_arguments(collection, function_name, kwargs)
-    args = _ogc_args(kwargs; state_rule=get(_STATE_RULES, collection, nothing))
+    args = _ogc_args(kwargs; state_rule = get(_STATE_RULES, collection, nothing))
     # Read once, so a `resume!` outside a configuration block still reaches the same root.
     base = _ngwmn_api_url()
-    request(a) = _ogc_request(collection, _OUTPUT_ID, a; base_url=base, dialect=OGC_DIALECT)
-    plan = _plan_ogc(args, request; adapter=:ngwmn)
+    request(a) = _ogc_request(collection, _OUTPUT_ID, a; base_url = base, dialect = OGC_DIALECT)
+    plan = _plan_ogc(args, request; adapter = :ngwmn)
     skip_geometry = _lookup(args, "skip_geometry") === true
     properties = _lookup(args, "properties")
     function shape(joined)
         df, meta = joined
-        mode = _result_mode(spatial=collection == "sites", skip_geometry=skip_geometry)
-        return _finalize_ogc(df, meta; mode=mode, output_id=_OUTPUT_ID, collection=collection,
-                             properties=properties isa AbstractVector ? properties : nothing,
-                             columns=OGC_COLUMNS, convert_type=convert_type,
-                             schema=() -> _schema_columns(collection; ssl_check=ssl_check))
+        mode = _result_mode(spatial = collection == "sites", skip_geometry = skip_geometry)
+        return _finalize_ogc(
+            df, meta; mode = mode, output_id = _OUTPUT_ID, collection = collection,
+            properties = properties isa AbstractVector ? properties : nothing,
+            columns = OGC_COLUMNS, convert_type = convert_type,
+            schema = () -> _schema_columns(collection; ssl_check = ssl_check)
+        )
     end
-    return resume!(_ogc_call(plan, request, args; adapter=:ngwmn, service=collection,
-                             ssl_check=ssl_check, no_paging=false, max_rows=nothing,
-                             shape=shape))
+    return resume!(
+        _ogc_call(
+            plan, request, args; adapter = :ngwmn, service = collection,
+            ssl_check = ssl_check, no_paging = false, max_rows = nothing,
+            shape = shape
+        )
+    )
 end
 
 const _GETTER_ARGUMENTS = """

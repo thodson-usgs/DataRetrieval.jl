@@ -30,7 +30,7 @@ the text carries none).
 struct ParsedTime
     datetime::DateTime
     has_time::Bool
-    offset::Union{Nothing,Int}
+    offset::Union{Nothing, Int}
 end
 
 # The integer written by the `n` ASCII digits of `s` starting at `i`, or `nothing`.
@@ -169,7 +169,7 @@ _utc(p::ParsedTime) = p.offset === nothing ? p.datetime : p.datetime - Minute(p.
 
 # A value a service sends for "no value": absent, null, or an empty string.
 _is_blank(x) = x === missing || x === nothing || (x isa AbstractFloat && isnan(x)) ||
-               (x isa AbstractString && isempty(strip(x)))
+    (x isa AbstractString && isempty(strip(x)))
 
 _plural(n::Integer) = n == 1 ? "1 value" : "$n values"
 
@@ -188,7 +188,7 @@ Type the column `raw` (called `name`) as times, reading each value as ISO 8601.
   time is `missing` too, and a warning gives the count so it cannot be mistaken for a gap.
 """
 function _parse_times(raw::AbstractVector, name::AbstractString)
-    times = Vector{Union{Missing,DateTime}}(missing, length(raw))
+    times = Vector{Union{Missing, DateTime}}(missing, length(raw))
     present = with_offset = with_time = unreadable = 0
     for (k, x) in enumerate(raw)
         _is_blank(x) && continue
@@ -201,14 +201,16 @@ function _parse_times(raw::AbstractVector, name::AbstractString)
     end
     without_offset = present - with_offset
     if with_offset > 0 && without_offset > 0
-        @warn string("Read ", _plural(without_offset), " without a UTC offset in column '",
-                     name, "' as UTC, because other values in the column have an offset. ",
-                     "A local time read this way is wrong by its UTC offset. To inspect ",
-                     "the raw values, ", _RAW_VALUES_ADVICE)
+        @warn string(
+            "Read ", _plural(without_offset), " without a UTC offset in column '",
+            name, "' as UTC, because other values in the column have an offset. ",
+            "A local time read this way is wrong by its UTC offset. To inspect ",
+            "the raw values, ", _RAW_VALUES_ADVICE
+        )
     end
     unreadable > 0 && _warn_unparsed(unreadable, name, "datetimes")
     present > 0 && with_time == 0 &&
-        return Union{Missing,Date}[ismissing(t) ? missing : Date(t) for t in times]
+        return Union{Missing, Date}[ismissing(t) ? missing : Date(t) for t in times]
     return times
 end
 
@@ -217,8 +219,10 @@ const _RAW_VALUES_ADVICE =
     "repeat the call with convert_type=false, if the function has that argument."
 
 function _warn_unparsed(count::Integer, name::AbstractString, kind::AbstractString)
-    @warn string(_plural(count), " in column '", name, "' could not be parsed as ", kind,
-                 " and were set to missing. To inspect the raw values, ", _RAW_VALUES_ADVICE)
+    return @warn string(
+        _plural(count), " in column '", name, "' could not be parsed as ", kind,
+        " and were set to missing. To inspect the raw values, ", _RAW_VALUES_ADVICE
+    )
 end
 
 # ── Time zones ───────────────────────────────────────────────────────────────
@@ -279,12 +283,12 @@ const _ZONE_TABLE = """
 -0930 MART MIT"""
 
 # Zone abbreviation -> minutes east of UTC.
-const _ZONE_OFFSETS = let table = Dict{String,Int}()
-    for line in split(_ZONE_TABLE, '\n'; keepempty=false)
+const _ZONE_OFFSETS = let table = Dict{String, Int}()
+    for line in split(_ZONE_TABLE, '\n'; keepempty = false)
         fields = split(line)
         hhmm = fields[1]
         minutes = (hhmm[1] == '-' ? -1 : 1) *
-                  (60 * parse(Int, hhmm[2:3]) + parse(Int, hhmm[4:5]))
+            (60 * parse(Int, hhmm[2:3]) + parse(Int, hhmm[4:5]))
         for code in fields[2:end]
             table[String(code)] = minutes
         end
@@ -382,14 +386,15 @@ function _attach_datetime_columns(df::AbstractDataFrame)
         for (time_suffix, zone_suffix) in _TIME_ZONE_SUFFIXES
             time_col, zone_col = prefix * time_suffix, prefix * zone_suffix
             (time_col in taken && zone_col in taken) || continue
-            out[!, target] = Union{Missing,DateTime}[
-                _utc_datetime(d, t, z) for (d, t, z) in zip(df[!, col], df[!, time_col], df[!, zone_col])]
+            out[!, target] = Union{Missing, DateTime}[
+                _utc_datetime(d, t, z) for (d, t, z) in zip(df[!, col], df[!, time_col], df[!, zone_col])
+            ]
             push!(taken, target)
             break
         end
     end
     key = _datetime_sort_key(names(out))
-    key === nothing || sort!(out, key; alg=MergeSort)
+    key === nothing || sort!(out, key; alg = MergeSort)
     return out
 end
 
@@ -403,11 +408,13 @@ those rows and names the columns to check.
 """
 function _format_datetime(df::AbstractDataFrame, date_field, time_field, tz_field)
     out = copy(df)
-    out[!, "datetime"] = Union{Missing,DateTime}[
-        _utc_datetime(d, t, z) for (d, t, z) in zip(df[!, date_field], df[!, time_field], df[!, tz_field])]
+    out[!, "datetime"] = Union{Missing, DateTime}[
+        _utc_datetime(d, t, z) for (d, t, z) in zip(df[!, date_field], df[!, time_field], df[!, tz_field])
+    ]
     incomplete = count(ismissing, out.datetime)
     incomplete > 0 && @warn string(
         incomplete, " incomplete dates found; those rows are missing in 'datetime'. ",
-        "Check their '", date_field, "', '", time_field, "' and '", tz_field, "' values.")
+        "Check their '", date_field, "', '", time_field, "' and '", tz_field, "' values."
+    )
     return out
 end

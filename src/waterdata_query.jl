@@ -12,16 +12,23 @@ Throw an `ArgumentError` if any name in `given` is not in `valid`. The message n
 function and lists every valid argument. `renamed` maps an earlier name of an argument to
 its present one (`"usgs_p_code" => "usgs_pcode"`), which the message then gives.
 """
-function _reject_unknown_arguments(given, valid; function_name::AbstractString, renamed=())
+function _reject_unknown_arguments(given, valid; function_name::AbstractString, renamed = ())
     unknown = [String(g) for g in given if String(g) ∉ valid]
     isempty(unknown) && return nothing
     renames = Dict(renamed)
-    lines = [haskey(renames, name) ? string("`", name, "` is now `", renames[name], "`") :
-                                     string("`", name, "`")
-             for name in unknown]
-    throw(ArgumentError(string(
-        "Unknown argument ", join(lines, ", "), " for ", function_name, ". Valid arguments are: ",
-        join(valid, ", "), ".")))
+    lines = [
+        haskey(renames, name) ? string("`", name, "` is now `", renames[name], "`") :
+            string("`", name, "`")
+            for name in unknown
+    ]
+    throw(
+        ArgumentError(
+            string(
+                "Unknown argument ", join(lines, ", "), " for ", function_name, ". Valid arguments are: ",
+                join(valid, ", "), "."
+            )
+        )
+    )
 end
 
 """
@@ -32,9 +39,11 @@ a list sent as the parameter repeated once per element, in order, and an empty l
 dropped. `names` renames a parameter for the request (`"bbox" => "boundingBox"`), and a
 parameter named in `joined` (a bounding box) sends its list as one comma-joined value.
 """
-function _repeated_query_pairs(args::AbstractVector{<:Pair}; names=Dict{String,String}(),
-                               joined=())
-    pairs = Pair{String,String}[]
+function _repeated_query_pairs(
+        args::AbstractVector{<:Pair}; names = Dict{String, String}(),
+        joined = ()
+    )
+    pairs = Pair{String, String}[]
     for (key, value) in args
         name = get(names, key, key)
         if key in joined
