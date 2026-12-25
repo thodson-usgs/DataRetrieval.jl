@@ -584,6 +584,14 @@ const SMOKE_QUERIES = SmokeQuery[
         frame(OGC_MONITORING_COLUMNS..., "latest_daily_id")
     ),
     SmokeQuery(
+        WaterData.latest_field_measurements,
+        () -> WaterData.latest_field_measurements(monitoring_location_id = GAGE, limit = 10),
+        typed_frame(
+            OGC_MONITORING_COLUMNS..., "latest_field_measurement_id", "time_of_day";
+            types = ("value" => Float64, "time" => Date)
+        )
+    ),
+    SmokeQuery(
         WaterData.field_measurements,
         () -> WaterData.field_measurements(
             monitoring_location_id = GAGE,

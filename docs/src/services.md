@@ -41,6 +41,7 @@ error that names its replacement, if there is one; see [Upgrading](upgrading.md)
 | The most recent value of each series | [`WaterData.latest_daily`](@ref), [`WaterData.latest_continuous`](@ref) |
 | The continuous value nearest to each of several times | [`WaterData.nearest_continuous`](@ref) |
 | Measurements made during a site visit | [`WaterData.field_measurements`](@ref) |
+| The most recent of those measurements | [`WaterData.latest_field_measurements`](@ref) |
 | Channel width, area and velocity at a discharge measurement | [`WaterData.channel_measurements`](@ref) |
 | Annual peaks | [`WaterData.peaks`](@ref) |
 | Rating curves | [`WaterData.ratings`](@ref) |
@@ -57,7 +58,7 @@ error that names its replacement, if there is one; see [Upgrading](upgrading.md)
 | To get | Use |
 |:--- |:--- |
 | Daily and continuous water levels of USGS wells | [`WaterData.daily`](@ref), [`WaterData.continuous`](@ref) |
-| Water levels that USGS measured by hand | [`WaterData.field_measurements`](@ref) |
+| Water levels that USGS measured by hand | [`WaterData.field_measurements`](@ref), [`WaterData.latest_field_measurements`](@ref) |
 | Wells and water levels of many agencies | [`NGWMN.sites`](@ref), [`NGWMN.water_level`](@ref) |
 | Lithology and construction of a well | [`NGWMN.lithology`](@ref), [`NGWMN.well_construction`](@ref) |
 | The agencies that contribute | [`NGWMN.providers`](@ref) |

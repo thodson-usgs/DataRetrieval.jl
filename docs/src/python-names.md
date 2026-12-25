@@ -21,6 +21,7 @@ An empty cell means that the package has no function for it.
 | `read_waterdata_combined_meta` | `get_combined_metadata` | `combined_metadata` |
 | `read_waterdata_field_meta` | `get_field_measurements_metadata` | `field_metadata` |
 | `read_waterdata_field_measurements` | `get_field_measurements` | `field_measurements` |
+| `read_waterdata_latest_field_measurements` | `get_latest_field_measurements` (proposed) | `latest_field_measurements` |
 | `read_waterdata_channel` | `get_channel` | `channel_measurements` |
 | `read_waterdata_peaks` | `get_peaks` | `peaks` |
 | | `get_nearest_continuous` | `nearest_continuous` |

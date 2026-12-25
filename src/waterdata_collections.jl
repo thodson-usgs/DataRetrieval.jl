@@ -27,6 +27,7 @@ const _OUTPUT_ID_BY_COLLECTION = Dict{String, String}(
     "field-measurements-metadata" => "field_series_id",
     "latest-continuous" => "latest_continuous_id",
     "latest-daily" => "latest_daily_id",
+    "latest-field-measurements" => "latest_field_measurement_id",
     "monitoring-locations" => "monitoring_location_id",
     "peaks" => "peak_id",
     "time-series-metadata" => "time_series_id",
@@ -567,6 +568,26 @@ df, meta = WaterData.field_measurements(monitoring_location_id="USGS-42595708814
 $_GETTER_ARGUMENTS
 """
 field_measurements(; kwargs...) = _collection_get("field-measurements"; kwargs...)
+
+"""
+    latest_field_measurements(; ssl_check=true, kwargs...) -> (DataFrame, Metadata)
+
+Get the most recent field measurement of each series.
+
+A series is the measurements of one parameter at one location with one type of reading, so a location
+can have several rows for a parameter. A series that has ended keeps its last value, so look at
+`time`. The columns are those of [`field_measurements`](@ref) without `reading_type`, and with the
+id `latest_field_measurement_id`, which is not the id that the same measurement has there. The
+filters most used are `monitoring_location_id`, `parameter_code` and `state_name`.
+
+# Examples
+```julia
+df, meta = WaterData.latest_field_measurements(state_name="Rhode Island", parameter_code="72019")
+```
+
+$_GETTER_ARGUMENTS
+"""
+latest_field_measurements(; kwargs...) = _collection_get("latest-field-measurements"; kwargs...)
 
 """
     channel_measurements(; ssl_check=true, kwargs...) -> (DataFrame, Metadata)

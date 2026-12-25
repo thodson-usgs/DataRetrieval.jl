@@ -125,9 +125,9 @@ the [status of the services](https://doi-usgs.github.io/dataRetrieval/articles/S
 
 ## New functions and settings
 
-- **Time series and measurements:** [`WaterData.peaks`](@ref), [`WaterData.nearest_continuous`](@ref),
-  [`WaterData.ratings`](@ref), [`WaterData.time_series_methods`](@ref) and
-  [`WaterData.time_series_revisions`](@ref).
+- **Time series and measurements:** [`WaterData.latest_field_measurements`](@ref),
+  [`WaterData.peaks`](@ref), [`WaterData.nearest_continuous`](@ref), [`WaterData.ratings`](@ref),
+  [`WaterData.time_series_methods`](@ref) and [`WaterData.time_series_revisions`](@ref).
 - **More reference tables:** `countries` and the method and citation tables; see
   [`WaterData.reference_table`](@ref).
 - **Published files:** [`WaterData.bulk_daily`](@ref), [`WaterData.bulk_continuous`](@ref),

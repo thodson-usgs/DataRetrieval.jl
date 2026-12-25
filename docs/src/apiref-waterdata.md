@@ -30,6 +30,7 @@ nearest_continuous
 NearestResponseError
 NearestCall
 field_measurements
+latest_field_measurements
 channel_measurements
 peaks
 ratings

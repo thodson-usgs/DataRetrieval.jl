@@ -71,8 +71,8 @@ column, or set the new unit with `colmetadata!(df, :value, "unit", "m^3/s"; styl
   millisecond.
 - A column of dates, such as `time` in `daily`, holds `Date`s. A daily value is for a day at the
   location, not a day in UTC.
-- `field_measurements` and `peaks` give the date in `time` and the time of day, when it is known,
-  as text in `time_of_day`.
+- `field_measurements`, `latest_field_measurements` and `peaks` give the date in `time` and the time
+  of day, when it is known, as text in `time_of_day`.
 - If only some values of a column have an offset, the others are read as UTC, and a warning gives
   their number.
 

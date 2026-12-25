@@ -7,8 +7,8 @@ Get data from the [USGS Water Data APIs](https://api.waterdata.usgs.gov/).
   [`series_metadata`](@ref), [`field_metadata`](@ref)
 - Time series: [`daily`](@ref), [`continuous`](@ref), [`latest_daily`](@ref),
   [`latest_continuous`](@ref), [`nearest_continuous`](@ref)
-- Values measured in person: [`field_measurements`](@ref), [`channel_measurements`](@ref),
-  [`peaks`](@ref), [`ratings`](@ref)
+- Values measured in person: [`field_measurements`](@ref), [`latest_field_measurements`](@ref),
+  [`channel_measurements`](@ref), [`peaks`](@ref), [`ratings`](@ref)
 - Statistics: [`stats_por`](@ref), [`stats_date_range`](@ref)
 - Water-quality samples: [`samples`](@ref), [`samples_summary`](@ref), [`codes`](@ref)
 - Whole records, from published files: [`bulk_daily`](@ref), [`bulk_continuous`](@ref)
@@ -41,8 +41,8 @@ import ..@_public
 
 @_public daily, continuous, latest_daily, latest_continuous, monitoring_locations,
     series_metadata, combined_metadata, field_metadata, field_measurements,
-    channel_measurements, peaks, time_series_methods, time_series_revisions,
-    nearest_continuous, NearestCall, NearestResponseError
+    latest_field_measurements, channel_measurements, peaks, time_series_methods,
+    time_series_revisions, nearest_continuous, NearestCall, NearestResponseError
 @_public data, cql, queryables, reference_table, ogc_requests, ogc_params
 @_public samples, samples_summary, results, locations, activities, projects, organizations, codes
 @_public stats_por, stats_date_range, ratings, search_items
