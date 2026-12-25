@@ -67,8 +67,8 @@ plot!(p, year.time, year.value; color=:black, label="Daily mean")
 
 ## Months and years
 
-These dates touch four whole months and part of a fifth, two calendar years and two water years. The
-service returns each of them in full:
+The service returns the whole of each month, calendar year and water year that the dates touch. These dates
+touch five months, two calendar years and two water years:
 
 ```@example statistics
 means, _ = WaterData.stats_date_range(monitoring_location_id=site, parameter_code="00060",

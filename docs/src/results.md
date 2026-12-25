@@ -108,6 +108,6 @@ a copy, `deepcopy(df.geometry[1])`; see [Memory](chunking.md#Memory).
 
 ## Id columns
 
-The last column of a Water Data table is the service's id of the row, such as `daily_id`. The id of
-a daily or continuous value can change when the record is processed again, so do not store it as a
-permanent reference. Use `time_series_id` and `time` to join tables.
+The last column of most Water Data tables is the id that the service gives the row, such as `daily_id`. To
+join tables, use `monitoring_location_id`, `time_series_id` and `time`. `time_series_id` in `daily` or
+`continuous` is the same id as in `series_metadata`, which describes the series.
