@@ -142,7 +142,7 @@ cat_searches(fake) = [r for r in requests(fake) if startswith(r.url, CAT_SEARCH)
     @testset "a bad collection names the valid ones before any request" begin
         with_fake() do fake
             err = @test_throws ArgumentError search_items(["daily", "peaks"])
-            @test occursin(r"collection.*'daily', 'continuous', 'ratings'", err.value.msg)
+            @test occursin(r"collection.*\"daily\", \"continuous\", \"ratings\"", err.value.msg)
             @test isempty(requests(fake))
         end
     end

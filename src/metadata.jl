@@ -1,26 +1,25 @@
 """
     Metadata
 
-The second value every retrieval function returns, next to its `DataFrame`:
+A description of the request, which a function of a service returns after its result:
 
-- `url::String`: the request URL (for a paged result, the first page's). It never
-  carries credentials: the API key travels in a header, and any `user:password@`
-  is dropped.
-- `elapsed::Float64`: seconds the service took to answer, summed over every page.
-  Time spent waiting between retries is not counted.
-- `headers::Vector{Pair{String,String}}`: the response headers (for a paged
-  result, the last page's, so the rate-limit headers are current).
-- `comment::Union{Nothing,String}`: a note a service attaches to its result.
+- `url::String`: the request URL: the first page's for a result of several pages, and that of
+  the whole query for one that was split. It holds no credentials. A list of values can be in
+  the body of a Water Data request, which the URL does not show.
+- `elapsed::Float64`: the seconds the service took to answer, summed over the pages. Failed
+  attempts and the waits between them are not counted.
+- `headers::Vector{Pair{String,String}}`: the headers of the last page, or, for a query that was
+  split, of the reply with the least rate-limit quota left.
+- `comment::Union{Nothing,String}`: a note on the result. No service sets it, so it is
+  `nothing`.
 
-Read one header, whatever its capitalization, with
-`get(meta, "x-ratelimit-remaining", nothing)`; `meta["x-ratelimit-remaining"]`
-throws a `KeyError` when it is absent. `Metadata` replaces the `HTTP.Response`
-that earlier versions returned.
+`get(meta, "x-ratelimit-remaining", nothing)` returns one header, whatever its capitalization.
+`meta["x-ratelimit-remaining"]` throws a `KeyError` when there is none.
 
-The table has metadata of its own, which stays with it when rows or columns are
-selected. With DataFrames loaded, `metadata(df, "url")` is the same request URL. In a
-Water Data result `colmetadata(df, :value, "unit")` is the unit of the `value` column,
-such as `"ft^3/s"`, when every value has the same.
+The table has metadata of its own, which stays with it when rows or columns are selected. With
+DataFrames.jl loaded, `metadata(df, "url")` is the same URL. In a Water Data result,
+`colmetadata(df, :value, "unit")` is the unit of the `value` column, such as `"ft^3/s"`, when
+every value has the same.
 """
 struct Metadata
     url::String
@@ -56,7 +55,6 @@ function Base.getindex(m::Metadata, name::AbstractString)
     return value
 end
 
-# Shows the URL only: the headers and the rest are reachable by field.
 function Base.show(io::IO, m::Metadata)
     print(io, "Metadata(url=", m.url, ")")
 end

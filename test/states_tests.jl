@@ -28,7 +28,7 @@
             e = try to_state(bad) catch e e end
             @test e isa ArgumentError
             @test occursin("not a recognized US state", e.msg)
-            @test occursin("'55'", e.msg)   # names a form that works
+            @test occursin("\"55\"", e.msg)   # names a form that works
         end
     end
 
@@ -36,7 +36,7 @@
         e = try to_state("WI", "zipcode") catch e e end
         @test e isa ArgumentError
         @test occursin("Invalid to", e.msg)
-        @test occursin("'fips_us'", e.msg)
+        @test occursin("\"fips_us\"", e.msg)
     end
 
     @testset "to_state resolves a collection element by element" begin

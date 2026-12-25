@@ -238,7 +238,7 @@ end
         end
         @test_throws ArgumentError WQP.activities(dataProfile="narrowResult")
         err = try WQP.activities(dataProfile="narrowResult"); catch e; e end
-        @test occursin("Valid options are: 'activity', 'activityAll'", err.msg)
+        @test occursin("Valid options are: \"activity\", \"activityAll\"", err.msg)
         # A service with no profiles refuses one.
         err = try WQP.sites(dataProfile="x"); catch e; e end
         @test occursin("does not accept a dataProfile", err.msg)
@@ -312,9 +312,9 @@ end
                                             (false, "WQX3.0", _W._WQX3_SERVICES))
             err = try Logging.with_logger(quiet) do; WQP.url("unknown"; legacy=legacy) end catch e; e end
             @test err isa ArgumentError
-            @test startswith(err.msg, "Invalid service: 'unknown' for $profile. Valid options are: ")
+            @test startswith(err.msg, "Invalid service: \"unknown\" for $profile. Valid options are: ")
             # Every valid service is offered, in declaration order.
-            @test occursin(join(("'$s'" for s in services), ", "), err.msg)
+            @test occursin(join(repr.(services), ", "), err.msg)
         end
         @test WQP.url("Result"; legacy=false) == "https://www.waterqualitydata.us/wqx3/Result/search?"
         @test WQP.url("Organization"; legacy=false) ==

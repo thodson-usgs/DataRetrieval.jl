@@ -1,3 +1,30 @@
+"""
+    DataRetrieval
+
+Get water data from the web services of the U.S. Geological Survey (USGS) and its partners as
+`DataFrame`s. Each service has a module:
+
+- [`WaterData`](@ref): daily and continuous values, field measurements, peaks, rating curves,
+  statistics, water-quality samples and monitoring locations of USGS.
+- [`NGWMN`](@ref): groundwater levels, well construction and lithology of many agencies.
+- [`WQP`](@ref): water-quality results and sites of USGS, EPA and other agencies.
+- [`NLDI`](@ref): upstream basins, flowlines and the sites along them.
+- [`StreamStats`](@ref): the watershed above a point and its characteristics.
+- [`NWDC`](@ref): modeled water use.
+
+# Examples
+```julia
+using DataRetrieval
+
+df, meta = WaterData.daily(monitoring_location_id="USGS-01491000",
+                           parameter_code="00060", time="2024-01-01/2024-01-31")
+```
+
+`df` is a table with a row for each value, and `meta` describes the request (see
+[`Metadata`](@ref)). In the REPL, `?WaterData.daily` shows the arguments of this function.
+
+The documentation is at <https://thodson-usgs.github.io/DataRetrieval.jl/stable/>.
+"""
 module DataRetrieval
 
 import HTTP
@@ -40,10 +67,10 @@ export DataRetrievalError, HTTPError, HTTPStatusError, TransientError, RateLimit
        retry_after, isretryable, Metadata
 export resume!, partial_results, completed_chunks
 
-# Shared by every function in the NWIS stub.
+# What every function of the NWIS stub says.
 const _NWIS_REMOVED_MESSAGE =
     "USGS is retiring the legacy waterservices endpoints that DataRetrieval.NWIS " *
-    "called, so the module has been removed. To keep using NWIS while the " *
+    "called, so its functions have been removed. To keep using NWIS while the " *
     "endpoints remain online, pin the last " *
     "commit that includes it: " *
     "pkg> add https://github.com/DOI-USGS/DataRetrieval.jl.git" *

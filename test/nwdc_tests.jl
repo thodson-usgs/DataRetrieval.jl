@@ -125,7 +125,7 @@
             queue!(fake, reply("""{"detail": "Invalid model name: bad-model"}"""; status=400))
             e = nwdc_error(() -> NWDC.wateruse(model="bad-model", state="RI"))
             @test e isa HTTPStatusError && status_code(e) == 400
-            @test occursin("Invalid model name: bad-model. Valid models are: 'wu-public-supply-wd'", e.message)
+            @test occursin("Invalid model name: bad-model. Valid models are: \"wu-public-supply-wd\"", e.message)
         end
     end
 

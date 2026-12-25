@@ -1,4 +1,4 @@
-# Utility functions that are used in the package
+# The API key, the headers of a request, and the handlers that send it.
 
 # `@_public a, b` declares the names public without exporting them, as `public a, b` does. Their
 # help then has no warning that they may be internal. Julia 1.10 cannot parse `public`, and there
@@ -13,10 +13,11 @@ const _USGS_API_TOKEN_OVERRIDE = Ref{Union{Nothing,String}}(nothing)
 """
     set_token!(token::AbstractString)
 
-Set a USGS WaterData API token for this Julia session. The token is attached
-as the `X-Api-Key` header to HTTPS requests to `api.waterdata.usgs.gov` only,
-and takes precedence over the `API_USGS_PAT` environment variable and the file, and yields
-to a [`with_config`](@ref) block.
+Set the Water Data API key (`token`) for this Julia session. It is sent, as the `X-Api-Key`
+header, to `api.waterdata.usgs.gov` over HTTPS only.
+
+It outranks the environment variable `API_USGS_PAT` and the configuration file. An `api_key` in
+a [`with_config`](@ref) block outranks it. A blank `token` throws an `ArgumentError`.
 """
 function set_token!(token::AbstractString)
     token_str = strip(String(token))
@@ -28,8 +29,8 @@ end
 """
     clear_token!()
 
-Clear the session token set by `set_token!`. If `API_USGS_PAT` is
-present in the environment, requests will continue to use that value.
+Remove the key set with [`set_token!`](@ref). Requests then use the key of the environment
+variable `API_USGS_PAT` or of the configuration file, if there is one.
 """
 function clear_token!()
     _USGS_API_TOKEN_OVERRIDE[] = nothing
@@ -45,8 +46,7 @@ function _is_token_host(url)
            uri.port in ("", "443")
 end
 
-# Identifies this package to every service, matching python-dataretrieval's
-# "python-dataretrieval/<version>" so USGS can attribute traffic by client.
+# Identifies this package to every service, so USGS can attribute traffic by client.
 const _USER_AGENT = string("julia-dataretrieval/",
                            something(pkgversion(@__MODULE__), "version-unknown"))
 
@@ -87,7 +87,6 @@ function _default_headers(url)
     headers = ["User-Agent" => _USER_AGENT]
     _is_token_host(url) || return headers
 
-    # Water Data requests also carry the headers python-dataretrieval sends.
     push!(headers, "Accept" => "application/json", "lang" => "en-US")
     token = _key_for(url)
     if token !== nothing

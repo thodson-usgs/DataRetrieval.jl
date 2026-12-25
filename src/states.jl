@@ -1,9 +1,6 @@
 # US state, district and territory identifiers: full name, postal code and ANSI/FIPS
 # code, with conversion between them. Service-agnostic: it names no endpoint.
-#
-# Ported from python-dataretrieval's `codes/states.py`. Coverage is the 50 states,
-# the District of Columbia and the five US territories, each under its real ANSI/FIPS
-# code.
+# Ported from python-dataretrieval's `codes/states.py`.
 
 # (name, postal code, FIPS code). The names are as the Water Data and NGWMN
 # `state_name` fields write them.
@@ -77,26 +74,26 @@ const _FIPS_OF = Dict(n => f for (n, _, f) in _STATES)
 const _STATE_TARGETS = ("name", "postal", "fips", "fips_us")
 
 """
-    to_state(value, to="name")
+    to_state(value, to="name") -> Union{String,Vector{String}}
 
-Normalize a US state, district or territory identifier to a chosen representation.
+Convert the identifier of a US state, the District of Columbia or a US territory to the form
+`to`.
 
 `value` is a full name (`"Wisconsin"`), a two-letter postal code (`"WI"`), or an
 ANSI/FIPS code as a string or integer (`"55"` or `55`), optionally prefixed
-`US:` (`"US:55"`). The encodings do not overlap: a value prefixed `US:` or made of
-digits is a FIPS code, exactly two letters is a postal code, and anything else is a
-full name (any case). A vector or tuple of identifiers returns a vector, converted
-element by element.
+`US:` (`"US:55"`). A name or postal code can be in any case. For a vector or tuple of
+identifiers the result is a vector.
 
-`to` selects the output:
+`to` is one of
 
 - `"name"`: the full name, `"Wisconsin"`
 - `"postal"`: the upper-case postal code, `"WI"`
 - `"fips"`: the two-digit FIPS code, `"55"`
 - `"fips_us"`: `"US:"` and the FIPS code, `"US:55"`
 
-A value that is not recognized, such as a typo, throws an `ArgumentError`.
+A value that is not recognized throws an `ArgumentError`.
 
+# Examples
 ```julia
 to_state("wi")                    # "Wisconsin"
 to_state(["WI", "39"], "postal")  # ["WI", "OH"]
@@ -120,8 +117,8 @@ function _to_state_one(value, to::AbstractString)
     end
     name === nothing && throw(ArgumentError(
         "$(_render_option(value)) is not a recognized US state, district, or territory. " *
-        "Provide a full name ('Wisconsin'), a two-letter postal code ('WI'), or a " *
-        "two-digit ANSI/FIPS code ('55')."))
+        "Provide a full name (\"Wisconsin\"), a two-letter postal code (\"WI\"), or a " *
+        "two-digit ANSI/FIPS code (\"55\")."))
     to == "name" && return name
     to == "postal" && return _POSTAL_OF[name]
     to == "fips" && return _FIPS_OF[name]
@@ -137,7 +134,7 @@ API parameter `into`, as [`to_state`](@ref) converts it to `to`. Returns the new
 native state parameters that filter on the same thing: `state` with any of them
 throws, since the call would send both.
 
-An unrecognized `state` is re-raised naming the parameters in `reject`, and only those:
+The error for an unrecognized `state` names the parameters in `reject`, and only those:
 they are the arguments the caller's function accepts, so the fix can be followed as
 written. `into` is offered only when it is among them. An endpoint with an empty
 `reject` has no native name to offer, so the error ends at the unrecognized value.

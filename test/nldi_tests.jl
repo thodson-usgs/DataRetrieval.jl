@@ -207,7 +207,7 @@ nldi_requests(fake) = [r.full_url for r in requests(fake)]
         with_nldi() do fake
             msg = nldi_message(() -> NLDI.features_by_data_source("not_a_real_source"))
             @test occursin("Invalid data source", msg)
-            @test occursin("'not_a_real_source'", msg)
+            @test occursin("\"not_a_real_source\"", msg)
             @test length(requests(fake)) == 1   # the catalog only
         end
     end
@@ -239,7 +239,7 @@ end
         ((; lat=43.087, long=-89.509, feature_source="WQP"),
          "lat/long and feature_source cannot be combined", "one origin per call"),
         ((; comid=13294314), "navigation_mode is required",
-         "Pass one of 'UM', 'DM', 'UT', 'DD'."),
+         "Pass one of \"UM\", \"DM\", \"UT\", \"DD\"."),
     ]
         with_nldi(; sources=false) do fake
             msg = nldi_message(() -> NLDI.features(; kwargs...))
@@ -254,7 +254,7 @@ end
         with_nldi() do fake
             NLDI._validate_data_source("WQP")
             msg = nldi_message(() -> NLDI._validate_data_source("not_a_real_source"))
-            @test occursin("Invalid data source: 'not_a_real_source'", msg)
+            @test occursin("Invalid data source: \"not_a_real_source\"", msg)
             @test length(requests(fake)) == 1
         end
     end
@@ -301,7 +301,7 @@ end
             NLDI.flowlines("dm"; comid=13294314)
             @test occursin("/navigation/DM/flowlines", last_request(fake).full_url)
         end
-        @test occursin("Invalid navigation_mode: 'BAD'",
+        @test occursin("Invalid navigation_mode: \"BAD\"",
                        nldi_message(() -> NLDI.flowlines("BAD"; comid=13294314)))
     end
 

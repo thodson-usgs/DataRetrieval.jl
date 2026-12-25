@@ -840,7 +840,7 @@ const _BEGIN_AND_END = ("combined-metadata", "field-measurements-metadata",
         # kept is the check on it, and that the body is the whole query.
         with_fake() do fake
             e = try WaterData.cql("not-a-collection", "a=1") catch e e end
-            @test e isa ArgumentError && occursin("Invalid collection: 'not-a-collection'", e.msg)
+            @test e isa ArgumentError && occursin("Invalid collection: \"not-a-collection\"", e.msg)
             e = try WaterData.cql("daily", "a=1"; parameter_code="00060") catch e e end
             @test e isa ArgumentError && occursin("parameter_code", e.msg)
             @test isempty(requests(fake))
@@ -926,7 +926,7 @@ const _BEGIN_AND_END = ("combined-metadata", "field-measurements-metadata",
         with_fake() do fake
             e = try WaterData.reference_table("agency-codez") catch e e end
             @test e isa ArgumentError
-            @test occursin("Invalid collection: 'agency-codez'", e.msg)
+            @test occursin("Invalid collection: \"agency-codez\"", e.msg)
             @test isempty(requests(fake))   # rejected before any request
         end
     end
