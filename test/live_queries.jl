@@ -108,15 +108,15 @@ requested_version_check(v) = v.collections > 0 ? nothing :
     "$(last(_split_version(v.url))) ogcapi this package requests has stopped serving."
 
 # Statistics has no root document, so probe it. `/statistics/vN` answers 404 even when vN
-# exists, so ask for `/docs`. A version beyond the one requested must not exist yet.
+# exists, so ask for `/openapi.json`. A version beyond the one requested must not exist yet.
 function statistics_version_call()
     url = DataRetrieval._statistics_api_url()
     root, current = _split_version(url)
     following = string("v", parse(Int, current[2:end]) + 1)
-    DataRetrieval._custom_get(string(url, "/docs"))   # raises if the version is gone
+    DataRetrieval._custom_get(string(url, "/openapi.json"))   # raises if the version is gone
     status = try
         DataRetrieval._custom_get(
-            string(root, following, "/docs"),
+            string(root, following, "/openapi.json"),
             retry_statuses = Set{Int}()
         ).status
     catch e
@@ -127,7 +127,7 @@ function statistics_version_call()
 end
 
 statistics_version_check(v) = v.status == 404 ? nothing :
-    "the statistics service now responds to $(v.following)/docs with HTTP $(v.status); " *
+    "the statistics service now responds to $(v.following)/openapi.json with HTTP $(v.status); " *
     "check whether the package should move to $(v.following)."
 
 # A StreamStats point must delineate a polygon basin and compute a positive drainage
