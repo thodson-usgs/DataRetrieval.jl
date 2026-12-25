@@ -104,7 +104,7 @@ function _nearest_page(rows; site=_NEAREST_SITE)
     # an id of its own for every row, as the service gives, or joining the pieces of a
     # split query would take the rows for repeats
     series(r) = length(r) > 4 ? r[5] : string("series-", length(r) > 2 ? r[3] : site)
-    features = [Dict("type" => "Feature", "id" => string(r[1], "/", series(r)),
+    features = [Dict("type" => "Feature", "id" => string(r[1], "/", r[2], "/", series(r)),
                      "geometry" => nothing,
                      "properties" => Dict("monitoring_location_id" => length(r) > 2 ? r[3] : site,
                                           "time_series_id" => series(r),
@@ -285,6 +285,11 @@ end
                       site=site, window="PT5M")
         @test df.time_series_id == ["a", "a", "b"]
         @test df.value == [-9.40, -9.41, 13.62]
+        # Rows without a series id are matched by location.
+        time = "2024-06-01T12:00:00Z"
+        rows = [(time, 1.0, "USGS-1", "ft", nothing), (time, 2.0, "USGS-2", "ft", nothing),
+                (time, 3.0, "USGS-2", "ft", "a")]
+        @test _nearest([time], rows; site=["USGS-1", "USGS-2"]).value == [1.0, 2.0, 3.0]
     end
 
     @testset "the match is made on the instant, whatever order the rows come in" begin

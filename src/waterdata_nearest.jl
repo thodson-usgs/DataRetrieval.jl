@@ -235,7 +235,8 @@ function (sel::NearestSelector)(df::AbstractDataFrame)
     series_order = Any[]
     for i in 1:nrow(df)
         ismissing(times[i]) && continue
-        series = df.time_series_id[i]
+        # The location separates rows whose series id is missing.
+        series = (df.monitoring_location_id[i], df.time_series_id[i])
         haskey(by_series, series) || (by_series[series] = Int[]; push!(series_order, series))
         push!(by_series[series], i)
     end
