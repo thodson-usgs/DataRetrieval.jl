@@ -320,6 +320,57 @@ end
         end
     end
 
+    @testset "a point takes no navigation argument" begin
+        # The service answers a point with the flowline there and ignores the rest, so an
+        # argument it cannot use is refused. `distance` is refused at its default value too.
+        point = (; lat = 43.087, long = -89.509)
+        for (extra, names) in [
+                ((; data_source = "nwissite", navigation_mode = "UM"), "data_source and navigation_mode"),
+                ((; navigation_mode = "UM"), "navigation_mode"),
+                ((; data_source = "nwissite"), "data_source"),
+                ((; distance = 50), "distance"),
+            ]
+            for call in (NLDI.features, NLDI.search)
+                with_nldi(; sources = false) do fake
+                    msg = nldi_message(() -> call(; point..., extra...))
+                    @test all(name -> occursin(name, msg), split(names, " and "))
+                    @test occursin("lat/long", msg) && occursin("cannot be combined", msg)
+                    @test occursin("pass its comid in place of lat and long", msg)
+                    @test isempty(requests(fake))
+                end
+            end
+        end
+        msg = nldi_message(() -> NLDI.features(; point..., stop_comid = 13294315))
+        @test occursin("stop_comid", msg)
+    end
+
+    @testset "search refuses a point beside another origin" begin
+        for extra in ((; comid = 13294314), (; feature_source = "WQP", feature_id = "USGS-054279485"))
+            with_nldi(; sources = false) do fake
+                msg = nldi_message(() -> NLDI.search(; lat = 43.087, long = -89.509, extra...))
+                @test occursin("cannot be combined", msg)
+                @test occursin("one origin per call", msg)
+                @test isempty(requests(fake))
+            end
+        end
+    end
+
+    @testset "the distance of a navigation is 50 km unless it is given" begin
+        origin = (; comid = 13294314, navigation_mode = "UM")
+        for (call, kwargs, path) in [
+                (NLDI.features, (; data_source = "WQP"), "WQP?distance=50"),
+                (NLDI.search, (; data_source = "WQP"), "WQP?distance=50"),
+                (NLDI.search, (; find = "flowlines"), "flowlines?distance=50"),
+                (NLDI.search, (; find = "flowlines", distance = 7), "flowlines?distance=7"),
+            ]
+            with_nldi() do fake
+                queue!(fake, nldi_fixture("nldi_get_flowlines_by_comid.json"); repeat = true)
+                call(; origin..., kwargs...)
+                @test occursin("/navigation/UM/$path", last_request(fake).full_url)
+            end
+        end
+    end
+
     @testset "data source is validated after the catalog is read" begin
         with_nldi() do fake
             NLDI._validate_data_source("WQP")

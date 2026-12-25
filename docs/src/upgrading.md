@@ -122,6 +122,9 @@ the [status of the services](https://doi-usgs.github.io/dataRetrieval/articles/S
   arguments against a fixed list instead.
 - **`NLDI` data source names are case-sensitive**, as the service lists them: `"WQP"`, not
   `"wqp"`. Any case used to be accepted.
+- **`NLDI.features` and `NLDI.search` refuse other arguments beside `lat` and `long`**, which find
+  the flowline at a point. They used to be ignored. To navigate from the point, pass the `comid`
+  of that flowline in a second call.
 
 ## New functions and settings
 
