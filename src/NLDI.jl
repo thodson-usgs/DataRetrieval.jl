@@ -1,7 +1,7 @@
 """
     module NLDI
 
-The Network Linked Data Index (NLDI): the flowlines of the hydrologic network, and the basins
+The Hydro Network-Linked Data Index (NLDI): the flowlines of the hydrologic network, and the basins
 and the registered features, such as streamgages, that are linked to it.
 
 - [`flowlines`](@ref): the flowlines upstream or downstream of a place.

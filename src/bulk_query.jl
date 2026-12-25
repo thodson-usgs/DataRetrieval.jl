@@ -1,11 +1,11 @@
-# One call of a bulk getter, its arguments checked once, and how each collection is published
+# One call of a bulk function, its arguments checked once, and how each collection is published
 # as files. Ported from python-dataretrieval's `waterdata/bulk/_query.py`. Included into
 # `WaterData`, after parquet.jl. No I/O.
 
 import .._date_sides, .._is_open_bound
 
 # How a collection is published as files, and how its API rows differ. Everything the bulk
-# getters do differently for `daily` and `continuous` is a field here, so no later step tests
+# functions do differently for `daily` and `continuous` is a field here, so no later step tests
 # the collection's name.
 Base.@kwdef struct _BulkLayout
     # `time` is a date in the files; otherwise it is a UTC timestamp.
@@ -46,7 +46,7 @@ const _LOCATION_FILTERS = (:state, Symbol.(_CATALOG_LOCATION_ARGUMENTS)...)
 const _CURRENT_WINDOW = Day(120)
 
 """
-One call of a bulk getter. `fixed` are its filters on columns that never change once a record
+One call of a bulk function. `fixed` are its filters on columns that never change once a record
 is written, and `revisable` those on columns that a revision can change, each `column =>
 accepted values`. `time` is the argument as given, and `start` and `stop` its inclusive
 bounds in UTC (whole days for `daily`), `nothing` for an open side. `now` is read once, so

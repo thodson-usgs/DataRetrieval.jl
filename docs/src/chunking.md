@@ -7,7 +7,7 @@ CurrentModule = DataRetrieval
 The Water Data service refuses a request of more than about 8,200 bytes of URL and body, which
 is a query of about 500 locations. The functions of `WaterData` for time series, measurements,
 locations and reference tables split a longer query, and so do those of `NGWMN`. The result is
-the one the unsplit query would give. `NWDC.wateruse` sends one request for each area of a list,
+the one the unsplit query would give. `NWDC.wateruse` sends one request for each area of a vector,
 and can be resumed in the same way.
 
 ```julia
@@ -25,7 +25,7 @@ df, meta = WaterData.daily(monitoring_location_id=sites, parameter_code="00060",
   under the service's limit).
 - A filter in CQL JSON (`filter_lang="cql-json"`) is not split, and [`WaterData.cql`](@ref)
   sends one request. If they are too long, the service refuses them. Any other query that cannot
-  be made to fit, even with one value of each list in a piece, throws [`Unchunkable`](@ref)
+  be made to fit, even with one value of each vector in a piece, throws [`Unchunkable`](@ref)
   before anything is sent.
 - The result has each row once (of the rows with the same `id` from two pieces, one is kept),
   the column types of one request, and the `Metadata` of the whole query: its URL, the elapsed
@@ -92,7 +92,7 @@ These functions can be resumed too, with some differences:
   *nearest rows* of the finished pieces. `resume!` returns the final nearest rows, not the
   continuous rows they were chosen from.
 - [`WaterData.search_items`](@ref) and [`WaterData.bulk_urls`](@ref) search the STAC catalog
-  once for each collection. The catalog refuses a URL over 2,094 characters, so a long list
+  once for each collection. The catalog refuses a URL over 2,094 characters, so a long vector
   of `monitoring_location_id` values is split into searches that each fit, and the searches
   are the pieces. A search that cannot be split to fit throws [`Unchunkable`](@ref) before
   any request. The tables of `e.partial` hold the catalog items in a column `feature`.
@@ -103,8 +103,8 @@ These functions can be resumed too, with some differences:
 - [`WaterData.bulk_daily`](@ref) and [`WaterData.bulk_continuous`](@ref) send several kinds of
   request, and every one is a piece: the catalog search, each file and each request to the API.
   `resume!` repeats no finished download. `e.partial` has the `(DataFrame, Metadata)` of each
-  *file* read so far, in which revisions are not yet applied. `target_chunks` does not apply to
-  them.
+  *file* read so far, in which revisions are not yet applied. `target_chunks` does not split
+  the files or the requests for their changes.
 
 ## Memory
 

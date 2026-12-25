@@ -85,7 +85,7 @@ const _WATER_LEVEL_FILTERS = ("monitoring_location_id", "monitoring_location_obs
     "water_level_above_site_datum_ft", "monitoring_location_vertical_datum",
     "water_level_above_navd88_ft", "datetime")
 
-# The collection each getter queries, and the arguments it takes besides `properties`,
+# The collection each function queries, and the arguments it takes besides `properties`,
 # `limit`, `convert_type` and `ssl_check`, which every one takes.
 const _COLLECTIONS = Dict(
     "sites" => (_SITE_FILTERS..., "skip_geometry", "bbox"),
@@ -97,7 +97,7 @@ const _COLLECTIONS = Dict(
 )
 const _COMMON_ARGUMENTS = ("properties", "limit")
 
-# Refuse an argument the getter does not take, before any request is sent. An argument whose
+# Refuse an argument the function does not take, before any request is sent. An argument whose
 # value is `nothing` is not given, so a wrapper can forward its optional arguments.
 function _check_ngwmn_arguments(collection::AbstractString, function_name::AbstractString,
                                 kwargs)
@@ -119,7 +119,7 @@ function _schema_columns(collection::AbstractString; ssl_check::Bool)
     return collect(keys(get(payload, "properties", Dict{String,Any}())))
 end
 
-# The one path every getter goes through: check and prepare the arguments, fetch every page
+# The one path every function goes through: check and prepare the arguments, fetch every page
 # (chunked, concurrent and resumable) and shape the result.
 function _ngwmn_get(collection::AbstractString, function_name::AbstractString;
                     ssl_check=true, convert_type=true, kwargs...)

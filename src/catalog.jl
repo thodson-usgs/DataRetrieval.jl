@@ -368,7 +368,7 @@ Each item is a GeoJSON Feature, an `AbstractDict` with the keys `"id"`, `"collec
 the same search for `"daily"` and `"continuous"` and returns a table with one row for each
 Parquet file.
 
-The items are in the order of `collection`, each of them once.
+The items are in the order of `collection`. An item that two searches both return is kept once.
 
 # Arguments
 - `collection`: `"daily"`, `"continuous"` or `"ratings"`, or a vector of them.

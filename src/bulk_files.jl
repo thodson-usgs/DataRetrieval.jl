@@ -170,7 +170,7 @@ function _with_remedy(fetch, remedy::AbstractString)
     end
 end
 
-# The call that does without the files, and what it must change: the API getters have no
+# The call that does without the files, and what it must change: the API functions have no
 # `state` argument, one request of theirs covers `max_days` at most, and with `auto_routing`
 # they could read the files again.
 function _api_remedy(q::BulkQuery)

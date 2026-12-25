@@ -302,7 +302,7 @@ function _second_round(q::BulkQuery, locations, complete, starts)
                             without_file=[id for id in locations if !haskey(cutoffs, id)])
 end
 
-# ── The getters ──────────────────────────────────────────────────────────────
+# ── The functions ────────────────────────────────────────────────────────────
 
 const _BULK_ARGUMENTS = """
 - `monitoring_location_id`: ids of the form `"AGENCY-ID"`, e.g. `"USGS-02238500"`. The files

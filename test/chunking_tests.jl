@@ -89,7 +89,7 @@ flat(plan, key) = [a for chunk in plan.partitions[findfirst(ax -> ax.key == key,
                               limit=100)
               catch e e end
         @test err isa Unchunkable
-        @test occursin("smallest reducible", err.message)
+        @test occursin("one value of each vector", err.message)
     end
 
     @testset "three axes give the cartesian product, each combination once" begin

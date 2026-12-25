@@ -661,7 +661,7 @@ end
                 @test e isa QuotaExhausted
                 @test status_code(e) == 429 && isretryable(e)
                 @test occursin("429", e.message) && occursin("rate-limit window", e.message)
-                @test occursin("API token", e.cause.message)
+                @test occursin("API key", e.cause.message)
             end
             with_fake() do fake
                 queue!(fake, page(1, "$base?offset=1"), reply("upstream"; status=503))

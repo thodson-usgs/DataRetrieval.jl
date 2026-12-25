@@ -1,6 +1,6 @@
 module ParquetDuckDBExt
 
-# The Parquet reader of the bulk getters, with DuckDB.jl (docs/src/parquet-reader.md). It
+# The Parquet reader of the bulk functions, with DuckDB.jl (docs/src/parquet-reader.md). It
 # adds the one method of `WaterData._read_parquet_file`. Rules from that page:
 #   - every connection runs in UTC, or a `DateTime` bound is read in the local zone;
 #   - the connections share one in-memory database, because opening one takes longer than

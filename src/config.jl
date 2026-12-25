@@ -43,7 +43,7 @@ const SETTINGS = (:api_key, :stac_api_key, :concurrency, :retries, :progress,
 # The settings that hold a credential: never printed, and never scoped to a service.
 const KEY_SETTINGS = (:api_key, :stac_api_key)
 # Settings that name one service, so they have no package-wide value. The last two are here
-# because only Water Data publishes files that its getters can read.
+# because only Water Data publishes files that its functions can read.
 const ADAPTER_ONLY_SETTINGS = (:base_url, :api_version, :max_result_size, :auto_routing)
 # Adapter-only settings that only a block can set: a file that redirects the package
 # to another host is a supply-chain hazard, while a block keeps the redirect where a
@@ -92,7 +92,7 @@ const DEFAULT_CONCURRENCY = 32
 const DEFAULT_RETRIES = 4
 const DEFAULT_TARGET_CHUNKS = 1
 const DEFAULT_STALL_TIMEOUT = 60.0
-# The memory the rows of a bulk getter may take, in bytes.
+# The memory the rows of a bulk function may take, in bytes.
 const DEFAULT_MAX_RESULT_SIZE = 1_000_000_000
 # The value of `concurrency` and of `max_result_size` that sets no limit.
 const UNBOUNDED = "unbounded"
@@ -992,7 +992,7 @@ function _max_result_size(; adapter)
     return raw === nothing ? DEFAULT_MAX_RESULT_SIZE : _parse_max_result_size(raw, label)
 end
 
-# Whether an adapter's getters may answer a query from published files. Only code or the
+# Whether an adapter's functions may answer a query from published files. Only code or the
 # adapter's table can set it, both as a `Bool`, so any value resolved here parses.
 function _auto_routing(; adapter)
     raw, _, _ = _resolve(:auto_routing, adapter)
@@ -1134,7 +1134,7 @@ set, not the key. A bad value or a broken file is shown in the row that it affec
 throw.
 
 An *adapter* in the output is the part of the package for one service. `adapter overrides` lists
-only the values that differ from the rows above it.
+only the settings that come from another source than in the rows above it.
 
 ```
 $(_SHOW_SAMPLE)```

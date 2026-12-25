@@ -98,4 +98,5 @@ plot(df.time, df.value; legend=false,
 - [Data services](services.md) lists the functions by the data they return.
 - [Writing queries](queries.md) covers vectors, dates, columns and filters.
 - [Examples](examples/index.md) has a page for each kind of data.
-- In the REPL, `?WaterData.continuous` shows the arguments of a function.
+- In the REPL, `?WaterData.continuous` shows what a function does, and `??WaterData.continuous` its
+  arguments too.

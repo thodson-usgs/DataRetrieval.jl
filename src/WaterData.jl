@@ -18,7 +18,7 @@ module WaterData
 
 import HTTP
 import JSON
-import DataFrames: DataFrame, rename!, names, nrow, select, select!, Not
+import DataFrames: DataFrame, nrow, select, select!, Not
 import CSV
 using Dates
 

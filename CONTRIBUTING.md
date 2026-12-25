@@ -58,6 +58,19 @@ of its module and listed in the API reference, in `docs/src/apiref.md` or
 `docs/src/apiref-waterdata.md`. The offline suite fails on Julia 1.11 and later if the
 two differ.
 
+### Checks
+
+The `Checks` workflow reads the code without running the tests: JET looks for names and fields that do
+not exist, ExplicitImports for unused imports, and [typos](https://github.com/crate-ci/typos) for
+misspelled words. To run them:
+
+```sh
+julia .github/static.jl
+typos --config .github/typos.toml
+```
+
+A word that typos should accept goes in `.github/typos.toml`.
+
 ### Documentation
 
 The pages are in `docs/src`. To build them:

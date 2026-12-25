@@ -21,9 +21,9 @@ df, meta = WaterData.daily(monitoring_location_id="USGS-01491000",
 ```
 
 `df` is a table with a row for each value, and `meta` describes the request (see
-[`Metadata`](@ref)). In the REPL, `?WaterData.daily` shows the arguments of this function.
+[`Metadata`](@ref)). In the REPL, `??WaterData.daily` shows all the arguments of this function.
 
-The documentation is at <https://thodson-usgs.github.io/DataRetrieval.jl/stable/>.
+The documentation is at <https://thodson-usgs.github.io/DataRetrieval.jl/>.
 """
 module DataRetrieval
 

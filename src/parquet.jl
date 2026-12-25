@@ -1,4 +1,4 @@
-# Reading one Parquet file: the part of the bulk getters that needs a Parquet reader. The
+# Reading one Parquet file: the part of the bulk functions that needs a Parquet reader. The
 # reader is DuckDB.jl, loaded as the package extension `ParquetDuckDBExt`
 # (docs/src/parquet-reader.md). This file holds what does not need it: the description of
 # what to read, the shape of what comes back, the cutoff rule, and the check that tells a
@@ -37,7 +37,7 @@ struct _ParquetStats
     newest::_Instant
 end
 
-# One file as read: the rows that pass the filter, in the getter's column types, and the
+# One file as read: the rows that pass the filter, in the function's column types, and the
 # statistics of the whole file (`nothing` when it has no rows).
 struct _ParquetContents
     rows::DataFrame
