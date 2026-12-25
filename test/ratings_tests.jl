@@ -69,7 +69,7 @@ end
                   "monitoring_location_id IN (\"USGS-x'-y\") AND file_type = 'exsa'"
             err = @test_throws ArgumentError ratings(monitoring_location_id="USGS-x'\"-y")
             @test occursin("contains both", err.value.msg)
-            @test occursin("'AGENCY-ID'", err.value.msg)
+            @test occursin("\"AGENCY-ID\"", err.value.msg)
         end
     end
 

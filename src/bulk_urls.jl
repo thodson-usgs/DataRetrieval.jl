@@ -1,6 +1,5 @@
-# `bulk_urls`: the Water Data Parquet files indexed by the STAC catalog, ported from
-# python-dataretrieval's `waterdata.bulk.get_urls` (PR #479, with the location filters of
-# #481 and the shared search of #482).
+# `bulk_urls`: the Water Data Parquet files indexed by the STAC catalog. Ported from
+# python-dataretrieval's `waterdata.bulk.get_urls`. Included into `WaterData`, after catalog.jl.
 #
 # USGS publishes the `daily` and `continuous` collections a second way: as Parquet files,
 # one set per monitoring location, served from `<root>/stac-files/` and indexed by the STAC
@@ -9,7 +8,7 @@
 # files the better source for bulk downloads. The file host cannot be listed, so the catalog
 # is the only way to learn which files exist. `bulk_urls` searches it and lists one row per
 # file. It downloads nothing and needs no Parquet reader: the URLs go to whatever reads
-# Parquet over HTTP. This file is included into `WaterData`, after catalog.jl.
+# Parquet over HTTP.
 
 import .._is_blank, .._parse_iso8601, .._utc, .._warn_unparsed
 
@@ -99,31 +98,22 @@ end
 
 List the Parquet files that hold a Water Data collection, to read with any tool.
 
-Searches the Water Data STAC catalog and returns one row per Parquet file, with its URL and
-the time span the monitoring location covers. Nothing is downloaded, and no Parquet reader
-is needed. Select monitoring locations by `monitoring_location_id`, by name (`state`,
-`site_type_code` and the other location arguments) or with a CQL2 `filter`; the arguments
-are those of [`search_items`](@ref), which this function flattens to one row per file.
+The table has one row for each file and the columns `monitoring_location_id`, `asset`, `url`,
+`start_datetime` and `end_datetime`, sorted by location and asset. The last two are UTC
+`DateTime`s, the span of the location's records in the collection. Nothing is downloaded, and no
+Parquet reader is needed. To get the records themselves, use [`bulk_daily`](@ref) or
+[`bulk_continuous`](@ref).
 
-The files mirror the `daily` and `continuous` OGC collections. USGS recommends them for bulk
-downloads: every value for a state, or for a multi-year period. A file is rewritten at most
-once a night, so it lacks the newest observations and every revision since.
-
-`daily` has one file per monitoring location, with asset `"data"`. `continuous` splits each
-location in two: `"current"` holds about the last 150 days and `"historical"` everything
-older. A location may have only one of them. For `continuous`, the two files can both hold
-the same `(time_series_id, time)`: keep the row with the newest `last_modified`.
-
-The files are served from the same host as the API, and each download counts against the
-API key's hourly rate limit, like an API request. Send the key with each request as the
-`X-Api-Key` header, or the anonymous limit applies, and send it to `api.waterdata.usgs.gov`
-only. A second key, set as `stac_api_key` (`STAC_USGS_PAT`), keeps downloads from using the
-quota of `api_key`; see the configuration guide.
+`daily` has one file for each monitoring location, with the asset `"data"`. `continuous` has
+two: `"current"` holds about the last 150 days and `"historical"` everything older. A location
+may have only one of them, and both can hold the same `(time_series_id, time)`: keep the row
+with the newest `last_modified`. A file is rewritten at most once a night, so it lacks the
+newest observations and every revision since.
 
 # Arguments
 - `collection`: `"daily"` or `"continuous"`.
-- `monitoring_location_id`: one or more `"AGENCY-ID"` strings, e.g. `"USGS-01646500"`. If
-  omitted, the other arguments select the monitoring locations.
+- `monitoring_location_id`: one or more ids of the form `"AGENCY-ID"`, e.g. `"USGS-01646500"`.
+  If omitted, the other arguments select the monitoring locations.
 - `agency_code`, `state_code`, `state_name`, `county_code`, `county_name`,
   `site_type_code`, `site_type`, `hydrologic_unit_code`: a value or a vector of values,
   each matched exactly (not by prefix). To select every location inside a HUC8, pass
@@ -131,46 +121,51 @@ quota of `api_key`; see the configuration guide.
 - `state`: a name, postal code or FIPS code, sent as `state_code`. It cannot be combined
   with `state_code` or `state_name`.
 - `time`: keep only locations whose records overlap this interval: an instant, an interval
-  string (`"start/end"`, `".."` for an open side), a vector of two values with `nothing`
-  for an open side, or a range of days, such as `Date(2024, 1, 1):Day(1):Date(2024, 1, 31)`.
-  A value without an offset is UTC. Durations (`"P7D"`, `Day(7)`) are not supported.
-  This selects *files*; it does not trim the records inside them, so filter the rows when
-  you read them.
+  string (`"start/end"`, `".."` for an open side), two values with `nothing` for an open side,
+  such as `["2004-01-01", nothing]`, or a range of days, such as
+  `Date(2024, 1, 1):Day(1):Date(2024, 1, 31)`. A value without an offset is UTC. Durations
+  (`"P7D"`, `Day(7)`) are not supported. This selects *files*; it does not trim the records
+  inside them, so filter the rows when you read them.
 - `bbox`: `[xmin, ymin, xmax, ymax]` in longitude and latitude (EPSG:4326).
 - `filter`: a CQL2-text expression over the monitoring-location fields of
   [`monitoring_locations`](@ref), such as `"state_code = '39' AND site_type_code = 'ST'"`,
   joined to the other arguments by `AND`.
 - `limit`: the page size of the catalog search, at most 10000. Every page is fetched, so
   this does not cap the number of files returned.
-- `ssl_check`: verify the server's TLS certificate.
-
-# Returns
-`(files, metadata)`. `files` has one row per file and the columns `monitoring_location_id`,
-`asset` (`"data"`, `"current"` or `"historical"`), `url`, and `start_datetime` and
-`end_datetime`, UTC `DateTime`s for the span of the location's records in the collection. A
-search by `monitoring_location_id` that finds nothing returns the same columns with no rows.
-`metadata` describes the catalog search.
-
-# Failures
-Before any request, an `ArgumentError` for a `collection` other than `"daily"` or
-`"continuous"`, a duration or a non-date in `time`, a malformed `monitoring_location_id`, an
-unrecognized `state` or a value no CQL-text literal can hold; [`Unchunkable`](@ref) when the
-search cannot fit the catalog's 2,094-character URL limit, which a long list of
-`monitoring_location_id` values is split to meet. After the search, an `ArgumentError` when
-location arguments or a `filter` match no monitoring location with files, since a wrong value
-would otherwise read as an empty result. A transient failure raises a resumable
-[`FanOutInterrupted`](@ref DataRetrieval.FanOutInterrupted).
+- `ssl_check`: `false` skips the check of the server's TLS certificate.
 
 # Examples
 ```julia
-julia> files, _ = WaterData.bulk_urls("daily"; state="Ohio", site_type_code="ST",
-                                      time=["2004-01-01", nothing]);
+# the daily files of the streams of Ohio with records since 2004
+files, meta = WaterData.bulk_urls("daily"; state="Ohio", site_type_code="ST",
+                                  time=["2004-01-01", nothing])
+files.url[1]
+# "https://api.waterdata.usgs.gov/stac-files/daily/USGS-03086500/USGS-03086500.parquet"
 
-julia> files.url[1]
-"https://api.waterdata.usgs.gov/stac-files/daily/USGS-03085500/USGS-03085500.parquet"
-
-julia> files, _ = WaterData.bulk_urls("continuous"; monitoring_location_id="USGS-01646500")
+# both continuous files of one gage
+files, meta = WaterData.bulk_urls("continuous"; monitoring_location_id="USGS-01646500")
 ```
+
+# Extended help
+The files are served from the same host as the API, and each download counts against the hourly
+rate limit of the key it is sent. Send your key with each request as the `X-Api-Key` header, or
+the anonymous limit applies, and send it to `api.waterdata.usgs.gov` only. The catalog search is
+sent the key of the `stac_api_key` setting if there is one, and `api_key` otherwise.
+
+Thrown before any request:
+
+- `ArgumentError`: `collection` is not one of the two, `monitoring_location_id` is empty or
+  malformed, `state` is not recognized, `time` is a duration or not a date, or a value cannot
+  be written in CQL text.
+- [`Unchunkable`](@ref): the search cannot fit the catalog's 2,094-character URL limit. A long
+  vector of `monitoring_location_id` is split across searches that each fit.
+
+Thrown later:
+
+- `ArgumentError`: the location arguments or `filter` match no monitoring location with files. A
+  search by `monitoring_location_id` alone returns a table without rows instead.
+- [`FanOutInterrupted`](@ref DataRetrieval.FanOutInterrupted): a 429, a 5xx or a dropped
+  connection. `resume!(e.call)` finishes the search.
 """
 function bulk_urls(collection; monitoring_location_id=nothing, agency_code=nothing,
                    state=nothing, state_code=nothing, state_name=nothing,
