@@ -269,6 +269,15 @@ end
             @test collect(keys(out)) == ["USGS-01104475.exsa.rdb"]
             @test occursin("USGS-99999999", only(warnings)) && occursin("HTML", only(warnings))
         end
+        with_fake() do fake      # a page that says it is one
+            queue_search!(fake, two_feature_search())
+            queue!(fake, reply("<html>maintenance</html>"; headers=["Content-Type" => "text/html"]);
+                   match=BAD_ASSET)
+            queue!(fake, reply(BASIC_RDB); match=GOOD_ASSET)
+            (out, _), warnings = warnings_of(() -> ratings(monitoring_location_id="USGS-1"))
+            @test collect(keys(out)) == ["USGS-01104475.exsa.rdb"]
+            @test occursin("USGS-99999999", only(warnings)) && occursin("web page", only(warnings))
+        end
     end
 
     @testset "a feature id that is not a file name is skipped, and nothing is written outside" begin

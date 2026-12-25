@@ -245,8 +245,8 @@ end
             end
             @test all(ismissing, first(result).start_datetime)
             @test length(warnings) == 1 && occursin("1 value", only(warnings))
-            # The advice names something that exists: bulk_urls has no convert_type.
-            @test occursin("search_items", only(warnings)) && !occursin("convert_type", only(warnings))
+            # bulk_urls has no convert_type, so the advice does not assume one.
+            @test occursin("if the function has that argument", only(warnings))
         end
     end
 

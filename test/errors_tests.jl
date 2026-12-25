@@ -214,6 +214,16 @@ end
             @test length(requests(fake)) == 1
         end
     end
+    @testset "a schema that cannot be read, $name" for (name, call) in
+            ("NGWMN" => () -> NGWMN.sites(state="WI"), "WaterData" => () -> WaterData.daily(; site...))
+        for body in ("", "<html>", "[1, 2]")
+            with_fake() do fake
+                queue!(fake, reply(body); match="/schema")
+                queue!(fake, reply("{\"features\": [], \"links\": []}"))
+                @test_throws ResponseError call()
+            end
+        end
+    end
     documents = ["codes" => () -> WaterData.codes("states"),
                  "queryables" => () -> WaterData.queryables("daily"),
                  "ogc_params" => () -> WaterData.ogc_params("daily"),

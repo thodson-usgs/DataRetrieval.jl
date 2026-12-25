@@ -51,8 +51,7 @@ function _item_times(raw::AbstractVector, name::AbstractString)
         parsed = _parse_iso8601(string(x))
         parsed === nothing ? (unreadable += 1) : (out[k] = _utc(parsed))
     end
-    unreadable > 0 && _warn_unparsed(unreadable, name, "datetimes";
-                                    remedy="use search_items")
+    unreadable > 0 && _warn_unparsed(unreadable, name, "datetimes")
     return out
 end
 

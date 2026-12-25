@@ -324,8 +324,8 @@ _no_properties(properties) =
 
 `frame` when it has rows. For a result with none, the table it should have: a column for
 each of `properties`, or if there are none, for each property the collection's schema
-lists (`schema()` returns their names). `geometry` is left out unless `mode` includes it, and is
-then last, as in a result with rows, or where `properties` names it. Every column is empty and
+lists (`schema()` returns their names), with `id` last. `geometry` is left out unless `mode`
+includes it, and then follows them, as in a result with rows, or is where `properties` names it. Every column is empty and
 untyped; `convert_type` then types the time and number columns, as it does for a result with
 rows.
 """
@@ -335,7 +335,8 @@ function _deal_with_empty(frame::DataFrame, properties, collection::AbstractStri
     names_ = if !_no_properties(properties)
         String[string(p) for p in properties if p !== nothing && p !== missing]
     elseif schema !== nothing
-        filter!(!=("geometry"), String[string(p) for p in schema()])
+        listed = String[string(p) for p in schema()]
+        [filter(∉(("id", "geometry")), listed); filter(==("id"), listed)]
     else
         throw(ArgumentError("The $collection result is empty and names no columns: pass " *
                             "`properties`, or a `schema` that lists the collection's columns."))

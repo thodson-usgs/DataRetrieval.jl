@@ -243,7 +243,7 @@ function _pop_json_filter(args::AbstractVector{<:Pair})
     return rest, parsed
 end
 
-# A list of values as one URL value: joined with commas.
+# A list of values as one URL value: joined with commas. Text is sent as it is.
 _join_get_value(v) = _is_list(v) ? join(string.(v), ',') : v
 
 # Split the URL parameters from the multi-value predicates that go in a POST body.
@@ -283,15 +283,10 @@ _items_url(collection::AbstractString, base_url::AbstractString) =
     string(base_url, "/collections/", collection, "/items")
 
 # The query parameters every OGC request takes, after the caller's own.
-# A bounding box as the services take it: the numbers joined with commas. Text is sent as it is.
-_bbox_value(::Nothing) = nothing
-_bbox_value(bbox::AbstractString) = String(bbox)
-_bbox_value(bbox) = join(string.(bbox), ',')
-
 function _shared_query!(query, properties, bbox, limit, skip_geometry)
     skip_geometry === nothing || push!(query, "skipGeometry" => lowercase(string(skip_geometry)))
     push!(query, "limit" => string(_page_size(limit)))
-    bbox === nothing || isempty(bbox) || push!(query, "bbox" => _bbox_value(bbox))
+    bbox === nothing || isempty(bbox) || push!(query, "bbox" => _join_get_value(bbox))
     properties === nothing || isempty(properties) ||
         push!(query, "properties" => join(string.(properties), ','))
     return query

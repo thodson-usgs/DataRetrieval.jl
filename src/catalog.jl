@@ -19,7 +19,7 @@
 # `continuous` items together. This file is included into `WaterData`.
 
 import ..Metadata, ..Unchunkable
-import .._stac_url, .._bbox_value, .._check_monitoring_location_id, .._as_str_list, .._apply_state,
+import .._stac_url, .._join_get_value, .._check_monitoring_location_id, .._as_str_list, .._apply_state,
        .._format_api_dates, .._cql_in_clause, .._cql_text_literal, .._require_argument,
        .._render_options, .._combine_chunk_metadata, .._group_int
 
@@ -255,9 +255,7 @@ end
 
 # One page: its items, as raw objects in one column, and the cursor.
 function _parse_catalog_page(reply, service)
-    parsed = JSON.parse(reply.body)
-    parsed isa AbstractDict || throw(ArgumentError(
-        "expected a JSON object from the catalog, got $(typeof(parsed))"))
+    parsed = _json_object(reply)
     features = get(parsed, "features", Any[])
     return DataFrame(feature=Any[f for f in features]), _catalog_next_link(parsed, reply.url, service)
 end
@@ -347,7 +345,7 @@ function _catalog_call(collection; monitoring_location_id=nothing, agency_code=n
     datetime = _catalog_datetime(time)
     condition = _catalog_condition(user_filter, named)
     return _catalog_fanout(collections, ids, condition, _catalog_limit(limit), datetime,
-                           _bbox_value(bbox), ssl_check; service=join(collections, ", "),
+                           _join_get_value(bbox), ssl_check; service=join(collections, ", "),
                            remedy, wrap_fetch,
                            finalize=(items, metadata) -> finalize(items, metadata, condition))
 end

@@ -342,8 +342,8 @@ Get the `"features"`, the `"flowlines"` or the `"basin"`, whichever `find` names
 
 This calls [`features`](@ref), [`flowlines`](@ref) or [`basin`](@ref) with the arguments given,
 and `distance` is 50 kilometers for flowlines too. `as_json=true` returns the parsed GeoJSON in
-place of the table. A basin is always the parsed GeoJSON: call `basin` for its table. With `lat`
-and `long`, `find` must be `"features"` and the other arguments are ignored.
+place of the table. With `lat` and `long`, `find` must be `"features"` and the other arguments are
+ignored.
 
 # Examples
 ```julia

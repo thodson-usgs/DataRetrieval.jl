@@ -5,7 +5,7 @@ CurrentModule = DataRetrieval
 # Errors and retries
 
 A failed request throws a [`DataRetrievalError`](@ref), whichever service was called and whether
-the cause is an error status, the network or a certificate. A function does not return part of a
+the cause is an error status, the network, a certificate or a reply that is not data. A function does not return part of a
 result: a failure on a later page of a reply throws too. The exception is
 [`WaterData.ratings`](@ref), which leaves out a file that is missing or that it cannot read, with a
 warning.
@@ -38,7 +38,7 @@ Three functions answer the usual questions, so a script seldom needs the type of
 | Function | Value |
 |:--- |:--- |
 | [`isretryable(e)`](@ref isretryable) | `true` if the same request may succeed later: a rate limit (429), a server error (5xx) or a lost connection |
-| [`status_code(e)`](@ref status_code) | The HTTP status, or `nothing` if there was no reply |
+| [`status_code(e)`](@ref status_code) | The HTTP status, or `nothing` if the failure is not an error status |
 | [`retry_after(e)`](@ref retry_after) | The seconds that the service asked you to wait, or `nothing` |
 
 The [API reference](apiref.md#Errors-and-metadata) lists the types.
@@ -47,9 +47,13 @@ The [API reference](apiref.md#Errors-and-metadata) lists the types.
 
 The package sends a request again after a rate limit, a server error or a lost connection, up to 4
 times. It stops earlier if the service asks for a wait of more than 60 seconds, or if no data arrives
-for 60 seconds. Any other error, such as a 400 or a certificate error, is thrown at once. So is a 500 from
-`WQP`, `NLDI` or `StreamStats`, which can answer a mistake in the query with one. To change the
-number of retries, or the time without data:
+for 60 seconds. Any other error, such as a 400 or a certificate error, is thrown at once. So are:
+
+- a 500 from `WQP`, `NLDI` or `StreamStats`, which can answer a mistake in the query with one;
+- a [`ResponseError`](@ref): some outages answer with a web page in place of data. `isretryable` is
+  `false` for it, but the same request can work later.
+
+To change the number of retries, or the time without data:
 
 ```julia
 with_config(Configuration(retries=8, stall_timeout=300)) do

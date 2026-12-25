@@ -157,6 +157,10 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
         # properties keep the caller's order, geometry too
         @test names(DataRetrieval._deal_with_empty(empty, ["a", "geometry", "b"], "daily"; mode=_spatial)) ==
               ["a", "geometry", "b"]
+        # the id is after the properties, as in a result with rows
+        id_first() = ["id", "geometry", "time", "value"]
+        @test names(DataRetrieval._deal_with_empty(empty, nothing, "daily"; mode=_spatial, schema=id_first)) ==
+              ["time", "value", "id", "geometry"]
         # a result with rows is returned as it is
         full = DataFrame(a=[1])
         @test DataRetrieval._deal_with_empty(full, nothing, "daily"; mode=_plain) === full

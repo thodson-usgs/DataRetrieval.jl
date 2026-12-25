@@ -204,7 +204,7 @@ function _parse_times(raw::AbstractVector, name::AbstractString)
         @warn string("Read ", _plural(without_offset), " without a UTC offset in column '",
                      name, "' as UTC, because other values in the column have an offset. ",
                      "A local time read this way is wrong by its UTC offset. To inspect ",
-                     "the raw values, repeat the call with convert_type=false.")
+                     "the raw values, ", _RAW_VALUES_ADVICE)
     end
     unreadable > 0 && _warn_unparsed(unreadable, name, "datetimes")
     present > 0 && with_time == 0 &&
@@ -212,10 +212,13 @@ function _parse_times(raw::AbstractVector, name::AbstractString)
     return times
 end
 
-function _warn_unparsed(count::Integer, name::AbstractString, kind::AbstractString;
-                        remedy="repeat the call with convert_type=false")
+# The statistics, `bulk_urls` and the bulk downloads have no `convert_type`.
+const _RAW_VALUES_ADVICE =
+    "repeat the call with convert_type=false, if the function has that argument."
+
+function _warn_unparsed(count::Integer, name::AbstractString, kind::AbstractString)
     @warn string(_plural(count), " in column '", name, "' could not be parsed as ", kind,
-                 " and were set to missing. To inspect the raw values, ", remedy, ".")
+                 " and were set to missing. To inspect the raw values, ", _RAW_VALUES_ADVICE)
 end
 
 # ── Time zones ───────────────────────────────────────────────────────────────
