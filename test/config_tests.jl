@@ -230,7 +230,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
                                      ((concurrency=1.5,), "integer"),
                                      ((concurrency="8",), "integer"),
                                      ((retries="2",), "integer"),
-                                     ((progress=[],), "bool"),
+                                     ((progress=[],), "true, false"),
                                      ((target_chunks=true,), "integer"))
             msg = config_error(() -> Configuration(; settings...))
             @test msg !== nothing && occursin(expected, msg)
@@ -524,7 +524,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
     @testset "the retired profiles table names its replacement" begin
         with_file("[profiles.bulk]\nconcurrency = 4\n") do _
             msg = config_error(CFG._concurrency)
-            @test occursin("[<adapter>.<name>]", msg)
+            @test occursin("[<service>.<name>]", msg)
         end
     end
 
@@ -869,7 +869,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
 
     @testset "a configuration outside the roster raises" begin
         msg = config_error(() -> Configuration(:not_an_adapter; retries=1))
-        @test msg !== nothing && occursin("not a configurable adapter", msg)
+        @test msg !== nothing && occursin("not a service that can be configured", msg)
     end
 
     @testset "every adapter is wired to a read site" begin
@@ -909,8 +909,8 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
     @testset "a misspelled adapter at a read site raises" begin
         # The grep above cannot see a second, misspelled name: with no table and no
         # vocabulary to match, a `[waterdata]` table would be ignored with nothing raised.
-        @test occursin("not a configurable", config_error(() -> CFG._retries(adapter=:waterdatas)))
-        @test occursin("not a configurable",
+        @test occursin("not a service", config_error(() -> CFG._retries(adapter=:waterdatas)))
+        @test occursin("not a service",
                        config_error(() -> CFG._base_url(adapter=:ngwmns, default="https://example.invalid")))
     end
 
@@ -983,7 +983,7 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
     @testset "api_version must be a version path segment" begin
         # Checked as a shape, so a version the service adds later passes.
         for bad in ("1", "V1", "v1.2", "latest")
-            @test occursin("such as 'v1'", config_error(() -> Configuration(:waterdata; api_version=bad)))
+            @test occursin("such as \"v1\"", config_error(() -> Configuration(:waterdata; api_version=bad)))
         end
         @test Configuration(:waterdata; api_version="v2").values[:api_version] == "v2"
     end
@@ -1017,11 +1017,11 @@ config_error(f) = try f(); nothing catch e; e isa ConfigurationError ? e.message
     @testset "auto_routing must be a bool" begin
         for value in ("auto", "true", 1)
             msg = config_error(() -> Configuration(:waterdata; auto_routing=value))
-            @test msg !== nothing && occursin("a bool", msg)
+            @test msg !== nothing && occursin("true or false", msg)
         end
         with_file("[waterdata]\nauto_routing = \"true\"\n") do _
             msg = config_error(() -> CFG._auto_routing(adapter=:waterdata))
-            @test msg !== nothing && occursin("a bool", msg)
+            @test msg !== nothing && occursin("true or false", msg)
         end
     end
 

@@ -1,14 +1,13 @@
 # Running many requests: tasks under a shared cap, and resumable fan-out over a plan of
 # chunks. No service names: a caller supplies the requests (as thunks, or as items and a
 # `fetch` function) and decides what a result is. Ported from python-dataretrieval's
-# `transport/fanout.py` (ADR 0004, ADR 0008), with Julia tasks and a semaphore in place
-# of the asyncio gather.
+# `transport/fanout.py`.
 #
 # Two layers:
 #   - `Gate` and `Executor`: tasks that run under a cap on requests in flight. A thunk
 #     can add more thunks (`submit!`), and several executors can share one `Gate`.
 #   - `FanOut`: the chunks of one query. It keeps the results that completed, so a
-#     failure partway raises a `FanOutInterrupted` that holds them and `resume!` sends
+#     failure partway throws a `FanOutInterrupted` that holds them and `resume!` sends
 #     only the rest.
 
 # ── The cap ──────────────────────────────────────────────────────────────────
@@ -142,23 +141,47 @@ end
 """
     FanOutInterrupted <: DataRetrievalError
 
-A fanned-out query stopped partway on a failure that may not repeat (a 429, a 5xx or a
-dropped connection). The chunks that finished are kept: `e.completed` of `e.total`, with
-their results in `e.partial` (in chunk order) and the running call in `e.call`.
-`resume!(e.call)` sends only the unfinished chunks and returns the full result, so wait
-out the condition (see [`retry_after`](@ref)) and call it again. It may be interrupted
-again; the same call keeps everything completed so far. Concrete types are
-[`QuotaExhausted`](@ref) (HTTP 429) and [`ServiceInterrupted`](@ref) (anything else);
-`e.cause` is the failure that stopped it. [`status_code`](@ref), [`retry_after`](@ref)
-and [`isretryable`](@ref) report what `cause` reports.
+A query that can be resumed stopped on a failure that may not repeat, once its retries were
+used: a [`QuotaExhausted`](@ref) on a 429, and a [`ServiceInterrupted`](@ref) on a 5xx or a lost
+connection. A long query is sent in chunks, and one that was not split is a single chunk. The
+chunks that finished are kept. An error `e` has the fields
+
+- `call`: the query. [`resume!`](@ref)`(e.call)` sends only the other chunks and returns the
+  whole result.
+- `cause`: the error that stopped it, such as a [`RateLimited`](@ref).
+- `completed` and `total`: how many chunks finished, and how many there are.
+- `partial`: the results of the chunks that finished; see [`partial_results`](@ref).
+
+The functions of `WaterData`, `NGWMN` and `NWDC` throw it, except those that send a query which
+cannot be resumed: `WaterData.samples` and the other functions for samples, `codes`,
+`stats_por`, `stats_date_range`, `queryables`, `ogc_requests` and `ogc_params`. These, and the
+functions of `WQP`, `NLDI` and `StreamStats`, throw the error that is the `cause` here.
+
+[`status_code`](@ref) and [`retry_after`](@ref) report what `cause` reports, and
+[`isretryable`](@ref) is `true`.
+
+# Examples
+```julia
+sites, _ = WaterData.monitoring_locations(state="DE", site_type="Stream")
+
+df, meta = try
+    WaterData.daily(monitoring_location_id=sites.monitoring_location_id,
+                    parameter_code="00060", time="2024-01-01/2024-01-31")
+catch e
+    e isa FanOutInterrupted || rethrow()
+    sleep(something(retry_after(e), 60))
+    resume!(e.call)
+end
+```
 """
 abstract type FanOutInterrupted <: DataRetrievalError end
 
 """
-    QuotaExhausted
+    QuotaExhausted <: FanOutInterrupted
 
-A chunk was answered with HTTP 429: the rate-limit window is used up. A
-[`FanOutInterrupted`](@ref); resume after the window resets, or at a lower `concurrency`.
+The service answered a query that can be resumed with HTTP 429 (too many requests). `cause` is a
+[`RateLimited`](@ref); [`FanOutInterrupted`](@ref) describes the other fields. Resume the query
+after the rate-limit window resets, or with a lower `concurrency`.
 """
 struct QuotaExhausted <: FanOutInterrupted
     message::String
@@ -170,10 +193,12 @@ struct QuotaExhausted <: FanOutInterrupted
 end
 
 """
-    ServiceInterrupted
+    ServiceInterrupted <: FanOutInterrupted
 
-A chunk failed with a 5xx or a dropped connection. A [`FanOutInterrupted`](@ref);
-resume once the service has recovered.
+The service answered a query that can be resumed with a 5xx, or the connection was lost. `cause`
+is a [`ServiceUnavailable`](@ref) or a [`ConnectionError`](@ref), or a [`URLTooLong`](@ref) if
+the address of a later page was too long; [`FanOutInterrupted`](@ref) describes the other
+fields. Resume the query when the service has recovered.
 """
 struct ServiceInterrupted <: FanOutInterrupted
     message::String
@@ -243,14 +268,14 @@ it does not look inside an item or a result.
 
 [`resume!`](@ref) runs every unfinished chunk, as tasks under the `concurrency` cap of
 `adapter` (or of a [`Gate`](@ref) given to it), and returns `finalize(results)` with
-`results` in item order. A failure raises as described for [`FanOutInterrupted`](@ref),
+`results` in item order. A failure throws as [`run_together!`](@ref) describes,
 and `resume!` on the same `FanOut` continues from there. `service` and `canonical_url`
 label the progress line. With `max_rows`, running stops as soon as the first chunks, in
 order, hold that many rows by `rows(result)`; the results passed to `finalize` are those
 chunks only, so `finalize` still has to trim the last one. A `finalize` that throws a
-`FanOutInterrupted` without a `call` (it sends requests too) is re-raised with this call
+`FanOutInterrupted` without a `call` (it sends requests too) is thrown again with this call
 attached, so resuming runs it again without re-fetching a chunk. One that has a `call`, from
-a `FanOut` that `finalize` ran, is raised as it is, because only that call holds its chunks.
+a `FanOut` that `finalize` ran, is thrown as it is, because only that call holds its chunks.
 """
 struct FanOut
     items::Vector{Any}
@@ -284,14 +309,23 @@ Base.length(call::FanOut) = length(call.items)
 # again sends only the new ones.
 Base.append!(call::FanOut, items) = (lock(() -> append!(call.items, items), call.lock); call)
 
-"The number of chunks of `call` that have completed."
+"""
+    completed_chunks(call) -> Int
+
+Return the number of chunks that have finished of `call`, the `call` of a
+[`FanOutInterrupted`](@ref).
+"""
 completed_chunks(call::FanOut) = lock(() -> length(call.completed), call.lock)
 
 """
-    partial_results(call::FanOut) -> Vector{Any}
+    partial_results(call) -> Vector{Any}
 
-The results of the chunks that have completed, in chunk order. A snapshot: it does not
-change as the call goes on.
+Return the results of the chunks that have finished of `call`, the `call` of a
+[`FanOutInterrupted`](@ref), in the order of the chunks. The vector does not change when the
+call is resumed.
+
+The result of a chunk is usually a `(DataFrame, Metadata)` of the rows as the service sent them.
+The types, order and names of the columns are set only when all chunks are joined.
 """
 partial_results(call::FanOut) =
     lock(() -> Any[call.completed[i] for i in sort!(collect(keys(call.completed)))], call.lock)
@@ -311,18 +345,25 @@ function _satisfied_prefix(call::FanOut)
 end
 
 """
-    resume!(call::FanOut; gate=nothing)
+    resume!(call)
 
-Send every chunk of `call` that has not completed and return `finalize(results)`. The
-cap on requests in flight is `gate`, else the `with_gate` in effect, else a new
-one from the `concurrency` setting read now (so a block entered between an interruption
-and the resume applies). Progress is drawn as `with_progress` does.
+Send the chunks that have not finished of `call`, the `call` of a [`FanOutInterrupted`](@ref),
+and return what the interrupted function returns.
 
-Throws [`FanOutInterrupted`](@ref) when a chunk fails transiently and no chunk fails for
-another reason. When several fail, the error is the lowest-numbered chunk's among those
-that are not transient, else among the transient ones, so it does not depend on which
-failed first. After a failure that is not transient, which no resume can fix, the chunks
-behind it that have not started are not sent. An interrupt (Ctrl-C) is rethrown as it is.
+It throws another `FanOutInterrupted` if the service fails again, and the same `call` then keeps
+every chunk that has finished. The settings are read when it runs, so a [`with_config`](@ref)
+block around it can lower the `concurrency`.
+
+# Examples
+```julia
+df, meta = try
+    WaterData.daily(monitoring_location_id="USGS-01491000", time="2024-01-01/2024-01-31")
+catch e
+    e isa FanOutInterrupted || rethrow()
+    sleep(something(retry_after(e), 60))
+    with_config(() -> resume!(e.call); concurrency=2)
+end
+```
 """
 function resume!(call::FanOut; gate::Union{Nothing,Gate}=nothing)
     with_progress(; service=call.service, target_url=call.canonical_url) do _
@@ -337,7 +378,14 @@ end
 Send every unfinished chunk of several fan-outs side by side, under one cap and on one
 progress line, as [`resume!`](@ref) does for one. Returns `nothing`, without running any
 `finalize`: `_finalized(call; whole)` then gives each call's result, with no request of its
-own. A failure raises as `resume!` describes, in the order the calls are given.
+own. The cap is `gate`, else the `with_gate` in effect, else a new one from the `concurrency`
+setting read now.
+
+Throws a [`FanOutInterrupted`](@ref) when a chunk fails transiently and no chunk fails for
+another reason. When several fail, the error is the first chunk's, in the order of the calls,
+among those that are not transient, else among the transient ones, so it does not depend on
+which failed first. After a failure that is not transient, which no resume can fix, the chunks
+behind it that have not started are not sent. An interrupt (Ctrl-C) is rethrown as it is.
 
 `whole` is the call that these are parts of, which has a `length`, `completed_chunks`,
 `partial_results` and `resume!`. The progress line counts its chunks, and a
@@ -392,8 +440,8 @@ function _run_chunk!(call::FanOut, report, i::Int, item)
 end
 
 # The result of a call whose chunks have run: `finalize` on all of them, or on the first
-# ones that hold `max_rows` rows. An interruption that `finalize` raises without a call, for
-# a request it sends itself, is raised as one of `whole`. One with a call is from a fan-out
+# ones that hold `max_rows` rows. An interruption that `finalize` throws without a call, for
+# a request it sends itself, is thrown as one of `whole`. One with a call is from a fan-out
 # inside `finalize` (the rating downloads), and resuming that call keeps its chunks.
 function _finalized(call::FanOut; whole=call)
     count = something(_satisfied_prefix(call), length(call))

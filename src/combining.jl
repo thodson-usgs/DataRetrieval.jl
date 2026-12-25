@@ -58,7 +58,7 @@ end
     _combine_chunks(results, canonical_url=nothing) -> (DataFrame, Metadata)
 
 The result of a split query from its chunks' results, each a `(frame, metadata)` pair in
-chunk order: [`_combine_chunk_frames`] and [`_combine_chunk_metadata`] together.
+chunk order: `_combine_chunk_frames` and `_combine_chunk_metadata` together.
 """
 function _combine_chunks(results::AbstractVector, canonical_url=nothing)
     frames = DataFrame[first(r) for r in results]

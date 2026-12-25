@@ -83,7 +83,7 @@ end
         err = @test_throws ArgumentError ratings(monitoring_location_id="USGS-01104475",
                                                  file_type="bogus")
         @test occursin("Invalid file_type", err.value.msg)
-        @test occursin("'exsa', 'base', 'corr'", err.value.msg)
+        @test occursin("\"exsa\", \"base\", \"corr\"", err.value.msg)
         @test_throws ArgumentError ratings(file_type=["exsa", "nope"])
     end
 

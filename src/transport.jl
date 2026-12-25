@@ -1,19 +1,19 @@
 # The transport layer: one way to send a request, classify the answer, retry what
 # is worth retrying, follow redirects and next-page links safely, and page.
 #
-# Everything below the service modules (WaterData, WQP, NLDI) goes through
-# `_request`. Nothing here names a service. Failures are the typed errors of
-# errors.jl; successes are a `_Reply`.
+# Every request of the service modules goes through `_request`. Nothing here names a
+# service. Failures are the errors of errors.jl; successes are a `_Reply`.
 #
 # HTTP.jl's own retries are off (`retries=0`) so that attempts are not
 # multiplied: this file is the only place that decides to send a request again.
+# Ported from python-dataretrieval's `transport` package.
 
 # ── Retry policy ─────────────────────────────────────────────────────────────
 
 # Statuses a request may be re-sent for. The default keeps every 5xx, for services
 # where one is a transient upstream failure (Water Data). The gateway set is for
-# the single-shot services that answer a rejected query with a 500 (WQP): sending
-# that query again cannot help.
+# the services that answer a rejected query with a 500 (WQP, StreamStats): sending that
+# query again cannot help. NLDI uses it too.
 const _RETRYABLE_STATUSES = Set{Int}([429; 500:599])
 const _GATEWAY_STATUSES = Set{Int}([429, 502, 503, 504])
 
@@ -42,8 +42,8 @@ replaces that, plus up to one second so concurrent calls do not retry together,
 and a `Retry-After` longer than `retry_after_cap` ends the retrying so the caller
 decides whether to wait.
 
-The first retry is always allowed; a delay the server named is not charged to the
-stall budget, because the service said when to come back.
+The stall budget never blocks the first retry, and a delay the server named is not charged
+to it, because the service said when to come back.
 """
 Base.@kwdef struct RetryPolicy
     max_retries::Int = _DEFAULT_RETRIES
@@ -296,7 +296,7 @@ function _json_error_detail(body::AbstractVector{UInt8})
     return _fastapi_detail(get(parsed, "detail", nothing))
 end
 
-# A FastAPI `detail` (StreamStats, NWDC): a message, or a list of validation errors
+# A FastAPI `detail` (StreamStats, NWDC): a message, or an array of validation errors
 # that each have a `msg`. `nothing` for any other shape.
 function _fastapi_detail(detail)
     texts = detail isa AbstractString ? [_clean_field(detail)] :
@@ -333,7 +333,7 @@ const _URL_TOO_LONG_ADVICE =
     "Modify your query to pass fewer values in its list arguments, or split a long " *
     "list across several calls and concatenate the results."
 
-# Raise the typed error for an error status. `url` is already safe to print.
+# Throw the error for an error status. `url` is already safe to print.
 function _raise_for_status(status::Integer, headers, body::AbstractVector{UInt8},
                            url::AbstractString, reason::AbstractString="";
                            detail_from::Union{Nothing,Function}=nothing)
@@ -408,7 +408,7 @@ const _UNVERIFIED_TLS_WARNING =
 
 # No USGS service accepts a URL anywhere near this long (Water Data answers 414 above
 # about 8,200 bytes), and HTTP.jl fails with an opaque protocol error on a very long
-# one. Refuse it before sending, as python-dataretrieval's HTTP client does.
+# one, so it is refused before sending.
 const _MAX_URL_BYTES = 65_536
 
 const _CONNECT_TIMEOUT = 30
@@ -517,18 +517,18 @@ function _attempt(method, url, body, headers, query, ssl_check, redirect_limit, 
 end
 
 """
-    _request(method, url; body, headers, query, ssl_check=true, redirect_limit=3,
-             retry_statuses, policy, warn=true) -> _Reply
+    _request(method, url; body=UInt8[], headers=Pair{String,String}[], query=nothing,
+             ssl_check=true, redirect_limit=3, retry_statuses=_RETRYABLE_STATUSES,
+             policy=nothing, warn=true, adapter=nothing, detail_from=nothing) -> _Reply
 
 Send an HTTP request with the package default headers and return its reply, or
-raise a [`DataRetrievalError`](@ref):
+throw a [`DataRetrievalError`](@ref):
 
-- an error status raises the typed error for it ([`HTTPStatusError`](@ref),
-  [`RateLimited`](@ref), [`ServiceUnavailable`](@ref), [`URLTooLong`](@ref));
-- a failure with no answer raises [`ConnectionError`](@ref) or
-  [`CertificateError`](@ref);
-- a redirect from https to http, to an unreadable target, or past
-  `redirect_limit` raises [`LinkError`](@ref).
+- for an error status, an [`HTTPStatusError`](@ref), [`RateLimited`](@ref),
+  [`ServiceUnavailable`](@ref) or [`URLTooLong`](@ref);
+- for a failure with no reply, a [`ConnectionError`](@ref) or [`CertificateError`](@ref);
+- for a redirect from https to http, to an unreadable target, or past `redirect_limit`, a
+  [`LinkError`](@ref).
 
 Transient failures are retried as `policy` allows (default: the configured retries and
 stall timeout, for the service `adapter` names; see config.jl).
@@ -623,7 +623,7 @@ Fetch and combine pages until `parse` returns no cursor.
 
 A cursor already seen ends the paging, as does reaching `row_cap` rows (the result
 is cut to exactly `row_cap`). If any page after the first cannot be fetched, or any
-page cannot be read, this raises a [`PaginationError`](@ref); the pages collected so
+page cannot be read, this throws a [`PaginationError`](@ref); the pages collected so
 far are discarded, because a short table with no error cannot be told from a
 complete one.
 
