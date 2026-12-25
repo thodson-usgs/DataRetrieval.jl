@@ -1,10 +1,18 @@
 """
     module WaterData
 
-Provides functions for retrieving data from the modernized USGS Water Data API and Samples API.
-Includes functions for generic OGC API retrieval, daily values (`daily`), continuous values 
-(`continuous`), monitoring locations, field measurements, series metadata, and chemical 
-sample results (`samples`, `results`).
+Get data from the [USGS Water Data APIs](https://api.waterdata.usgs.gov/).
+
+- Sites and what they measure: [`monitoring_locations`](@ref), [`combined_metadata`](@ref),
+  [`series_metadata`](@ref), [`field_metadata`](@ref)
+- Time series: [`daily`](@ref), [`continuous`](@ref), [`latest_daily`](@ref),
+  [`latest_continuous`](@ref), [`nearest_continuous`](@ref)
+- Values measured in person: [`field_measurements`](@ref), [`channel_measurements`](@ref),
+  [`peaks`](@ref), [`ratings`](@ref)
+- Statistics: [`stats_por`](@ref), [`stats_date_range`](@ref)
+- Water-quality samples: [`samples`](@ref), [`samples_summary`](@ref), [`codes`](@ref)
+- Whole records, from published files: [`bulk_daily`](@ref), [`bulk_continuous`](@ref)
+- The codes and filters that a query takes: [`reference_table`](@ref), [`queryables`](@ref)
 """
 module WaterData
 
@@ -63,7 +71,7 @@ const _NO_NORMALIZE = ("boundingBox", "water_year", "year", "month", "day", "pea
                        "thresholds")
 const _JSON_ARRAYS = ("qualifier",)
 
-# The unified `state` argument (a name, postal code or FIPS code), for the getters that
+# The unified `state` argument (a name, postal code or FIPS code), for the collections that
 # take it, as the API parameter it filters on.
 const _STATE_NAME = (to="name", into="state_name", reject=("state_code", "state_name"))
 
@@ -85,27 +93,45 @@ const METADATA_COLLECTIONS = Set(keys(_OUTPUT_ID_BY_REFERENCE))
 # ---------------------------------------------------------------------------
 
 """
-    data(service; cql=nothing, ssl_check=true, kwargs...)
+    data(service; cql=nothing, ssl_check=true, kwargs...) -> (DataFrame, Metadata)
 
-Generalized USGS Waterdata OGC retrieval for any collection in `OGC_COLLECTIONS`, through
-the same path as the named getters (`daily`, `monitoring_locations`, ...): the same checks
-on the arguments, the same paging and the same result. With `cql`, a CQL2 JSON string or
-`Dict`, the filter is sent as the request body (see [`cql`](@ref)); otherwise the keyword
-arguments are the collection's filters.
+Query the collection named `service`, such as `"daily"` or `"monitoring-locations"`.
+
+The arguments and the result are those of the collection's own function. The name is that of the
+function with hyphens, except `"time-series-metadata"` for [`series_metadata`](@ref) and
+`"field-measurements-metadata"` for [`field_metadata`](@ref). With `cql`, a filter in CQL2 JSON,
+the call is that of [`cql`](@ref).
+
+# Examples
+```julia
+df, meta = WaterData.data("daily"; monitoring_location_id="USGS-05427718",
+                          parameter_code="00060", time="2025-01-01/2025-01-07")
+```
 """
 function data(service; cql=nothing, ssl_check=true, kwargs...)
   svc = lowercase(String(service))
   svc in OGC_COLLECTIONS || throw(ArgumentError(
-    "Invalid Waterdata service: '$svc'. Valid options are: $(sort(collect(OGC_COLLECTIONS)))"))
+    "Invalid service: $(repr(svc)). Valid options are: $(sort(collect(OGC_COLLECTIONS)))."))
   cql === nothing && return _routed_get(svc; ssl_check=ssl_check, kwargs...)
   return _cql_get(svc, cql; ssl_check=ssl_check, kwargs...)
 end
 
 """
-    ogc_requests(; endpoint="daily", request_type="queryables", ssl_check=true)
+    ogc_requests(; endpoint="daily", request_type="queryables",
+                 ssl_check=true) -> (JSON.Object, Metadata)
 
-Request OGC collection metadata (`queryables` or `schema`) for a Waterdata
-collection.
+Get the JSON document that describes a collection's filters (`request_type="queryables"`) or
+columns (`request_type="schema"`).
+
+`endpoint` is a collection that [`data`](@ref) takes or a table that [`reference_table`](@ref)
+takes. [`queryables`](@ref) and [`ogc_params`](@ref) return the same information as a table and a
+`Dict`.
+
+# Examples
+```julia
+schema, meta = WaterData.ogc_requests(endpoint="daily", request_type="schema")
+schema["properties"]["parameter_code"]
+```
 """
 function ogc_requests(; endpoint="daily", request_type="queryables", ssl_check=true)
   svc = lowercase(String(endpoint))
@@ -113,12 +139,13 @@ function ogc_requests(; endpoint="daily", request_type="queryables", ssl_check=t
 
   if svc ∉ OGC_COLLECTIONS && svc ∉ METADATA_COLLECTIONS
     throw(ArgumentError(
-      "Invalid endpoint '$svc'. " *
-      "Valid options include OGC collections and metadata collections."
+      "Invalid endpoint: $(repr(svc)). Pass a collection, such as \"daily\", or a " *
+      "reference table, such as \"parameter-codes\"."
     ))
   end
   if req_type != "queryables" && req_type != "schema"
-    throw(ArgumentError("request_type must be either 'queryables' or 'schema'"))
+    throw(ArgumentError(
+      "request_type must be \"queryables\" or \"schema\" (got $(repr(req_type)))."))
   end
 
   return _collection_document(svc, req_type; ssl_check)
@@ -131,10 +158,18 @@ function _collection_document(collection, kind; base=_ogc_api_url(), ssl_check=t
 end
 
 """
-  ogc_params(service; ssl_check=true)
+    ogc_params(service; ssl_check=true) -> (Dict{String,Any}, Metadata)
 
-Get parameter descriptions for a Waterdata OGC collection using the collection
-schema endpoint.
+Get the description of each column of a collection, or `missing` for a column that has none.
+
+`service` is a collection that [`data`](@ref) takes or a table that [`reference_table`](@ref)
+takes.
+
+# Examples
+```julia
+columns, meta = WaterData.ogc_params("daily")
+columns["parameter_code"]
+```
 """
 function ogc_params(service; ssl_check=true)
   schema, response = ogc_requests(endpoint=service,

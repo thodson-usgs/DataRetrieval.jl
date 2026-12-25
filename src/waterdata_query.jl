@@ -1,7 +1,7 @@
-# Request arguments shared by the Samples and statistics getters. Both services take a
-# list of values as the same parameter repeated (`a=1&a=2`); the OGC collections take
-# one comma-joined value, which the Samples service reads as a single identifier that
-# matches nothing. Included inside the `WaterData` module (see WaterData.jl).
+# Request arguments shared by the Samples and statistics functions. Both services take a
+# list of values as the same parameter repeated (`a=1&a=2`). The Samples service reads a
+# comma-joined value as a single identifier that matches nothing. Included inside the
+# `WaterData` module (see WaterData.jl).
 
 import .._is_collection
 
@@ -10,8 +10,7 @@ import .._is_collection
 
 Throw an `ArgumentError` if any name in `given` is not in `valid`. The message names the
 function and lists every valid argument. `renamed` maps an earlier name of an argument to
-its current one (`"usgs_p_code" => "usgs_pcode"`), so a script written for an earlier
-release learns what to change.
+its present one (`"usgs_p_code" => "usgs_pcode"`), which the message then gives.
 """
 function _reject_unknown_arguments(given, valid; function_name::AbstractString, renamed=())
     unknown = [String(g) for g in given if String(g) ∉ valid]

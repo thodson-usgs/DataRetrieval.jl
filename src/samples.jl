@@ -1,6 +1,6 @@
 # The USGS Samples API: discrete water-quality results, locations, activities, projects
 # and organizations, the summary of one location, and the code lists. Included inside the
-# `WaterData` module (see WaterData.jl); the public names stay `WaterData.samples` and so on.
+# `WaterData` module (see WaterData.jl).
 #
 # Ported from python-dataretrieval's `waterdata/samples.py`. The Samples service is a
 # different upstream from the OGC collections, with its own CSV output and parameter
@@ -72,7 +72,7 @@ const _SAMPLES_PARAMETERS = (
 )
 const _SAMPLES_API_NAMES = Dict(_SAMPLES_PARAMETERS)
 
-# The names these arguments had before this package took python-dataretrieval's.
+# Earlier names of these arguments, which the error for an unknown one translates.
 const _SAMPLES_RENAMED = (
     "bounding_box" => "bbox",
     "country_fips" => "country_code",
@@ -87,13 +87,14 @@ const _SAMPLES_RENAMED = (
 """
     codes(code_service; ssl_check=true) -> (DataFrame, Metadata)
 
-The code table of a Samples code service. `code_service` is one of `"states"`,
-`"counties"`, `"countries"`, `"sitetype"`, `"samplemedia"`, `"characteristicgroup"`,
-`"characteristics"` or `"observedproperty"`; anything else throws an `ArgumentError`
-that lists them.
+Get the values that a filter of [`samples`](@ref) takes.
 
+`code_service` is one of `"states"`, `"counties"`, `"countries"`, `"sitetype"`,
+`"samplemedia"`, `"characteristicgroup"`, `"characteristics"` or `"observedproperty"`.
+
+# Examples
 ```julia
-df, _ = WaterData.codes("states")
+df, meta = WaterData.codes("states")
 ```
 """
 function codes(code_service; ssl_check=true)
@@ -117,48 +118,54 @@ function _samples_csv(url::AbstractString, query; ssl_check::Bool)
 end
 
 """
-    samples(; service="results", profile="fullphyschem", ssl_check=true, kwargs...) -> (DataFrame, Metadata)
+    samples(; service="results", profile="fullphyschem", ssl_check=true,
+            kwargs...) -> (DataFrame, Metadata)
 
-Search the USGS Samples database for discrete water-quality data. Pass as few filters
-as you can: a query with many filters can run past the service's time limit.
+Get discrete water-quality data from the USGS Samples database.
 
-`service` is `"results"`, `"locations"`, `"activities"`, `"projects"` or
-`"organizations"`, and `profile` is one of that service's profiles:
+`service` is the kind of data and `profile` the set of columns, one of those of the service:
 
-- results: `"fullphyschem"`, `"basicphyschem"`, `"fullbio"`, `"basicbio"`, `"narrow"`,
+- `"results"`: `"fullphyschem"`, `"basicphyschem"`, `"fullbio"`, `"basicbio"`, `"narrow"`,
   `"resultdetectionquantitationlimit"`, `"labsampleprep"`, `"count"`
-- locations: `"site"`, `"count"`
-- activities: `"sampact"`, `"actmetric"`, `"actgroup"`, `"count"`
-- projects: `"project"`, `"projectmonitoringlocationweight"`
-- organizations: `"organization"`, `"count"`
+- `"locations"`: `"site"`, `"count"`
+- `"activities"`: `"sampact"`, `"actmetric"`, `"actgroup"`, `"count"`
+- `"projects"`: `"project"`, `"projectmonitoringlocationweight"`
+- `"organizations"`: `"organization"`, `"count"`
 
-An invalid pair throws an `ArgumentError` that lists the valid ones, before any request.
+The other keyword arguments are filters. Each takes one value or a vector, and a vector returns
+the rows of every value in it. The filters most used are:
 
-The filters are `activity_media_name`, `activity_start_date_lower` and
-`activity_start_date_upper` (`YYYY-MM-DD`, inclusive), `activity_type_code`,
-`characteristic_group`, `characteristic`, `characteristic_user_supplied`, `bbox`
-(west, south, east, north, in decimal degrees), `country_code`, `state_code` (`"US:15"`),
-`county_code` (`"US:15:001"`), `site_type_code`, `site_type_name`, `usgs_pcode`,
-`hydrologic_unit`, `monitoring_location_id` (`"USGS-040851385"`), `organization_id`,
-`point_location_latitude`, `point_location_longitude`, `point_location_within_miles` (the
-three go together), `project_id` and `record_identifier_user_supplied`. Each takes a
-string or a list of strings; a list returns the rows of every value in it. [`codes`](@ref)
-lists the valid values of many of them. The names are python-dataretrieval's; an earlier
-name of one throws an `ArgumentError` that gives the new one.
+- `monitoring_location_id` (`"USGS-040851385"`), `state_code` (`"US:15"`), `county_code`
+  (`"US:15:001"`), `hydrologic_unit`, or `bbox` (`[west, south, east, north]`, in degrees)
+- `usgs_pcode`, `characteristic_group`, `characteristic` or `characteristic_user_supplied`
+- `activity_start_date_lower` and `activity_start_date_upper` (`"2024-10-01"`), both inclusive
+- `site_type_code` or `site_type_name`
 
-Code and identifier columns keep their leading zeros as text; counts and measurements are
-numbers. For each `<prefix>Date`, `<prefix>Time` and `<prefix>TimeZone` triplet in the
-result (`Activity_StartDate`, `Activity_StartTime`, `Activity_StartTimeZone`) a
-`<prefix>DateTime` column is added, the UTC `DateTime` of the three, `missing` for a row
-whose zone is not recognized. The original columns stay. Rows are sorted by
-`Activity_StartDateTime`.
+[`codes`](@ref) lists the values of many of them. Pass as few as you can: a query with many
+filters can run past the service's time limit.
 
+# Examples
 ```julia
-df, _ = WaterData.samples(bbox=[-90.2, 42.6, -88.7, 43.2],
-                          characteristic_group="Organics, PFAS")
-df, _ = WaterData.samples(monitoring_location_id=["USGS-393147111462301", "USGS-393343111454101"],
-                          usgs_pcode="00400")
+df, meta = WaterData.samples(bbox=[-90.2, 42.6, -88.7, 43.2],
+                             characteristic_group="Organics, PFAS")
+df, meta = WaterData.samples(usgs_pcode="00400",
+                             monitoring_location_id=["USGS-393147111462301",
+                                                     "USGS-393343111454101"])
 ```
+
+# Extended help
+
+The remaining filters are `activity_media_name`, `activity_type_code`, `country_code`,
+`organization_id`, `project_id`, `record_identifier_user_supplied`, and
+`point_location_latitude`, `point_location_longitude` and `point_location_within_miles`, which go
+together. An argument that is not a filter, or a `service` or `profile` that does not exist,
+throws an `ArgumentError` that lists the valid ones, before any request is sent.
+
+Codes and identifiers are text and keep their leading zeros; counts and measurements are numbers.
+A date, time and time zone in three columns, such as `Activity_StartDate`, `Activity_StartTime`
+and `Activity_StartTimeZone`, gain a fourth, `Activity_StartDateTime`, the `DateTime` in UTC.
+It is `missing` in a row whose time zone is not recognized. Rows are sorted by
+`Activity_StartDateTime`, or else by the first column of dates.
 """
 function samples(; service="results", profile="fullphyschem", ssl_check=true, kwargs...)
     svc = lowercase(String(service))
@@ -177,19 +184,19 @@ end
 """
     samples_summary(; monitoring_location_id, ssl_check=true) -> (DataFrame, Metadata)
 
-What discrete-sample data one monitoring location has: a row for each characteristic group,
-characteristic and user-supplied characteristic, with its result and activity counts and
-the dates of its first and most recent activity. Use it to see what a location holds
-before requesting the results with [`samples`](@ref).
+Get a summary of the samples of one monitoring location, before asking for the results with
+[`samples`](@ref).
 
-The service takes exactly one location, so a list throws an `ArgumentError`.
-`monitoring_location_id` needs its agency prefix (`"USGS-040851385"`, `"AZ014-320821110580701"`):
-the service accepts a bare number and returns nothing. Code and identifier columns keep
-their leading zeros; counts are numbers. No time column is added and the rows keep the
-order the service sent.
+There is a row for each characteristic group, characteristic and user-supplied characteristic,
+with the numbers of results and activities and the dates of the first and most recent activity.
 
+`monitoring_location_id` is one string, because the service takes one location at a time. It
+needs its agency prefix (`"USGS-040851385"`, `"AZ014-320821110580701"`): for a number without one
+the service returns no rows.
+
+# Examples
 ```julia
-df, _ = WaterData.samples_summary(monitoring_location_id="USGS-04074950")
+df, meta = WaterData.samples_summary(monitoring_location_id="USGS-05288705")
 ```
 """
 function samples_summary(; monitoring_location_id, ssl_check=true)
@@ -202,37 +209,38 @@ function samples_summary(; monitoring_location_id, ssl_check=true)
 end
 
 """
-    results(; profile="fullphyschem", kwargs...)
+    results(; profile="fullphyschem", kwargs...) -> (DataFrame, Metadata)
 
-Query the USGS Samples database for **measurement results**; see [`samples`](@ref).
+Get the results of water-quality samples: [`samples`](@ref) with `service="results"`.
 """
 results(; profile="fullphyschem", kwargs...) = samples(; service="results", profile, kwargs...)
 
 """
-    locations(; profile="site", kwargs...)
+    locations(; profile="site", kwargs...) -> (DataFrame, Metadata)
 
-Query the USGS Samples database for **monitoring locations**; see [`samples`](@ref).
+Get the locations that have water-quality samples: [`samples`](@ref) with `service="locations"`.
 """
 locations(; profile="site", kwargs...) = samples(; service="locations", profile, kwargs...)
 
 """
-    activities(; profile="sampact", kwargs...)
+    activities(; profile="sampact", kwargs...) -> (DataFrame, Metadata)
 
-Query the USGS Samples database for **field activities**; see [`samples`](@ref).
+Get sampling activities, such as the collection of one sample: [`samples`](@ref) with
+`service="activities"`.
 """
 activities(; profile="sampact", kwargs...) = samples(; service="activities", profile, kwargs...)
 
 """
-    projects(; profile="project", kwargs...)
+    projects(; profile="project", kwargs...) -> (DataFrame, Metadata)
 
-Query the USGS Samples database for **monitoring projects**; see [`samples`](@ref).
+Get the projects that samples were collected for: [`samples`](@ref) with `service="projects"`.
 """
 projects(; profile="project", kwargs...) = samples(; service="projects", profile, kwargs...)
 
 """
-    organizations(; profile="organization", kwargs...)
+    organizations(; profile="organization", kwargs...) -> (DataFrame, Metadata)
 
-Query the USGS Samples database for **organizations**; see [`samples`](@ref).
+Get the organizations that collected samples: [`samples`](@ref) with `service="organizations"`.
 """
 organizations(; profile="organization", kwargs...) =
     samples(; service="organizations", profile, kwargs...)
