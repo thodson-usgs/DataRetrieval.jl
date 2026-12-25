@@ -2,69 +2,41 @@ using Documenter, DataRetrieval
 
 DocMeta.setdocmeta!(DataRetrieval, :DocTestSetup, :(using DataRetrieval); recursive=true)
 
-# Copy some files from the top level directory to the docs and modify them
-# as necessary
-# Code modified from: https://github.com/ranocha/SummationByPartsOperators.jl
-# which is provided with an MIT license
-open(joinpath(@__DIR__, "src", "contributing.md"), "w") do io
-    # Point to source contributing file
-    println(io, """
-    ```@meta
-    EditURL = "https://github.com/thodson-usgs/DataRetrieval.jl/blob/main/CONTRIBUTING.md"
-    ```
-    """)
-    # Write the modified contents
-    println(io, "# Contributing")
-    println(io, "")
-    for line in eachline(joinpath(dirname(@__DIR__), "CONTRIBUTING.md"))
-        line = replace(line, "[CONTRIBUTING.md](Contributing.md)" => "[Contributing](@ref)")
-        line = replace(line, "docs/src/imgs/" => "imgs/")
-        println(io, "> ", line)
-    end
-end
+# The pages of the "About" section are copies of files in the top directory, made at each build.
+for (file, title) in ("CONTRIBUTING.md" => "Contributing", "LICENSE.md" => "License",
+                      "DISCLAIMER.md" => "Disclaimer")
+    text = read(joinpath(dirname(@__DIR__), file), String)
+    text = replace(text, "[LICENSE.md](LICENSE.md)" => "[License](@ref)")
+    write(joinpath(@__DIR__, "src", lowercase(file)), """
+        ```@meta
+        EditURL = "https://github.com/thodson-usgs/DataRetrieval.jl/blob/main/$file"
+        ```
 
-open(joinpath(@__DIR__, "src", "license.md"), "w") do io
-    # Point to source license file
-    println(io, """
-    ```@meta
-    EditURL = "https://github.com/thodson-usgs/DataRetrieval.jl/blob/main/LICENSE.md"
-    ```
-    """)
-    # Write the modified contents
-    println(io, "# License")
-    println(io, "")
-    for line in eachline(joinpath(dirname(@__DIR__), "LICENSE.md"))
-        line = replace(line, "[LICENSE.md](LICENSE.md)" => "[License](@ref)")
-        println(io, "> ", line)
-    end
-end
+        # $title
 
-open(joinpath(@__DIR__, "src", "disclaimer.md"), "w") do io
-    # Point to source disclaimer file
-    println(io, """
-    ```@meta
-    EditURL = "https://github.com/thodson-usgs/DataRetrieval.jl/blob/main/DISCLAIMER.md"
-    ```
-    """)
-    # Write the modified contents
-    println(io, "# Disclaimer")
-    println(io, "")
-    for line in eachline(joinpath(dirname(@__DIR__), "DISCLAIMER.md"))
-        line = replace(line, "[LICENSE.md](LICENSE.md)" => "[License](@ref)")
-        println(io, "> ", line)
-    end
+        $text""")
 end
 
 makedocs(
     modules = [DataRetrieval],
-    sitename = "DataRetrieval.jl Documentation",
-    authors = "J. Hariharan",
+    sitename = "DataRetrieval.jl",
+    authors = "Jayaram Hariharan, Timothy Hodson, Laura DeCicco",
     remotes = nothing,
     repo = "",
     pages = [
-        "index.md", "examples.md", "configuration.md", "chunking.md", "bulk.md",
-        "python-names.md", "contributing.md", "license.md", "disclaimer.md", "apiref.md",
-        "apiref-waterdata.md"
+        "Home" => "index.md",
+        "Getting started" => "getting-started.md",
+        "Data services" => "services.md",
+        "User guide" => ["queries.md", "results.md", "errors.md", "configuration.md",
+                         "chunking.md", "bulk.md"],
+        "Examples" => ["examples/index.md", "examples/sites.md", "examples/streamflow.md",
+                       "examples/statistics.md", "examples/groundwater.md",
+                       "examples/water-quality.md", "examples/basins.md",
+                       "examples/water-use.md"],
+        "API reference" => ["apiref.md", "apiref-waterdata.md"],
+        "R and Python names" => "python-names.md",
+        "Upgrading" => "upgrading.md",
+        "About" => ["contributing.md", "license.md", "disclaimer.md"],
     ],
     format = Documenter.HTML(
         prettyurls = get(ENV, "CI", nothing) == "true",

@@ -404,7 +404,7 @@ changed. A row with a missing part or an unknown zone is `missing`, and one warn
 those rows and names the columns to check.
 
 python-dataretrieval's `format_datetime` replaces the caller's zone column with offsets,
-so a second call on the same frame reads every zone as unknown (see `python-bugs.md`).
+so a second call on the same frame reads every zone as unknown.
 """
 function _format_datetime(df::AbstractDataFrame, date_field, time_field, tz_field)
     out = copy(df)

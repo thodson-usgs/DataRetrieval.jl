@@ -115,4 +115,4 @@ a time.
 
 A 429 or an outage partway raises a [`FanOutInterrupted`](@ref). `resume!(e.call)` returns
 the whole result and repeats no finished download; see
-[Chunking, resuming and progress](chunking.md).
+[Large queries](chunking.md#When-a-query-is-interrupted).
