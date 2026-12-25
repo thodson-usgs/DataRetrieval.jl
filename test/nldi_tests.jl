@@ -434,6 +434,13 @@ end
             "find=\"flowlines\" cannot be combined with lat and long",
             nldi_message(() -> NLDI.search(find = "flowlines", long = 2.0))
         )
+        # The navigation_mode that find="flowlines" needs must be dropped too.
+        @test occursin(
+            "Pass find=\"features\" with lat and long alone",
+            nldi_message(
+                () -> NLDI.search(find = "flowlines", navigation_mode = "UM", lat = 1.0, long = 2.0)
+            )
+        )
         @test occursin(
             "must be given together",
             nldi_message(() -> NLDI.features(feature_source = "WQP"))

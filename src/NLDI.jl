@@ -325,8 +325,8 @@ Get the features of a source along the river, one feature, or the flowline at a 
 
 - With a `navigation_mode` (see [`flowlines`](@ref)) and a `data_source`, such as `"nwissite"`
   or `"huc12pp"`: the features of that source along the river within `distance` kilometers,
-  50 by default. The start is a `comid`, or a `feature_source` with its `feature_id`, and `stop_comid` is the
-  flowline to stop at.
+  50 by default. The start is a `comid`, or a `feature_source` with its `feature_id`, and
+  `stop_comid` is the flowline to stop at.
 - With only a `feature_source` and its `feature_id`: that feature.
 - With `lat` and `long`: the flowline at the point. No other argument but `as_json` can be given
   with them. To navigate from the point, pass the `comid` of that flowline in a second call.
@@ -432,8 +432,8 @@ function search(;
             ArgumentError(
                 string(
                     "find=", repr(find), " cannot be combined with lat and long, because a point ",
-                    "finds only the flowline there. Pass find=\"features\" to get that flowline, or ",
-                    "drop lat and long and pass feature_source and feature_id",
+                    "finds only the flowline there. Pass find=\"features\" with lat and long alone ",
+                    "to get that flowline, or drop lat and long and pass feature_source and feature_id",
                     find == "flowlines" ? ", or comid" : "", "."
                 )
             )
