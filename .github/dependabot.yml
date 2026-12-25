@@ -9,3 +9,8 @@ updates:
       github-actions:
         patterns:
           - "*"
+  # Widen the [compat] bounds of Project.toml when a dependency has a new release.
+  - package-ecosystem: "julia"
+    directory: "/"
+    schedule:
+      interval: "monthly"
