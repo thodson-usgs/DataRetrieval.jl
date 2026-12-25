@@ -30,6 +30,7 @@ so the `NWIS` functions were removed. Each now throws an error that names its re
 | `NWIS.site` | [`WaterData.monitoring_locations`](@ref) |
 | `NWIS.pcode` | [`WaterData.reference_table`](@ref)`("parameter-codes")` |
 | `NWIS.qwdata`, `NWIS.qw`, `NWIS.qw_data` | [`WaterData.samples`](@ref) |
+| `NWIS.url` | none; `meta.url` is the address of a request |
 
 A query changes in three ways:
 
@@ -57,11 +58,10 @@ the [status of the services](https://doi-usgs.github.io/dataRetrieval/articles/S
 - **The second value a getter returns is a [`Metadata`](@ref DataRetrieval.Metadata)**, not an
   `HTTP.Response`. It has the `url`, the `elapsed` seconds and the `headers`, and no `status`
   or `body`: a reply that is not a success throws.
-- **A failed request throws an error of this package**, such as `RateLimited` or
-  `ServiceUnavailable`, all of them a `DataRetrievalError`. Code that catches
-  `HTTP.Exceptions.StatusError`, or the `ErrorException` that `NLDI` threw, must catch
-  `HTTPError` instead. `HTTPStatusError` alone does not include a 429 (`RateLimited`) or a 5xx
-  (`ServiceUnavailable`), and a failure with no reply is a `NetworkError`.
+- **A failed request throws an error of this package**, always a `DataRetrievalError`. Code that
+  catches `HTTP.Exceptions.StatusError`, or the `ErrorException` that `NLDI` threw, must catch
+  `DataRetrievalError` instead. `status_code(e)` and `isretryable(e)` tell the cases apart; see
+  [Errors and retries](errors.md).
 - **Codes in a CSV result are text.** `WQP` and `samples` columns such as `USGSpcode` and
   `HUCEightDigitCode` used to be read as numbers, which dropped their leading zeros.
 

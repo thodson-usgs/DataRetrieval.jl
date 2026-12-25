@@ -22,8 +22,12 @@ catch e
 end
 ```
 
-A mistake in the arguments throws an `ArgumentError` before any request is sent. A query that
-matches nothing is not an error: it returns a table with no rows.
+An argument that a function of `WaterData` or `NGWMN` does not know throws an `ArgumentError` before
+any request is sent. `WQP` and `NWDC` send it, and the service may refuse it.
+
+A query that matches nothing is not an error: it returns a table with no rows. There are two
+exceptions. The bulk downloads throw an `ArgumentError` if no site matches, and `NWDC` can refuse a
+query for which it has no data.
 
 ## Decide what to do next
 
@@ -56,7 +60,8 @@ The environment variables are `API_USGS_RETRIES` and `API_USGS_STALL_TIMEOUT`; s
 
 A script that runs unattended can wait and try again itself. This loop works for every service. It
 starts the query again from the beginning, so for a query of many locations use the loop in
-[Resume a large query](errors.md#Resume-a-large-query) instead:
+[Resume a large query](errors.md#Resume-a-large-query) instead. It waits a minute, then two, and so
+on. A limit by the hour needs longer waits:
 
 ```julia
 function with_retries(query; attempts=5)
@@ -65,7 +70,7 @@ function with_retries(query; attempts=5)
             return query()
         catch e
             (isretryable(e) && attempt < attempts) || rethrow()
-            sleep(something(retry_after(e), 2.0^attempt))
+            sleep(something(retry_after(e), 60 * attempt))
         end
     end
 end
@@ -87,8 +92,8 @@ is used up. To use fewer requests or raise the limit:
 
 ## Resume a large query
 
-A long query is split into pieces, and one that fails keeps those that finished. It throws a [`FanOutInterrupted`](@ref), and
-`resume!(e.call)` sends only the rest:
+A long query is split into pieces, and one that fails keeps those that finished. It throws a
+[`FanOutInterrupted`](@ref), and `resume!(e.call)` sends only the rest:
 
 ```julia
 function fetch_all(query; attempts=10, wait=300)
@@ -111,7 +116,9 @@ df, meta = fetch_all() do
 end
 ```
 
-[Large queries](chunking.md#When-a-query-is-interrupted) describes what the error holds.
+`samples`, the statistics, `WQP`, `NLDI` and `StreamStats` do not split a query, so use `with_retries`
+for them. [Large queries](chunking.md#When-a-query-is-interrupted) describes what the
+error holds.
 
 ## A certificate error
 
@@ -129,5 +136,6 @@ cat "$(julia -e 'print(joinpath(Sys.BINDIR, "..", "share", "julia", "cert.pem"))
 export SSL_CERT_FILE=~/ca-bundle.pem        # or JULIA_SSL_CA_ROOTS_PATH
 ```
 
-As a last resort, `ssl_check=false` in a call skips the check, with a warning. Anyone on the network
+As a last resort, `ssl_check=false` in a call skips the check, with a warning. `NLDI` and
+`StreamStats` do not take it. Anyone on the network
 between you and the service could then read or change the data.

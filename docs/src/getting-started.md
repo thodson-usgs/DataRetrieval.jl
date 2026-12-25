@@ -31,7 +31,7 @@ Two packages add a feature to DataRetrieval.jl when you load them:
 
 | Package | What it adds |
 |:--- |:--- |
-| `GeoDataFrames` | Points, lines and polygons in the `geometry` column, with a coordinate reference system. Without it, the column holds the coordinates as lists. |
+| `GeoDataFrames` | Points, lines and polygons in the `geometry` column, with a coordinate reference system. Without it, the column holds the coordinates as lists (`NLDI`: GeoJSON). |
 | `DuckDB` | [Bulk downloads](bulk.md), which read Parquet files |
 
 ## Get an API key
@@ -75,7 +75,7 @@ df, meta = WaterData.continuous(monitoring_location_id="USGS-01646500",
 first(select(df, :time, :value, :unit_of_measure, :approval_status), 3)
 ```
 
-A query returns a table and a `Metadata`, which has the URL of the request, the seconds
+Most functions return a table and a `Metadata`, which has the URL of the request, the seconds
 it took and the headers of the reply:
 
 ```@example start

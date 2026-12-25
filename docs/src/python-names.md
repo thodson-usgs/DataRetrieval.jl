@@ -6,7 +6,7 @@ functions keep the Julia package's own style (`WaterData.daily`, not `get_daily`
 arguments are Python's. Most arguments of the R functions `read_waterdata_*` have the same names too,
 in the same `snake_case`.
 
-An empty cell in the first column means that the R package has no function for it.
+An empty cell means that the package has no function for it.
 
 ## Water Data functions
 
@@ -27,13 +27,14 @@ An empty cell in the first column means that the R package has no function for i
 | | `get_time_series_methods` | `time_series_methods` |
 | | `get_time_series_revisions` | `time_series_revisions` |
 | `read_waterdata` | `get_cql` | `cql` |
-| `get_ogc_params` | `get_queryables` | `queryables` |
+| | `get_queryables` | `queryables` |
+| `get_ogc_params` | | `ogc_params` |
 | `read_waterdata_metadata` | `get_reference_table` | `reference_table` |
 | `read_waterdata_ratings` | `get_ratings` | `ratings` |
-| `search_stac` | `catalog.search_items` | `search_items` |
-| | `bulk.get_urls` | `bulk_urls` |
-| `read_waterdata_daily_bulk` | `bulk.get_daily` | `bulk_daily` |
-| `read_waterdata_continuous_bulk` | `bulk.get_continuous` | `bulk_continuous` |
+| `search_stac` | `catalog.search_items` (proposed) | `search_items` |
+| | `bulk.get_urls` (proposed) | `bulk_urls` |
+| `read_waterdata_daily_bulk` | `bulk.get_daily` (proposed) | `bulk_daily` |
+| `read_waterdata_continuous_bulk` | `bulk.get_continuous` (proposed) | `bulk_continuous` |
 | `read_waterdata_samples` | `get_samples` | `samples` |
 | `summarize_waterdata_samples` | `get_samples_summary` | `samples_summary` |
 | `check_waterdata_sample_params` | `get_codes` | `codes` |
@@ -42,8 +43,9 @@ An empty cell in the first column means that the R package has no function for i
 | | `target_chunks(n)` | `with_config(Configuration(:waterdata; target_chunks=n))` |
 | | `WaterdataConfiguration` | `Configuration(:waterdata; ...)` |
 
-`data`, `ogc_requests` and `ogc_params` are only in Julia, as are `results`, `locations`,
-`activities`, `projects` and `organizations`, which call `samples` with one `service`.
+*Proposed* means that the function is in an open pull request of the Python package and not yet in a
+release. `data` and `ogc_requests` are only in Julia, as are `results`, `locations`, `activities`,
+`projects` and `organizations`, which call `samples` with one `service`.
 
 ## NGWMN functions
 
@@ -67,7 +69,7 @@ An empty cell in the first column means that the R package has no function for i
 | `readWQPdata(service = "Project")` | `wqp.what_projects` | `WQP.projects` |
 | `whatWQPsamples` | `wqp.what_activities` | `WQP.activities` |
 | `readWQPdata(service = "ResultDetectionQuantitationLimit")` | `wqp.what_detection_limits` | `WQP.detection_limits` |
-| | `wqp.what_habitat_metrics` | `WQP.habitat_metrics` |
+| `readWQPdata(service = "BiologicalMetric")` | `wqp.what_habitat_metrics` | `WQP.habitat_metrics` |
 | `readWQPdata(service = "ProjectMonitoringLocationWeighting")` | `wqp.what_project_weights` | `WQP.project_weights` |
 | `whatWQPmetrics` | `wqp.what_activity_metrics` | `WQP.activity_metrics` |
 | | `wqp.wqp_url`, `wqp.wqx3_url` | `WQP.url` |

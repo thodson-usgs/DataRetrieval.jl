@@ -33,7 +33,7 @@ plot(iv.time, iv.value; legend=false, title="Potomac River near Washington, D.C.
      xlabel="Time (UTC)", ylabel="Discharge ($(colmetadata(iv, :value, "unit")))")
 ```
 
-One call returns at most 1,100 days of continuous values. For more, see [Bulk downloads](../bulk.md).
+`continuous` refuses a span of more than 1,100 days. For more, see [Bulk downloads](../bulk.md).
 
 ## The latest values
 

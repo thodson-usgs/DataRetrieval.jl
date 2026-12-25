@@ -33,8 +33,8 @@ using DataRetrieval
 ```
 
 Julia compiles the package again after each change to its source. Most of that time goes to two queries
-that make the first query of a session fast. To leave them out, add the Preferences package to the
-environment and run this once:
+that make the first query of a session fast. To leave them out, add the Preferences package to your
+default environment (`pkg> activate`, then `add Preferences`), activate this one again, and run this once:
 
 ```julia
 using DataRetrieval, Preferences

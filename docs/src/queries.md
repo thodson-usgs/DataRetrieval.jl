@@ -58,8 +58,8 @@ WaterData.monitoring_locations(state="WI", site_type="Stream")
 WaterData.monitoring_locations(state="55", site_type="Stream")
 ```
 
-`monitoring_locations`, `combined_metadata`, the statistics, the bulk downloads, `NGWMN` and `NWDC`
-take `state`. The other Water Data collections with a state, such as `daily`, take the service's
+`monitoring_locations`, `combined_metadata`, the statistics, the bulk downloads, `NGWMN.sites`,
+`NGWMN.providers` (one state at a time) and `NWDC.wateruse` take `state`. The other Water Data collections with a state, such as `daily`, take the service's
 `state_name` (`"Wisconsin"`) or `state_code` (`"55"`). To find time series by state, use
 `combined_metadata`: `series_metadata` takes `state` too, with a warning, but only until USGS retires
 version 0 of the API.
@@ -112,6 +112,8 @@ For 2018 to 2020 that is `start="../2020-12-31", stop="2018-01-01/.."`.
 
 ## Columns and rows
 
+The collections of `WaterData` take these arguments:
+
 | Argument | Effect |
 |:--- |:--- |
 | `properties=["time", "value"]` | Return only these columns, in this order, and `geometry`. A large query is faster with fewer columns. |
@@ -163,8 +165,8 @@ high = subset(df, :value => ByRow(>(500)); skipmissing=true)
 
 A number without quotes, as in `value > 500`, throws an `ArgumentError`.
 
-[`WaterData.cql`](@ref) sends a whole CQL2 expression, as text or as a `Dict` for CQL2 JSON, to
-any collection.
+[`WaterData.cql`](@ref) sends a whole expression in CQL2 JSON, as a `Dict` or as text, to any
+collection. CQL2 text goes in `filter`.
 
 ## Other services
 

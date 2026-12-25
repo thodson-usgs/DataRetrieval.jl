@@ -15,11 +15,11 @@ using DataRetrieval, DataFrames
 df, meta = WaterData.daily(monitoring_location_id="USGS-01491000",
                            parameter_code="00060", time="2024-01-01/2024-01-31")
 meta.url                         # the request that was sent
-meta.elapsed                     # the seconds it took
+meta.elapsed                     # the seconds that the service took
 meta["x-ratelimit-remaining"]    # a header of the reply: the requests left
 ```
 
-A query that matches nothing returns a table with no rows and is not an error, so test
+A query that matches nothing usually returns a table with no rows and is not an error, so test
 `isempty(df)`.
 
 `ratings` returns a dictionary of tables, one for each rating file, and `StreamStats.watershed` a
@@ -33,8 +33,8 @@ there when only the table is kept:
 metadata(df, "url")
 ```
 
-The rest of this page describes the tables of the Water Data APIs. Those of `samples` and `WQP` have the
-columns of the Water Quality Exchange, and a UTC time such as `Activity_StartDateTime` for each date, time
+The rest of this page describes the tables of the Water Data collections, such as `daily`. Those of
+`samples` and `WQP` have the columns of the Water Quality Exchange, and a UTC time such as `Activity_StartDateTime` for each date, time
 and time zone; see [Water quality](examples/water-quality.md).
 
 ## One row for each value
@@ -117,7 +117,8 @@ GeoDataFrames.write("sites.gpkg", sites)    # a file that GIS programs read
 
 Plots draws the lines and polygons of `NLDI` directly, as in `plot(basin.geometry)`.
 
-Without GeoDataFrames, `geometry` holds the coordinates, such as `[-75.79, 38.997]`.
+Without GeoDataFrames, the `geometry` of a Water Data table holds the coordinates, such as
+`[-75.79, 38.997]`. That of `NLDI` and `StreamStats` holds the GeoJSON object.
 
 Rows at one location share one geometry in memory. To change the coordinates of a single row, change
 a copy, `deepcopy(df.geometry[1])`; see [Memory](chunking.md#Memory).

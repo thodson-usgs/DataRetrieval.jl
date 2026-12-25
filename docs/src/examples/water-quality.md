@@ -24,7 +24,7 @@ select(phosphorus, :characteristicUserSupplied, :resultCount, :firstActivity,
 
 ## Results
 
-`profile` chooses the columns. `"narrow"` has the fewest, and the default, `"fullphyschem"`, the most:
+`profile` chooses the columns. `"narrow"` has few, and the default, `"fullphyschem"`, has many:
 
 ```@example quality
 unfiltered = "Phosphorus as phosphorus, water, unfiltered"

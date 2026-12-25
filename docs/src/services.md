@@ -17,7 +17,7 @@ Each service has a module. This page says which function returns which data, and
 | [`NWDC`](@ref) | National Water Availability Assessment Data Companion: modeled water use | [Data companion](https://water.usgs.gov/nwaa-data/) |
 
 The seventh module, [`NWIS`](@ref), is a stub. Its functions were removed, and each throws an
-error that names its replacement; see [Upgrading](upgrading.md).
+error that names its replacement, if there is one; see [Upgrading](upgrading.md).
 
 ## Sites and what they measure
 
@@ -94,7 +94,7 @@ error that names its replacement; see [Upgrading](upgrading.md).
 ## A query the functions above cannot express
 
 - [`WaterData.queryables`](@ref) lists the filters of a Water Data collection.
-- [`WaterData.cql`](@ref) sends a CQL2 filter to any collection.
+- [`WaterData.cql`](@ref) sends a CQL2 JSON filter to any collection.
 - [`WaterData.data`](@ref) queries a collection by name.
 - [`WaterData.search_items`](@ref) and [`WaterData.bulk_urls`](@ref) search the catalog of
   published files.
