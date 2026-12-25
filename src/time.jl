@@ -159,8 +159,9 @@ function _parse_iso8601(text::AbstractString)
         offset = (sign_char == UInt8('-') ? -1 : 1) * (60off_hour + off_minute)
     end
     i > n || return nothing
-    return ParsedTime(date + Hour(hour) + Minute(minute) + Second(second) +
-                      Millisecond(millisecond), true, offset)
+    # One period, because Dates adds several by way of a list of them, which it allocates.
+    clock = Millisecond(1000 * (60 * (60hour + minute) + second) + millisecond)
+    return ParsedTime(date + clock, true, offset)
 end
 
 # `p` as a UTC instant.
@@ -190,16 +191,18 @@ Type the column `raw` (called `name`) as times, reading each value as ISO 8601.
   time is `missing` too, and a warning gives the count so it cannot be mistaken for a gap.
 """
 function _parse_times(raw::AbstractVector, name::AbstractString)
-    parsed = Vector{Union{Nothing,ParsedTime}}(nothing, length(raw))
-    unreadable = 0
+    times = Vector{Union{Missing,DateTime}}(missing, length(raw))
+    present = with_offset = with_time = unreadable = 0
     for (k, x) in enumerate(raw)
         _is_blank(x) && continue
         p = _parse_iso8601(string(x))
-        p === nothing ? (unreadable += 1) : (parsed[k] = p)
+        p === nothing && (unreadable += 1; continue)
+        times[k] = _utc(p)
+        present += 1
+        with_offset += p.offset !== nothing
+        with_time += p.has_time
     end
-    present = filter(!isnothing, parsed)
-    with_offset = count(p -> p.offset !== nothing, present)
-    without_offset = length(present) - with_offset
+    without_offset = present - with_offset
     if with_offset > 0 && without_offset > 0
         @warn string("Read ", _plural(without_offset), " without a UTC offset in column '",
                      name, "' as UTC, because other values in the column have an offset. ",
@@ -207,10 +210,9 @@ function _parse_times(raw::AbstractVector, name::AbstractString)
                      "the raw values, repeat the call with convert_type=false.")
     end
     unreadable > 0 && _warn_unparsed(unreadable, name, "datetimes")
-    if !isempty(present) && !any(p -> p.has_time, present)
-        return Union{Missing,Date}[p === nothing ? missing : Date(p.datetime) for p in parsed]
-    end
-    return Union{Missing,DateTime}[p === nothing ? missing : _utc(p) for p in parsed]
+    present > 0 && with_time == 0 &&
+        return Union{Missing,Date}[ismissing(t) ? missing : Date(t) for t in times]
+    return times
 end
 
 function _warn_unparsed(count::Integer, name::AbstractString, kind::AbstractString)

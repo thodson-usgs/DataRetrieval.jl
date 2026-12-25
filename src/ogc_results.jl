@@ -93,21 +93,19 @@ function _extract_features(body)
     return features isa AbstractVector && !isempty(features) ? features : nothing
 end
 
-# The leaf values of nested objects, named by their path joined with `_` (`station: {code:
-# "A"}` is `station_code`). A feature's own values come first, then the flattened objects,
-# as pandas `json_normalize` orders them.
-function _flatten_properties(props::AbstractDict, prefix::AbstractString="")
-    own = Pair{String,Any}[]
-    nested = Pair{String,Any}[]
+# Call `f(name, value)` for each leaf value of nested objects, named by its path joined with
+# `_` (`station: {code: "A"}` is `station_code`). A feature's own values come first, then the
+# nested objects, as pandas `json_normalize` orders them.
+function _each_property(f::F, props::AbstractDict, prefix::String="") where {F}
+    nested = false
     for (k, v) in props
-        key = string(prefix, k)
-        if v isa AbstractDict
-            append!(nested, _flatten_properties(v, key * "_"))
-        else
-            push!(own, key => v)
-        end
+        v isa AbstractDict ? (nested = true) : f(isempty(prefix) ? String(k) : string(prefix, k), v)
     end
-    return append!(own, nested)
+    nested || return nothing
+    for (k, v) in props
+        v isa AbstractDict && _each_property(f, v, string(prefix, k, "_"))
+    end
+    return nothing
 end
 
 _missing_for_null(x) = x === nothing ? missing : x
@@ -166,7 +164,7 @@ function _feature_page(body)
     for (i, feature) in enumerate(features)
         feature isa AbstractDict || continue
         props = get(feature, "properties", nothing)
-        props isa AbstractDict && for (name, value) in _flatten_properties(props)
+        props isa AbstractDict && _each_property(props) do name, value
             column(name)[i] = _missing_for_null(value)
         end
         ids[i] = _missing_for_null(get(feature, "id", nothing))
@@ -219,7 +217,7 @@ end
 function _common_type(col::AbstractVector)
     kind = nothing
     for x in col
-        ismissing(x) && continue
+        (ismissing(x) || typeof(x) === kind) && continue
         k = x isa AbstractString ? String : x isa Bool ? Bool :
             x isa Int64 ? Int64 : x isa Float64 ? Float64 :
             x isa AbstractVector && all(v -> v isa AbstractString, x) ? Vector{String} : Any
@@ -235,9 +233,12 @@ end
 # here, once, so the type does not depend on how the result was paged.
 function _narrow(col::AbstractVector)
     T = _common_type(col)
-    T === Any && return col
-    return Union{Missing,T}[ismissing(x) ? missing : convert(T, x) for x in col]
+    return T === Any ? col : _typed(T, col)
 end
+
+# A function of its own, so that the loop is compiled for the `T` found at run time.
+_typed(::Type{T}, col::AbstractVector) where {T} =
+    Union{Missing,T}[x isa Union{Missing,T} ? x : convert(T, x) for x in col]
 
 # The text of a number a service might send, as `tryparse(Float64, _)` should read it:
 # not Julia's hexadecimal floats or `1f3`.

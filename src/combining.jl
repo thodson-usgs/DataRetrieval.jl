@@ -4,29 +4,19 @@
 # The header USGS uses to report the quota left in the hour.
 const _QUOTA_HEADER = "x-ratelimit-remaining"
 
-# Join frames, then give each column the type its values call for, so a column's type
-# does not depend on how the rows were split (a chunk with only `missing` in a column
-# would otherwise widen it).
-function _concat_frames(frames::AbstractVector{<:AbstractDataFrame})
-    combined = reduce(vcat, frames; cols=:union)
-    for name in names(combined)
-        combined[!, name] = identity.(combined[!, name])
-    end
-    return combined
-end
-
 """
     _combine_chunk_frames(frames) -> DataFrame
 
 The rows of every chunk's frame, in order. Empty frames are left out. Rows with the same
 non-missing `id` appear once (a filter's clauses can match a feature twice, and a list
-can repeat a value); rows with no `id` are all kept.
+can repeat a value); rows with no `id` are all kept. The columns are not typed here, because
+`_finalize_ogc` types them from the joined rows, as it does for a query that was not split.
 """
 function _combine_chunk_frames(frames::AbstractVector{<:AbstractDataFrame})
     non_empty = [f for f in frames if nrow(f) > 0]
     isempty(non_empty) && return isempty(frames) ? DataFrame() : copy(first(frames))
     length(non_empty) == 1 && return copy(only(non_empty))
-    combined = _concat_frames(non_empty)
+    combined = reduce(vcat, non_empty; cols=:union)
     "id" in names(combined) || return combined
     has_id = .!ismissing.(combined.id)
     all(has_id) && return unique(combined, :id)
