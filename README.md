@@ -6,8 +6,8 @@
 
 DataRetrieval.jl downloads water data from the web services of the U.S. Geological Survey
 (USGS) and its partners: streamflow, groundwater levels, water quality, monitoring locations,
-river networks and water use. Each function sends a query and returns a `DataFrame` with a
-description of the request. It is the Julia counterpart of the R package
+river networks and water use. A query returns a `DataFrame` and a description of the
+request. It is the Julia counterpart of the R package
 [dataRetrieval](https://github.com/DOI-USGS/dataRetrieval) and the Python package
 [dataretrieval](https://github.com/DOI-USGS/dataretrieval-python).
 

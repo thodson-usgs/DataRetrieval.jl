@@ -6,8 +6,7 @@ CurrentModule = DataRetrieval
 
 DataRetrieval.jl downloads water data from the web services of the U.S. Geological Survey
 (USGS) and its partners: streamflow, groundwater levels, water quality, monitoring locations,
-river networks and water use. Each function sends a query and returns a `DataFrame` with a
-description of the request:
+river networks and water use. A query returns a `DataFrame` and a description of the request:
 
 ```julia
 using DataRetrieval
