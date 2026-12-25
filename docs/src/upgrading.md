@@ -83,17 +83,18 @@ the [status of the services](https://doi-usgs.github.io/dataRetrieval/articles/S
   `Dict` of those fields. An unknown argument throws an `ArgumentError`.
 - **The package requests v1 of the Water Data OGC API** (`api.waterdata.usgs.gov/ogcapi/v1`),
   which USGS now serves by default. v0 stays online until June 2027;
-  `with_config(Configuration(:waterdata; api_version="v0"))` or `api_version = "v0"` in the
-  `[waterdata]` table of the configuration file pins it, but results are shaped for v1.
+  `with_config(Configuration(:waterdata; api_version="v0")) do ... end` or `api_version = "v0"` in
+  the `[waterdata]` table of the configuration file pins it, but results are shaped for v1.
   The Samples, Statistics and STAC services have their own versions and are not affected.
 - **`series_metadata` no longer returns `begin_utc`, `end_utc`, `state_name` or
   `hydrologic_unit_code`**, because v1 dropped them. `begin` and `end` are in UTC. A call
   that names one of these four, as a filter or in `properties`, still works: it is sent to
   v0 with a warning, until v0 is retired on or after 2027-06-01. Filter with `start` and
   `stop` instead, and use `combined_metadata` for state and hydrologic unit.
-- **Each collection's id column is last, and `daily` keeps its.** The service's `id` is
+- **The id column is last in most collections, and `daily` keeps its.** The service's `id` is
   renamed to the collection's id (`continuous_id`, `latest_daily_id`, `combined_meta_id`
-  and so on) and placed after the other columns. `daily` used to drop
+  and so on) and placed after the other columns, except `monitoring_location_id` in
+  `monitoring_locations` and `time_series_id` in `series_metadata`. `daily` used to drop
   `daily_id`; it now returns it.
 - **An unknown argument throws.** `WaterData.daily(monitoring_location_idd="...")` used to
   send the misspelled filter and receive an HTTP 400 from the service. A name that is not a

@@ -195,7 +195,7 @@ _drop_args(args::AbstractVector{<:Pair}, keys) =
 # The API keys every collection on `id`; callers name it after the collection
 # (`monitoring_location_id`, `daily_id`). Dropping an alias without moving its value to
 # `id` would send an unfiltered query. An explicit `id` wins, and a collection-scoped
-# name (`monitoring_locations_id`) wins over the getter's own `id_name`.
+# name (`monitoring_locations_id`) wins over the function's own `id_name`.
 function _switch_arg_id(args::AbstractVector{<:Pair}, id_name::AbstractString,
                         collection::AbstractString)
     collection_id = replace(collection, "-" => "_") * "_id"
@@ -260,7 +260,7 @@ function _partition_request_params(args::AbstractVector{<:Pair}; use_cql2::Bool)
 end
 
 const _FOLD_REMEDY =
-    "Remove filter, so that the list is sent in the request body, or write the filter as " *
+    "Remove filter, so that the vector is sent in the request body, or write the filter as " *
     "CQL2 JSON with filter_lang=\"cql-json\"."
 
 # `prop IN ('a', 'b') AND ... AND (filter_text)`.
@@ -370,7 +370,7 @@ function _construct_cql_request(collection::AbstractString, cql_body::AbstractSt
                       ["Content-Type" => _CQL2_JSON_TYPE], String(cql_body))
 end
 
-# The shared parameters, taken out of a getter's arguments.
+# The shared parameters, taken out of a function's arguments.
 const _SHARED_PARAMS = ("properties", "bbox", "limit", "skip_geometry")
 
 """
@@ -398,7 +398,7 @@ end
     _ogc_request(collection, output_id, args; base_url, dialect=OgcDialect(),
                  extra_query=()) -> OgcRequest
 
-The request for a getter's prepared `args` (see `_ogc_args`): the id is switched to
+The request for a function's prepared `args` (see `_ogc_args`): the id is switched to
 `id`, `properties` is translated, a blank `filter` is dropped (the APIs answer it with
 HTTP 400), a CQL text `filter` is checked for a comparison with an unquoted number, and the
 request is built by `_construct_api_request`. `extra_query` pairs are added to the URL as they

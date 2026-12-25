@@ -87,7 +87,6 @@ concurrency = 16
 concurrency = 4
 
 [waterdata.bulk]       # a named profile: unused until code selects it
-concurrency = "unbounded"
 target_chunks = 8
 ```
 

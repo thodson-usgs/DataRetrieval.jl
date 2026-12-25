@@ -155,7 +155,9 @@ chunks that finished are kept. An error `e` has the fields
 The functions of `WaterData`, `NGWMN` and `NWDC` throw it, except those that send a query which
 cannot be resumed: `WaterData.samples` and the other functions for samples, `codes`,
 `stats_por`, `stats_date_range`, `queryables`, `ogc_requests` and `ogc_params`. These, and the
-functions of `WQP`, `NLDI` and `StreamStats`, throw the error that is the `cause` here.
+functions of `WQP`, `NLDI` and `StreamStats`, throw the error that is the `cause` here. When a
+page after the first fails, `stats_por` and `stats_date_range` throw a [`PaginationError`](@ref)
+with that `cause`.
 
 [`status_code`](@ref) and [`retry_after`](@ref) report what `cause` reports, and
 [`isretryable`](@ref) is `true`.

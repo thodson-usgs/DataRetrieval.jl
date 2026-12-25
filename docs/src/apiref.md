@@ -3,8 +3,8 @@
 The public functions and types of DataRetrieval.jl. The functions of the USGS Water Data
 APIs are on [a page of their own](apiref-waterdata.md).
 
-The names on these two pages are the public interface. In the REPL, `?WaterData.daily` shows
-the same text. From Julia 1.11 the help of any other name of the package starts with a warning
+The names on these two pages are the public interface. In the REPL, `??WaterData.daily` shows
+the same text, and `?WaterData.daily` its first part. From Julia 1.11 the help of any other name of the package starts with a warning
 that it may be internal: such a name can change in any release.
 
 ## Index
@@ -128,7 +128,7 @@ search
 ## NGWMN functions
 
 Sites, water levels, lithology, well construction and providers of the
-[National Ground-Water Monitoring Network](https://cida.usgs.gov/ngwmn/).
+[National Ground-Water Monitoring Network](https://www.usgs.gov/apps/ngwmn/).
 
 ```@meta
 CurrentModule = DataRetrieval.NGWMN

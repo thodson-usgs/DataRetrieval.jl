@@ -312,7 +312,7 @@ function _error_message(status::Integer, body::AbstractVector{UInt8}, url::Abstr
                         reason::AbstractString=""; detail::Union{Nothing,AbstractString}=nothing)
     if status == 429
         advice = _is_token_host(url) ?
-                 "Please obtain an API token ($(_key_variables(url))) or try again later." :
+                 "Please obtain an API key ($(_key_variables(url))) or try again later." :
                  "Please try again later."
         return "429: Too many requests made. $advice"
     end
@@ -330,8 +330,8 @@ function _error_message(status::Integer, body::AbstractVector{UInt8}, url::Abstr
 end
 
 const _URL_TOO_LONG_ADVICE =
-    "Modify your query to pass fewer values in its list arguments, or split a long " *
-    "list across several calls and concatenate the results."
+    "Modify your query to pass fewer values in its vector arguments, or split a long " *
+    "vector across several calls and concatenate the results."
 
 # Throw the error for an error status. `url` is already safe to print.
 function _raise_for_status(status::Integer, headers, body::AbstractVector{UInt8},
@@ -602,7 +602,7 @@ function _paginated_failure_message(pages::Integer, cause, url::AbstractString)
     isempty(text) && (text = string(nameof(typeof(cause))))
     action = cause isa RateLimited ? "wait for the rate-limit window to reset and retry" :
                                      "retry the request (possibly after a short backoff)"
-    token = _is_token_host(url) ? ", or obtain an API token" : ""
+    token = _is_token_host(url) ? ", or obtain an API key" : ""
     return string("Paginated request failed after collecting ", pages, " page(s): ", text,
                   ". To recover: ", action, ", reduce the request size (e.g. fewer ",
                   "locations, a shorter time range, or a smaller `limit`)", token, ".")

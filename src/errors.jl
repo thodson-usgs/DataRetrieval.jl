@@ -186,7 +186,7 @@ CertificateError(message::AbstractString; cause=nothing) =
     URLTooLong(message)
 
 The request URL was too long: the service answered with HTTP 413 or 414, or the URL has more
-than 65,536 bytes and was not sent. Pass fewer values, or split the call. A list that the
+than 65,536 bytes and was not sent. Pass fewer values, or split the call. A vector that the
 package can split itself does not cause this error; see [`Unchunkable`](@ref).
 """
 struct URLTooLong <: RequestTooLarge
@@ -198,7 +198,7 @@ URLTooLong(message::AbstractString) = URLTooLong(String(message))
     Unchunkable(message)
 
 The query is over the service's size limit and cannot be split to fit it, even with one value of
-each list in a request, or has no list to split. It was not sent. Pass shorter values, simplify
+each vector in a request, or has no vector to split. It was not sent. Pass shorter values, simplify
 the filter, or split the call.
 """
 struct Unchunkable <: RequestTooLarge

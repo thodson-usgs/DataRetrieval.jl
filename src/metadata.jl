@@ -4,7 +4,7 @@
 A description of the request, which a function of a service returns after its result:
 
 - `url::String`: the request URL: the first page's for a result of several pages, and that of
-  the whole query for one that was split. It holds no credentials. A list of values can be in
+  the whole query for one that was split. It holds no credentials. A vector of values can be in
   the body of a Water Data request, which the URL does not show.
 - `elapsed::Float64`: the seconds the service took to answer, summed over the pages. Failed
   attempts and the waits between them are not counted.

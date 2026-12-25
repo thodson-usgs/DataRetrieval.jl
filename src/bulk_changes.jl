@@ -1,4 +1,4 @@
-# The change query of a bulk getter: the API requests for what the published files do not
+# The change query of a bulk function: the API requests for what the published files do not
 # hold. Ported from python-dataretrieval's `waterdata/bulk/_changes.py`. Included into
 # `WaterData`, after bulk_files.jl.
 #

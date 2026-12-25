@@ -175,9 +175,8 @@ function _fit_to_limit!(p::ChunkPlan, size_of, limit)
             size > best_size && ((best_axis, best_index, best_size) = (a, i, size))
         end
         best_axis == 0 && throw(Unchunkable(
-            "Request exceeds $limit bytes (URL + body) at the smallest reducible plan " *
-            "(every axis at one value per chunk). Reduce input sizes, shorten or " *
-            "simplify the filter, or split the call manually."))
+            "The request exceeds $limit bytes (URL and body) even with one value of each " *
+            "vector in a request. Pass shorter values, simplify the filter, or split the call."))
         _halve!(p.partitions[best_axis], best_index)
     end
     return p
@@ -212,9 +211,9 @@ function _check_unsplittable(args, size_of, limit)
     filter !== nothing && !_is_chunkable_filter(filter, _lookup(args, "filter_lang")) &&
         return nothing
     throw(Unchunkable(
-        "Request exceeds $limit bytes (URL + body) and has no chunkable multi-value " *
-        "argument to split (e.g. a single large CQL `IN` clause, or one oversized " *
-        "value). Narrow the query, simplify the filter, or split the call manually."))
+        "The request exceeds $limit bytes (URL and body) and has no argument with several " *
+        "values that the package can split, for example because the filter is one long `IN` " *
+        "clause. Narrow the query, simplify the filter, or split the call."))
 end
 
 """
