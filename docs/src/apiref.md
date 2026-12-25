@@ -1,12 +1,11 @@
-# API Reference
+# API reference
 
-Documentation for `DataRetrieval.jl`'s public functions. The functions of the USGS Water Data
+The public functions and types of DataRetrieval.jl. The functions of the USGS Water Data
 APIs are on [a page of their own](apiref-waterdata.md).
 
-The names on these two pages are the public interface. In the REPL, `?WaterData.daily` shows
-the same text. From Julia 1.11 the help of any other name of the package starts with a warning
+The names on these two pages are the public interface. In the REPL, `??WaterData.daily` shows
+the same text, and `?WaterData.daily` its first part. From Julia 1.11 the help of any other name of the package starts with a warning
 that it may be internal: such a name can change in any release.
-
 
 ## Index
 
@@ -19,6 +18,7 @@ CurrentModule = DataRetrieval
 ```
 
 ```@docs
+DataRetrieval
 NWIS
 WQP
 WaterData
@@ -87,9 +87,9 @@ set_token!
 clear_token!
 ```
 
-## WQP Functions
-Functions that are related to the
-[Water Quality Portal](https://waterqualitydata.us/).
+## WQP functions
+
+WQP queries the [Water Quality Portal](https://www.waterqualitydata.us/).
 
 ```@meta
 CurrentModule = DataRetrieval.WQP
@@ -109,9 +109,9 @@ project_weights
 activity_metrics
 ```
 
-## NLDI Functions
-Functions that are related to the
-[USGS NLDI API](https://api.water.usgs.gov/nldi/swagger-ui/index.html).
+## NLDI functions
+
+NLDI queries the [USGS NLDI API](https://api.water.usgs.gov/nldi/swagger-ui/index.html).
 
 ```@meta
 CurrentModule = DataRetrieval.NLDI
@@ -125,9 +125,10 @@ features_by_data_source
 search
 ```
 
-## NGWMN Functions
+## NGWMN functions
+
 Sites, water levels, lithology, well construction and providers of the
-[National Ground-Water Monitoring Network](https://api.waterdata.usgs.gov/ngwmn/ogcapi).
+[National Ground-Water Monitoring Network](https://www.usgs.gov/apps/ngwmn/).
 
 ```@meta
 CurrentModule = DataRetrieval.NGWMN
@@ -141,7 +142,8 @@ well_construction
 providers
 ```
 
-## StreamStats Functions
+## StreamStats functions
+
 Delineate a basin and compute its characteristics with
 [SS-Delineate](https://streamstats.usgs.gov/ss-delineate/docs) and
 [SS-Hydro](https://streamstats.usgs.gov/ss-hydro/docs).
@@ -158,9 +160,10 @@ Watershed
 StreamStatsResponseError
 ```
 
-## NWDC Functions
-Modeled water-use data from the National Water Availability Assessment Data Companion,
-on a HUC12 grid, for any state, county or hydrologic unit.
+## NWDC functions
+
+Modeled water use from the National Water Availability Assessment Data Companion, for the
+12-digit hydrologic units (HUC12) of a state, a county or a larger hydrologic unit.
 
 ```@meta
 CurrentModule = DataRetrieval.NWDC

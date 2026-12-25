@@ -131,12 +131,12 @@ _csv_reply(text) = reply(text; headers=["Content-Type" => "text/csv", "mock_head
         with_fake() do fake
             e = try WaterData.samples(service="foo", profile="bar") catch e e end
             @test e isa ArgumentError
-            @test occursin("Invalid service: 'foo'", e.msg)
-            @test occursin("'results'", e.msg) && occursin("'organizations'", e.msg)
+            @test occursin("Invalid service: \"foo\"", e.msg)
+            @test occursin("\"results\"", e.msg) && occursin("\"organizations\"", e.msg)
             e = try WaterData.samples(service="results", profile="foo") catch e e end
             @test e isa ArgumentError
-            @test occursin("Invalid profile: 'foo' for service 'results'", e.msg)
-            @test occursin("'fullphyschem'", e.msg) && !occursin("'site'", e.msg)
+            @test occursin(r"Invalid profile: \"foo\" for service .results.", e.msg)
+            @test occursin("\"fullphyschem\"", e.msg) && !occursin("\"site\"", e.msg)
             # A profile of another service is not valid here.
             @test_throws ArgumentError WaterData.samples(service="locations", profile="fullphyschem")
             @test isempty(requests(fake))
@@ -252,7 +252,7 @@ _csv_reply(text) = reply(text; headers=["Content-Type" => "text/csv", "mock_head
         end
         e = try WaterData.codes("invalid_service") catch e e end
         @test e isa ArgumentError
-        @test occursin("Invalid code_service: 'invalid_service'", e.msg) && occursin("'states'", e.msg)
+        @test occursin("Invalid code_service: \"invalid_service\"", e.msg) && occursin("\"states\"", e.msg)
         with_fake() do fake
             queue!(fake, reply("down"; status=503))
             @test_throws ServiceUnavailable WaterData.codes("states")

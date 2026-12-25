@@ -77,8 +77,8 @@ end
 
 # Fetch every page of an OGC collection. `first_page()` sends the request and
 # `next_page(url)` fetches a next-page link; both return a reply. Paging stops once
-# `max_rows` rows are held. Returns the combined frame and its metadata. A page that fails
-# after the first raises a `PaginationError`; the pages so far are not returned.
+# `max_rows` rows are held. Returns the combined table and its metadata. A page that fails
+# after the first throws a `PaginationError`; the pages so far are not returned.
 function _ogc_pages(first_page, next_page, no_paging, max_rows=nothing)
     return _paginate(first_page,
                      reply -> _parse_ogc_page(reply, no_paging),

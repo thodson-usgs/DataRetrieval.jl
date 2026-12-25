@@ -1,12 +1,11 @@
-# The filters each Water Data collection accepts, so that a getter can refuse an argument
-# the collection does not have before sending anything. The service answers an unknown
-# filter with HTTP 400 and no remedy.
+# The filters each Water Data collection accepts, so that an argument the collection does not
+# have is refused before anything is sent. The service answers an unknown filter with HTTP 400
+# and no remedy.
 #
-# GENERATED from python-dataretrieval's tests/data/waterdata_queryables.json at main
-# 40407228 (v1 of the API), which is also test/fixtures/waterdata_queryables.json. The
-# offline tests check this table against that file, and the live suite checks it against
-# the service, so a field USGS adds or removes is noticed. `id` and `geometry` are not
-# filters, so they are not listed.
+# Generated from python-dataretrieval's `tests/data/waterdata_queryables.json` (v1 of the API),
+# which is also test/fixtures/waterdata_queryables.json. The offline tests check this table
+# against that file, and the live suite checks it against the service, so a field USGS adds or
+# removes is noticed. `id` and `geometry` are not filters on a column, so they are not listed.
 const _QUERYABLES = Dict{String,Vector{String}}(
     "channel-measurements" => [
         "channel_area", "channel_area_unit", "channel_evenness", "channel_flow",

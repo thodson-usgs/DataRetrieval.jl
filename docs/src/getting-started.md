@@ -31,7 +31,7 @@ Two packages add a feature to DataRetrieval.jl when you load them:
 
 | Package | What it adds |
 |:--- |:--- |
-| `GeoDataFrames` | Points, lines and polygons in the `geometry` column, with a coordinate reference system. Without it, the column holds the coordinates as lists (`NLDI`: GeoJSON). |
+| `GeoDataFrames` | Points, lines and polygons in the `geometry` column, with a coordinate reference system. Without it, the column holds vectors of coordinates (`NLDI`: GeoJSON). |
 | `DuckDB` | [Bulk downloads](bulk.md), which read Parquet files |
 
 ## Get an API key
@@ -96,6 +96,7 @@ plot(df.time, df.value; legend=false,
 ## Next steps
 
 - [Data services](services.md) lists the functions by the data they return.
-- [Writing queries](queries.md) covers lists, dates, columns and filters.
+- [Writing queries](queries.md) covers vectors, dates, columns and filters.
 - [Examples](examples/index.md) has a page for each kind of data.
-- In the REPL, `?WaterData.continuous` shows the arguments of a function.
+- In the REPL, `?WaterData.continuous` shows what a function does, and `??WaterData.continuous` its
+  arguments too.

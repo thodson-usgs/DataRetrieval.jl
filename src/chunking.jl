@@ -1,8 +1,8 @@
 # Chunk planning: how to split one over-long query into requests that fit the service's
 # byte limit. No I/O and no service names. A caller gives the query's arguments and a
 # function that measures the request an argument set would produce; the plan says which
-# argument sets to send. Ported from python-dataretrieval's `ogc/planning.py`
-# (ADR 0008): the split happens here, the running of the pieces in `fanout.jl`.
+# argument sets to send; `fanout.jl` runs them. Ported from python-dataretrieval's
+# `ogc/planning.py`.
 
 """
 The most bytes (URL plus body) a Water Data request may have. The API answers HTTP 414
@@ -175,9 +175,8 @@ function _fit_to_limit!(p::ChunkPlan, size_of, limit)
             size > best_size && ((best_axis, best_index, best_size) = (a, i, size))
         end
         best_axis == 0 && throw(Unchunkable(
-            "Request exceeds $limit bytes (URL + body) at the smallest reducible plan " *
-            "(every axis at one value per chunk). Reduce input sizes, shorten or " *
-            "simplify the filter, or split the call manually."))
+            "The request exceeds $limit bytes (URL and body) even with one value of each " *
+            "vector in a request. Pass shorter values, simplify the filter, or split the call."))
         _halve!(p.partitions[best_axis], best_index)
     end
     return p
@@ -212,9 +211,9 @@ function _check_unsplittable(args, size_of, limit)
     filter !== nothing && !_is_chunkable_filter(filter, _lookup(args, "filter_lang")) &&
         return nothing
     throw(Unchunkable(
-        "Request exceeds $limit bytes (URL + body) and has no chunkable multi-value " *
-        "argument to split (e.g. a single large CQL `IN` clause, or one oversized " *
-        "value). Narrow the query, simplify the filter, or split the call manually."))
+        "The request exceeds $limit bytes (URL and body) and has no argument with several " *
+        "values that the package can split, for example because the filter is one long `IN` " *
+        "clause. Narrow the query, simplify the filter, or split the call."))
 end
 
 """
@@ -227,10 +226,9 @@ request that `args` would send, or `nothing` when it cannot be built; for an
 
 Every list of more than one value, and a CQL text `filter` with more than one top-level
 `OR`, is an axis. The biggest chunk of any axis is halved until the largest request
-fits, so the plan has the fewest requests the limit allows. `max_chunks` (the
-`target_chunks` setting) splits a plan further, to at most that many requests in all
-(across axes, not each); the limit may still need more. A query that fits and has
-`max_chunks=1` is a plan of one request, `args` unchanged.
+fits. `max_chunks` (the `target_chunks` setting) splits a plan further, to at most that many
+requests in all (across axes, not each); the limit may still need more. A query that fits
+and has `max_chunks=1` is a plan of one request, `args` unchanged.
 
 Throws [`Unchunkable`](@ref) when even one value per chunk is too large, or when the
 query is too large and has nothing to split, and an `ArgumentError` for `max_chunks < 1`.

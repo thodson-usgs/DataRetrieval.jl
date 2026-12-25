@@ -13,17 +13,19 @@ warning.
 ```julia
 using DataRetrieval
 
-try
-    df, meta = WaterData.daily(monitoring_location_id="USGS-05427718",
-                               time="2024-01-01/..")
+result = try
+    WaterData.daily(monitoring_location_id="USGS-05427718", time="2024-01-01/..")
 catch e
     e isa DataRetrievalError || rethrow()
     @warn "The query failed" exception=e
+    nothing
 end
 ```
 
-An argument that a function of `WaterData` or `NGWMN` does not know throws an `ArgumentError` before
-any request is sent. `WQP` and `NWDC` send it, and the service may refuse it.
+An argument that a function does not know stops the call before any request is sent. The queries of
+`WaterData` and `NGWMN` throw an `ArgumentError` that names it. Functions with a fixed set of
+arguments, such as `WaterData.ratings` and those of `NLDI`, `StreamStats` and `NWDC`, throw a
+`MethodError`. `WQP` sends the argument, and the portal may refuse it.
 
 A query that matches nothing is not an error: it returns a table with no rows. There are two
 exceptions. The bulk downloads throw an `ArgumentError` if no site matches, and `NWDC` can refuse a

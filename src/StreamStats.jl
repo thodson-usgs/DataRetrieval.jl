@@ -1,19 +1,20 @@
 """
     module StreamStats
 
-Delineate the watershed above a point on a stream and compute its basin
-characteristics, with the USGS StreamStats services
-[SS-Delineate](https://streamstats.usgs.gov/ss-delineate/docs) and
-[SS-Hydro](https://streamstats.usgs.gov/ss-hydro/docs). They replaced the older
-StreamStats Services on January 30, 2026. Flow statistics come from the National
-Streamflow Statistics services, which this module does not wrap.
+USGS StreamStats: the watershed above a point on a stream, and its basin characteristics,
+from the services [SS-Delineate](https://streamstats.usgs.gov/ss-delineate/docs) and
+[SS-Hydro](https://streamstats.usgs.gov/ss-hydro/docs). The module has no flow statistics.
 
-- [`watershed`](@ref): delineate a basin and compute its characteristics.
-- [`sample_watershed`](@ref): the documented example, a basin in New York.
-- [`basin`](@ref): the basin polygon, as GeoJSON or as a table.
+- [`watershed`](@ref): delineate a watershed and compute its characteristics.
+- [`basin`](@ref): the outline of a watershed, as a table or as GeoJSON.
+- [`sample_watershed`](@ref): the watershed of a sample point in New York.
 
-The basin is a GeoJSON `FeatureCollection` (`ws.polygon`). `basin(ws)` returns it as
-a `GeoDataFrame` when `GeoDataFrames.jl` is loaded (`using GeoDataFrames`).
+# Examples
+```julia
+ws, meta = StreamStats.watershed("NY", -74.524, 43.939; basin_characteristics=["DRNAREA"])
+ws.parameters            # a row for each characteristic, with its value and unit
+StreamStats.basin(ws)    # the outline, as a table
+```
 """
 module StreamStats
 
@@ -52,9 +53,9 @@ _base_url() = _configured_base_url(; adapter=:streamstats, default=STREAMSTATS_U
 """
     StreamStatsResponseError(message)
 
-A StreamStats service answered with a success status but without what the call
-asked for, so the service has probably changed its response. Retrying will not
-help. A [`DataRetrievalError`](@ref).
+A StreamStats service answered with a success status but without what the call asked for, so
+the service has probably changed its response. A [`DataRetrievalError`](@ref) that is not
+retryable.
 """
 struct StreamStatsResponseError <: DataRetrievalError
     message::String
@@ -63,20 +64,21 @@ end
 """
     Watershed
 
-A delineated StreamStats watershed and its basin characteristics. Fields:
+A delineated watershed and its basin characteristics, as [`watershed`](@ref) returns it.
+Fields:
 
-- `point`: GeoJSON `FeatureCollection` with the delineation (pour) point, snapped to
-  the stream.
-- `polygon`: GeoJSON `FeatureCollection` with the basin polygon.
-- `parameters::DataFrame`: one row per basin characteristic, with columns `code`,
-  `name`, `description`, `unit`, `value` and `msg`. `value` is `missing` for a
-  characteristic SS-Hydro could not compute, and `msg` gives the reason. Empty when
-  none were requested.
-- `workspace_id::String`: the `workspace_id` of the response, which SS-Delineate
-  leaves empty.
+- `point`: the point the watershed drains to, as SS-Delineate returned it, in a parsed GeoJSON
+  `FeatureCollection`.
+- `polygon`: the outline, in a parsed GeoJSON `FeatureCollection`. [`basin`](@ref) returns it
+  as a table.
+- `parameters::DataFrame`: a row for each basin characteristic, with the columns `code`,
+  `name`, `description`, `unit`, `value` and `msg`. The `value` of a characteristic that
+  SS-Hydro could not compute is `missing`, and `msg` gives the reason. The table has no rows
+  when no characteristics were requested.
+- `workspace_id::String`: the `workspace_id` of the response, which SS-Delineate leaves empty.
 
-`Watershed(delineation)` builds one, with no `parameters`, from a parsed
-SS-Delineate response and sends no request. Use [`watershed`](@ref) to fetch one.
+`Watershed(delineation)` makes one, with no rows in `parameters`, from a parsed SS-Delineate
+response. It sends no request.
 """
 struct Watershed
     point::Any
@@ -123,34 +125,37 @@ end
 """
     watershed(region, lon, lat; crs=4326, basin_characteristics=nothing) -> (Watershed, Metadata)
 
-Delineate the watershed that drains to a point on a stream. SS-Delineate snaps the
-point to the nearest stream and delineates the watershed upstream of it. SS-Hydro
-then computes the basin characteristics.
+Delineate the watershed that drains to a point on a stream, and compute its basin
+characteristics.
+
+The point must be on the stream as StreamStats maps it. From a point that is not, the service
+can return a basin of a few grid cells and no error, so compare the outline
+(`StreamStats.basin(ws)`) with a map before you use the values.
 
 # Arguments
-- `region`: the StreamStats code of the study area, a state or a regional study
-  (`"NY"`).
-- `lon`, `lat`: longitude and latitude of the most downstream point of the basin.
-- `crs`: EPSG code of `lon` and `lat`. SS-Delineate accepts only 4326 (`4326`,
-  `"4326"` or `"EPSG:4326"`).
-- `basin_characteristics`: `nothing` (the default) or `true` for every
-  characteristic of the region, `false` for none (one request instead of two), or
-  the codes to compute, as a vector (`["DRNAREA", "FOREST"]`) or a comma-separated
-  string. Computing a few is faster than computing all of them.
-
-A characteristic SS-Hydro could not compute, such as an unknown code, has a `value`
-of `missing` and the service's reason in `msg`; the others are kept, and one
-warning names each one that is missing. A response that lacks the delineation or the
-list of characteristics raises a `StreamStatsResponseError`.
-
-The `Metadata` has the delineation's URL, the time both requests took, and the
-headers of the last response.
+- `region`: the StreamStats code of a state or of a regional study, such as `"NY"`.
+- `lon`, `lat`: the longitude and latitude of the point, the most downstream of the watershed.
+- `crs`: the EPSG code of `lon` and `lat`, which can only be `4326`, `"4326"` or
+  `"EPSG:4326"`.
+- `basin_characteristics`: the codes to compute, as a vector (`["DRNAREA", "FOREST"]`) or a
+  comma-separated string. `nothing` or `true` computes every one the region has, which takes
+  longer, and `false` none.
 
 # Examples
 ```julia
 ws, meta = StreamStats.watershed("NY", -74.524, 43.939; basin_characteristics=["DRNAREA"])
 ws.parameters.value
 ```
+
+# Extended help
+
+A characteristic that the service could not compute, such as an unknown code, has a `value` of
+`missing` and the reason in `msg`, and a warning names it. A response without the outline or
+the list of characteristics throws a [`StreamStatsResponseError`](@ref).
+
+SS-Delineate finds the watershed and SS-Hydro computes the characteristics, in one request
+each. The `Metadata` has the URL of the first, the time that both took and the headers of the
+last response.
 """
 function watershed(region::AbstractString, lon::Real, lat::Real; crs=4326,
                    basin_characteristics=nothing)
@@ -199,19 +204,26 @@ end
 """
     sample_watershed() -> (Watershed, Metadata)
 
-The watershed at the documented sample point in New York (`"NY"`, longitude
--74.524, latitude 43.939), with every basin characteristic. A one-call way to get a
-real [`Watershed`](@ref).
+Get the [`Watershed`](@ref) of the sample point in New York (`"NY"`, longitude -74.524,
+latitude 43.939), with every basin characteristic.
 """
 sample_watershed() = watershed("NY", -74.524, 43.939)
 
 """
-    basin(ws::Watershed; as_json=false)
+    basin(ws::Watershed; as_json=false) -> DataFrame
 
-The basin polygon of `ws`. With `as_json=true` it is the GeoJSON `FeatureCollection`
-(the same as `ws.polygon`). Otherwise it is a table with one row per feature: a
-`GeoDataFrame` when `GeoDataFrames.jl` is loaded, and a `DataFrame` with the raw
-GeoJSON geometry in a `geometry` column when it is not (with one warning).
+Return the outline of the watershed `ws` as a table.
+
+With GeoDataFrames.jl loaded (`using GeoDataFrames`), the `geometry` column holds a polygon and
+the table has its CRS (EPSG:4326) as metadata. Without it, the column holds the GeoJSON object,
+and one warning in the session says so. `as_json=true` returns `ws.polygon`, the parsed GeoJSON
+`FeatureCollection`.
+
+# Examples
+```julia
+ws, _ = StreamStats.watershed("NY", -74.524, 43.939; basin_characteristics=false)
+outline = StreamStats.basin(ws)
+```
 """
 function basin(ws::Watershed; as_json::Bool=false)
     as_json && return ws.polygon
@@ -220,9 +232,9 @@ function basin(ws::Watershed; as_json::Bool=false)
     ext = Base.get_extension(parentmodule(@__MODULE__), :NLDIGeoDataFramesExt)
     ext === nothing || return ext._to_geodataframe(ws.polygon, fallback)
     if !_WARNED_GEODATAFRAMES[]
-        @warn "GeoDataFrames.jl is not loaded, so the basin is a DataFrame with raw " *
-              "GeoJSON geometries. To receive a GeoDataFrame, add GeoDataFrames and " *
-              "run `using GeoDataFrames`."
+        @warn "GeoDataFrames.jl is not loaded, so the geometry column holds a GeoJSON " *
+              "object. To get a polygon with a CRS, add GeoDataFrames, run " *
+              "`using GeoDataFrames` and repeat the call."
         _WARNED_GEODATAFRAMES[] = true
     end
     return fallback
@@ -242,8 +254,7 @@ end
 
 # ── Requests ─────────────────────────────────────────────────────────────────
 
-# The reason in a StreamStats `{"detail": ...}` error body is read by the shared
-# transport (`_json_error_detail`), which names it in the error.
+# The transport reads the reason in an error body `{"detail": ...}` (`_json_error_detail`).
 
 function _delineate(region, lon, lat)
     url = string(_base_url(), "/ss-delineate/v1/delineate/sshydro/",
@@ -300,8 +311,8 @@ function _read_characteristics(reply)
     (items isa AbstractVector && all(i -> i isa AbstractDict, items)) ||
         throw(_unreadable(reply; service="SS-Hydro",
             expected="list of basin characteristics",
-            remedy="Call watershed() with basin_characteristics=false to receive " *
-                   "the delineation without them"))
+            remedy="Call StreamStats.watershed with basin_characteristics=false to get " *
+                   "the watershed without them"))
     parameters = _empty_parameters()
     missing_codes = String[]
     for item in items

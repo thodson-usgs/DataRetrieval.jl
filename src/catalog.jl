@@ -1,6 +1,5 @@
-# Item search over the Water Data STAC catalog, ported from python-dataretrieval's
-# `waterdata/catalog.py` (PR #482 for `search_items`, #479 for the search and #481 for the
-# location filters).
+# Item search over the Water Data STAC catalog. Ported from python-dataretrieval's
+# `waterdata/catalog.py`.
 #
 # The catalog at `<root>/stac/v0` indexes three collections: `ratings` (RDB rating-curve
 # files), and `daily` and `continuous` (one set of Parquet files per monitoring location).
@@ -12,7 +11,7 @@
 #
 # The catalog's firewall rejects a search URL over `_CATALOG_URL_LIMIT` characters. The
 # search enforces that: it splits a long `monitoring_location_id` list across searches that
-# each fit, and raises before any request when the rest of the query cannot fit. A caller
+# each fit, and throws before any request when the rest of the query cannot fit. A caller
 # passes its identifiers and expressions and never sizes a URL itself.
 #
 # Each search names its collection. `/search` spans every collection, and an unscoped search
@@ -25,8 +24,8 @@ import .._stac_url, .._check_monitoring_location_id, .._as_str_list, .._apply_st
        .._render_options, .._combine_chunk_metadata, .._group_int
 
 # The longest `/search` URL, in characters, that the catalog's firewall accepts. Measured
-# by bisection on 2026-11-22 in python-dataretrieval: a GET of 2,094 characters is served
-# and one of 2,095 is answered with HTTP 403 and an HTML "Forbidden" page. The firewall
+# by bisection on 2026-11-22: a GET of 2,094 characters is served and one of 2,095 is
+# answered with HTTP 403 and an HTML "Forbidden" page. The firewall
 # counts the whole URL, so the endpoint, `collections`, `limit`, `datetime`, `bbox` and the
 # caller's `filter` all share it.
 const _CATALOG_URL_LIMIT = 2094
@@ -41,7 +40,7 @@ const _CATALOG_PAGE_LIMIT = 10_000
 const _CATALOG_COLLECTIONS = ("daily", "continuous", "ratings")
 
 # The location arguments the catalog can select items by, in the order their clauses are
-# written (python-dataretrieval #481). `state` is not one: it is resolved to `state_code`.
+# written. `state` is not one: it is resolved to `state_code`.
 const _CATALOG_LOCATION_ARGUMENTS = ("agency_code", "state_code", "state_name", "county_code",
                                      "county_name", "site_type_code", "site_type",
                                      "hydrologic_unit_code")
@@ -53,7 +52,7 @@ const _CATALOG_LOCATION_ARGUMENTS = ("agency_code", "state_code", "state_name", 
 const _RATINGS_LOCATION_ARGUMENTS = ("agency_code",)
 
 const _CATALOG_ID_PROPERTY = "monitoring_location_id"
-const _CATALOG_ID_REMEDY = "Pass an 'AGENCY-ID' id, e.g., 'USGS-01646500'."
+const _CATALOG_ID_REMEDY = "Pass an id of the form \"AGENCY-ID\", e.g., \"USGS-01646500\"."
 
 const _CATALOG_SHORTEN_REMEDY =
     "Shorten `filter`, `time` or `bbox`, or split the call into several calls, each with " *
@@ -71,16 +70,15 @@ function _catalog_collections(collection)
 end
 
 # `monitoring_location_id` as `nothing` or a vector of distinct `AGENCY-ID` strings. An
-# empty list selects nothing, and the catalog answers `IN ()` with HTTP 500, so it is
+# empty vector selects nothing, and the catalog answers `IN ()` with HTTP 500, so it is
 # refused here rather than read as "every location".
 function _catalog_ids(ids)
     checked = _check_monitoring_location_id(ids)
     checked === nothing && return nothing
     list = checked isa AbstractString ? [String(checked)] : unique(String.(checked))
     isempty(list) && throw(ArgumentError(
-        "monitoring_location_id is an empty list, which selects no location. Pass one or " *
-        "more ids, e.g., 'USGS-01646500', or omit it and select locations with another " *
-        "argument."))
+        "monitoring_location_id is empty, which selects no location. Pass one or more ids, " *
+        "e.g., \"USGS-01646500\", or omit it and select locations with another argument."))
     return list
 end
 
@@ -153,7 +151,7 @@ function _require_ratings_filters(named::AbstractVector{<:Pair})
     isempty(unsupported) && return nothing
     names = join(("`$n`" for n in unsupported), ", ")
     throw(ArgumentError(
-        "The 'ratings' collection cannot be selected by $names: it is queryable by " *
+        "The \"ratings\" collection cannot be selected by $names: it is queryable by " *
         "`monitoring_location_id` and `agency_code` only. Search \"daily\" with these " *
         "arguments for the locations, then pass their `monitoring_location_id` values " *
         "with the \"ratings\" collection."))
@@ -302,10 +300,10 @@ sent until [`resume!`](@ref) runs it, but every check that can fail does so here
 request.
 
 `finalize(items, metadata)` shapes the result: `items` are the catalog's items of every
-search in collection order, each kept once, and `metadata` is the first search's URL, the summed time and the
-headers of the response with the lowest quota left. `wrap_fetch` wraps the function that
-sends one search. An interruption raises a resumable
-`FanOutInterrupted` as everywhere else.
+search in collection order, each kept once, and `metadata` is the first search's URL, the
+summed time and the headers of the response with the lowest quota left. `wrap_fetch` wraps
+the function that sends one search. An interruption throws a resumable `FanOutInterrupted`,
+as everywhere else.
 """
 function _catalog_fanout(collections, ids, condition, limit::Int, datetime, bbox,
                          ssl_check::Bool; service::AbstractString, remedy::AbstractString,
@@ -361,79 +359,71 @@ end
                  state=nothing, state_code=nothing, state_name=nothing,
                  county_code=nothing, county_name=nothing, site_type_code=nothing,
                  site_type=nothing, hydrologic_unit_code=nothing, time=nothing,
-                 bbox=nothing, filter=nothing, limit=10000, ssl_check=true)
-        -> (Vector, Metadata)
+                 bbox=nothing, filter=nothing, limit=10000,
+                 ssl_check=true) -> (Vector, Metadata)
 
-Search the Water Data STAC catalog and return the matching items, as the catalog returns
-them. The counterpart of the R package's `search_stac`. Each item is a GeoJSON Feature
-object (a `Dict`-like) with `id`, `collection`, `geometry`, `properties` and `assets`, where
-`assets` maps an asset name to its `href`, `type`, `roles` and other fields. Nothing is
-downloaded. [`bulk_urls`](@ref) runs the same search for the `"daily"` and `"continuous"`
-collections and lists one row per Parquet file.
+Search the Water Data STAC catalog and return the matching items as the catalog sends them.
 
-Select items by monitoring location (`monitoring_location_id`, or a named argument such as
-`state` and `site_type_code`) or with a CQL2 `filter`. Each collection is searched on its
-own, so a call that names several collections sends one search per collection, concurrently,
-and returns their items in the order the collections were named.
+Each item is a GeoJSON Feature, an `AbstractDict` with the keys `"id"`, `"collection"`,
+`"geometry"`, `"properties"` and `"assets"`, where `"assets"` maps the name of each file to its
+`"href"`, `"type"`, `"roles"` and other fields. Nothing is downloaded. [`bulk_urls`](@ref) runs
+the same search for `"daily"` and `"continuous"` and returns a table with one row for each
+Parquet file.
 
-The search is sent the key from the `stac_api_key` setting when one is set, and `api_key`
-otherwise, and counts against that key's hourly rate limit.
+The items are in the order of `collection`. An item that two searches both return is kept once.
 
 # Arguments
 - `collection`: `"daily"`, `"continuous"` or `"ratings"`, or a vector of them.
-- `monitoring_location_id`: one or more `"AGENCY-ID"` strings, e.g. `"USGS-01646500"`. An
-  empty vector raises, since it selects nothing.
+- `monitoring_location_id`: one or more ids of the form `"AGENCY-ID"`, e.g. `"USGS-01646500"`.
+  An empty vector throws an `ArgumentError`, since it selects nothing.
 - `agency_code`, `state_code`, `state_name`, `county_code`, `county_name`,
   `site_type_code`, `site_type`, `hydrologic_unit_code`: a value or a vector of values, each
-  matched exactly. `hydrologic_unit_code` is not matched by prefix: `"07090002"` selects only
-  locations whose code is that HUC8. For every location inside it, pass
-  `filter="hydrologic_unit_code LIKE '07090002%'"`. An empty vector, or `nothing`, is not
-  a clause.
-- `state`: a state name (`"Wisconsin"`), postal code (`"WI"`) or FIPS code (`"55"`), or a
-  vector of them. It is sent as `state_code`, and cannot be combined with `state_code` or
-  `state_name`.
+  matched exactly (not by prefix). To select every location inside a HUC8, pass
+  `filter="hydrologic_unit_code LIKE '07090002%'"`. `"ratings"` takes only `agency_code` of
+  these.
+- `state`: a name (`"Wisconsin"`), postal code (`"WI"`) or FIPS code (`"55"`), or a vector of
+  them, sent as `state_code`. It cannot be combined with `state_code` or `state_name`, and
+  `"ratings"` does not take it.
 - `time`: keep only items whose records overlap this interval: an instant, an interval
-  string (`"start/end"`, with `".."` for an open side), a vector of two values with
-  `nothing` for an open side, or a range of days, such as
+  string (`"start/end"`, with `".."` for an open side), two values with `nothing` for an open
+  side, such as `["2004-01-01", nothing]`, or a range of days, such as
   `Date(2024, 1, 1):Day(1):Date(2024, 1, 31)`. A value without an offset is UTC. Durations
   (`"P1M"`, `Month(1)`) are not supported.
 - `bbox`: `[xmin, ymin, xmax, ymax]` in longitude and latitude (EPSG:4326).
-- `filter`: a CQL2-text expression over the collection's queryable properties. It is
-  joined to the other arguments by `AND`, and parenthesized first so an `OR` stays inside
-  it. The catalog rejects a property the collection does not have.
+- `filter`: a CQL2-text expression over the collection's queryable properties, joined to the
+  other arguments by `AND`.
 - `limit`: the page size, at most 10000. Every page is fetched, so this does not cap the
   number of items returned.
-- `ssl_check`: verify the server's TLS certificate.
-
-# Returns
-`(items, metadata)`. `items` are the catalog's items, unchanged, in the order of
-`collection`; an item that two searches both returned is kept once. `metadata` describes the
-search. With several searches its URL is the first one's, its `elapsed` is the sum, and its
-headers are those of the response with the least quota left.
-
-# Failures
-Before any request, an `ArgumentError` for a `collection` that is not one of the three, for
-a location argument other than `monitoring_location_id` and `agency_code` together with
-`"ratings"`, for a duration or a non-date in `time`, for a malformed
-`monitoring_location_id`, for an unrecognized `state` or `state` together with `state_code`
-or `state_name`, or for a value no CQL-text literal can hold. [`Unchunkable`](@ref) when the
-search cannot be split to fit the catalog's 2,094-character URL limit. A long list of
-`monitoring_location_id` values is split across searches that each fit. A failed request
-raises a [`DataRetrievalError`](@ref), and a transient one a resumable
-[`FanOutInterrupted`](@ref DataRetrieval.FanOutInterrupted): `resume!(e.call)` finishes the
-search.
-
-`ratings` items are queryable by `agency_code` and `monitoring_location_id` only. To select
-rating files by state, search `"daily"` for the locations, then pass their
-`monitoring_location_id` values with `"ratings"`.
+- `ssl_check`: `false` skips the check of the server's TLS certificate.
 
 # Examples
 ```julia
-julia> items, _ = WaterData.search_items("daily"; state="Ohio", site_type_code="ST")
-julia> items[1]["assets"]["data"]["href"]
+items, meta = WaterData.search_items("daily"; state="Ohio", site_type_code="ST")
+items[1]["assets"]["data"]["href"]  # the URL of a file
 
-julia> items, _ = WaterData.search_items("ratings"; monitoring_location_id="USGS-01646500")
+items, meta = WaterData.search_items("ratings"; monitoring_location_id="USGS-01646500")
 ```
+
+# Extended help
+Each collection is searched on its own, and the searches run concurrently. To select rating
+files by state, search `"daily"` for the locations, then pass their ids with `"ratings"`.
+
+The search is sent the key of the `stac_api_key` setting if there is one, and `api_key`
+otherwise, and counts against that key's hourly rate limit. The `Metadata` of several searches
+has the URL of the first, the time of all of them summed, and the headers of the reply with the
+least quota left.
+
+Thrown before any request:
+
+- `ArgumentError`: `collection` is not one of the three, `"ratings"` is given with a location
+  argument that it does not take, `monitoring_location_id` is empty or malformed, `state` is
+  not recognized, `time` is a duration or not a date, or a value cannot be written in CQL text.
+- [`Unchunkable`](@ref): the search cannot fit the catalog's 2,094-character URL limit. A long
+  vector of `monitoring_location_id` is split across searches that each fit.
+
+A failed search throws a [`DataRetrievalError`](@ref). After a 429, a 5xx or a dropped
+connection it is a [`FanOutInterrupted`](@ref DataRetrieval.FanOutInterrupted), and
+`resume!(e.call)` finishes the search.
 """
 function search_items(collection; monitoring_location_id=nothing, agency_code=nothing,
                       state=nothing, state_code=nothing, state_name=nothing,

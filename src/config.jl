@@ -14,11 +14,8 @@
 #      with `load_profile(:<adapter>, "<name>")`;
 #   4. the default: the one the read site passes in, then the package's own.
 #
-# Python's package resolves the same chain with the same variable names, file
-# location and file format, so one file serves both (python-dataretrieval,
-# `dataretrieval/configuration.py`). The Julia differences are in the API only:
-# `Configuration(:waterdata; concurrency=8)` stands for Python's
-# `WaterdataConfiguration(concurrency=8)`, and `with_config` for `configure`.
+# Ported from python-dataretrieval's `configuration.py`, with its variable names, file location
+# and file format, so one file can serve both packages.
 #
 # Precedence is per setting, not per source. A profile selected in code enters the
 # chain through the block, above the environment.
@@ -37,7 +34,7 @@ import ScopedValues: ScopedValue, with
 
 # ── The roster ───────────────────────────────────────────────────────────────
 
-"The adapters that can be configured, by the name a file table and `Configuration` use."
+"The adapters that can be configured, by the name a table of the file and `Configuration` use."
 const ADAPTERS = (:waterdata, :ngwmn, :nwdc, :wqp, :nldi, :streamstats)
 
 # The package-wide settings, in the order `show_configuration` reports them.
@@ -46,7 +43,7 @@ const SETTINGS = (:api_key, :stac_api_key, :concurrency, :retries, :progress,
 # The settings that hold a credential: never printed, and never scoped to a service.
 const KEY_SETTINGS = (:api_key, :stac_api_key)
 # Settings that name one service, so they have no package-wide value. The last two are here
-# because only Water Data publishes files that its getters can read.
+# because only Water Data publishes files that its functions can read.
 const ADAPTER_ONLY_SETTINGS = (:base_url, :api_version, :max_result_size, :auto_routing)
 # Adapter-only settings that only a block can set: a file that redirects the package
 # to another host is a supply-chain hazard, while a block keeps the redirect where a
@@ -95,7 +92,7 @@ const DEFAULT_CONCURRENCY = 32
 const DEFAULT_RETRIES = 4
 const DEFAULT_TARGET_CHUNKS = 1
 const DEFAULT_STALL_TIMEOUT = 60.0
-# The memory the rows of a bulk getter may take, in bytes.
+# The memory the rows of a bulk function may take, in bytes.
 const DEFAULT_MAX_RESULT_SIZE = 1_000_000_000
 # The value of `concurrency` and of `max_result_size` that sets no limit.
 const UNBOUNDED = "unbounded"
@@ -107,9 +104,9 @@ const _TOP_LEVEL = "top level"
 # process and spends quota; in a named profile it is opt-in per run.
 const _TOP_LEVEL_WARNINGS = Dict{Symbol,String}(
     :target_chunks => "'target_chunks' at top level applies to every query in every " *
-        "process and spends rate-limit quota. Prefer a [<adapter>.<name>] table " *
-        "selected per run, or a `with_config(Configuration(:waterdata; " *
-        "target_chunks=n))` block for a single call.")
+        "process and spends rate-limit quota. Prefer a [<service>.<name>] table " *
+        "selected per run, or a `with_config` block with " *
+        "`Configuration(:waterdata; target_chunks=n)` for a single call.")
 
 const _PROGRESS_FALSEY = ("", "0", "false", "no", "off")
 const _PROGRESS_TRUTHY = ("1", "true", "yes", "on")
@@ -120,7 +117,7 @@ _accepted_settings(adapter::Symbol) = _ADAPTER_SETTINGS[adapter]
 function _check_adapter_known(adapter)
     (adapter === nothing || adapter in ADAPTERS) && return nothing
     throw(ConfigurationError(
-        "$(repr(adapter)) is not a configurable adapter. The adapters are " *
+        "$(repr(adapter)) is not a service that can be configured. The services are " *
         "$(join(map(repr, ADAPTERS), ", "))."))
 end
 
@@ -144,11 +141,11 @@ end
 function _coerce_progress(value, label, optional)
     value isa Bool && return string(value)
     value isa AbstractString && return String(value)
-    throw(_type_error(label, "a bool or recognized string" * optional, value))
+    throw(_type_error(label, "true, false or a recognized string" * optional, value))
 end
 
 function _coerce_flag(value, label, optional)
-    value isa Bool || throw(_type_error(label, "a bool" * optional, value))
+    value isa Bool || throw(_type_error(label, "true or false" * optional, value))
     return string(value)
 end
 
@@ -156,9 +153,9 @@ function _coerce_concurrency(value, label, optional)
     _is_count(value) && return string(value)
     if value isa AbstractString
         lowercase(strip(value)) == UNBOUNDED && return String(value)
-        throw(ConfigurationError("$label must be an integer or 'unbounded'."))
+        throw(ConfigurationError("$label must be an integer or \"$UNBOUNDED\"."))
     end
-    throw(_type_error(label, "an integer or 'unbounded'" * optional, value))
+    throw(_type_error(label, "an integer or \"$UNBOUNDED\"" * optional, value))
 end
 
 function _coerce_seconds(value, label, optional)
@@ -174,7 +171,7 @@ end
 
 function _coerce_size(value, label, optional)
     (_is_count(value) || value isa AbstractString) ||
-        throw(_type_error(label, "a number of bytes or a string" * optional, value))
+        throw(_type_error(label, "a number of bytes or a string such as \"4 GB\"" * optional, value))
     return string(value)
 end
 
@@ -225,7 +222,7 @@ function _parse_concurrency(raw::AbstractString, label::AbstractString)
         return _parse_int(raw, label; default=DEFAULT_CONCURRENCY, minimum=1)
     catch e
         e isa ConfigurationError || rethrow()
-        throw(ConfigurationError("$(e.message) Use '$UNBOUNDED' to disable the cap."))
+        throw(ConfigurationError("$(e.message) Use \"$UNBOUNDED\" for no limit."))
     end
 end
 
@@ -253,7 +250,7 @@ end
 function _parse_api_version(raw::AbstractString, label::AbstractString)
     value = strip(raw)
     occursin(r"^v\d+$", value) || throw(ConfigurationError(
-        "$label must be the version segment of the service's path, such as 'v1' " *
+        "$label must be the version segment of the service's path, such as \"v1\" " *
         "(got $(repr(String(raw))))."))
     return String(value)
 end
@@ -269,8 +266,8 @@ function _parse_max_result_size(raw::AbstractString, label::AbstractString)
            parse(Float64, m[1]) * Dict(_SIZE_UNITS)[something(m[2], "B")]
     1 <= size < typemax(Int) && return floor(Int, size)
     throw(ConfigurationError(
-        "$label must be a positive size in B, KB, MB, GB or TB, such as '4 GB' (got " *
-        "$(repr(String(raw)))). Use '$UNBOUNDED' to disable the limit."))
+        "$label must be a positive size in B, KB, MB, GB or TB, such as \"4 GB\" (got " *
+        "$(repr(String(raw)))). Use \"$UNBOUNDED\" for no limit."))
 end
 
 # `size` bytes to three digits, as `_parse_max_result_size` reads it. It is rounded first, so
@@ -282,16 +279,15 @@ function _format_size(size::Real)
     return string(isinteger(value) ? Int(value) : value, " ", unit)
 end
 
-# `strict=false` keeps what the environment has always meant: any value outside the
-# false set turns progress on. A block or file value is a typed value written on
-# purpose, so a typo there is an error.
+# `strict=false` is for the environment, where any value outside the false set turns progress
+# on. A block or file value is written on purpose, so a typo there is an error.
 function _parse_progress(raw::AbstractString, label::AbstractString; strict::Bool)
     value = lowercase(strip(raw))
     strict && isempty(value) && throw(ConfigurationError("$label must not be blank."))
     value in _PROGRESS_FALSEY && return false
     value in _PROGRESS_TRUTHY && return true
     strict || return true
-    expected = join(sort!(collect((_PROGRESS_TRUTHY..., _PROGRESS_FALSEY...))), ", ")
+    expected = join(sort!(filter(!isempty, [_PROGRESS_TRUTHY..., _PROGRESS_FALSEY...])), ", ")
     throw(ConfigurationError("$label must be one of $expected (got $(repr(String(raw))))."))
 end
 
@@ -322,41 +318,40 @@ end
     Configuration(adapter::Symbol; concurrency, retries, stall_timeout, target_chunks,
                   base_url, api_version, max_result_size, auto_routing)
 
-A set of settings, for the whole package or for one service. Pass it to
-[`with_config`](@ref) to apply it to a block of code.
+A set of settings, for the whole package or for one service (`adapter`): `:waterdata`, `:ngwmn`,
+`:nwdc`, `:wqp`, `:nldi` or `:streamstats`. Pass it to [`with_config`](@ref) to apply it to a
+block of code.
 
-`adapter` is one of `:waterdata`, `:ngwmn`, `:nwdc`, `:wqp`, `:nldi` and
-`:streamstats`. A service accepts only the settings it reads: `concurrency` and
-`target_chunks` mean nothing to a service that makes one request per call, and
-`api_key` and `stac_api_key` are never scoped to a service because one key serves a host. A setting
-left out inherits from the sources below the block; `nothing` ignores them.
+| Setting | Services | Meaning |
+|:--- |:--- |:--- |
+| `api_key::String` | package only | Water Data API key, sent to `api.waterdata.usgs.gov` over HTTPS only. |
+| `stac_api_key::String` | package only | A second Water Data key, sent in place of `api_key` for catalog searches and file downloads, which then use no quota of `api_key`. |
+| `concurrency::Integer` or `"unbounded"` | `:waterdata`, `:ngwmn`, `:nwdc` | The most requests in flight at once. |
+| `retries::Integer` | all | How many times to send a request again after a transient failure; `0` for never. |
+| `stall_timeout::Real` | all | Seconds without data after which a request is not sent again; `0` for no limit. |
+| `progress::Bool` | package only | Whether to show progress. The default is to show it on a terminal and in a notebook, and not in a script or a log. |
+| `target_chunks::Integer` | `:waterdata`, `:ngwmn` | The most chunks to split a query into that would fit in one request. Each uses quota. |
+| `base_url::String` | all | The root URL of the service. Only code can set it. |
+| `api_version::String` | `:waterdata` | The version of the OGC API, such as `"v1"`. |
+| `max_result_size::Integer` or `String` | `:waterdata` | The most memory that the rows read from published files may take, in bytes or as a size such as `"4 GB"`, or `"unbounded"`. Over it the call throws a [`ResultTooLarge`](@ref). |
+| `auto_routing::Bool` | `:waterdata` | Whether `daily` and `continuous` read a large query from the published files when that is likely to be faster. |
 
-| Setting | Meaning |
-|:--- |:--- |
-| `api_key::String` | Water Data API key, sent as `X-Api-Key` to `api.waterdata.usgs.gov` over HTTPS only. |
-| `stac_api_key::String` | A second Water Data key, sent in place of `api_key` on the catalog and file requests (`/stac/` and `/stac-files/`). The service counts requests per key, so this keeps catalog searches and file downloads from using the quota of `api_key`. Without it, both use `api_key`. |
-| `concurrency::Integer` or `"unbounded"` | Most requests in flight at once. |
-| `retries::Integer` | Retries after a transient failure; `0` turns retrying off. |
-| `progress::Bool` | Whether to show progress. Unset means automatic: on a terminal and in a notebook, but not in a script or a log. |
-| `target_chunks::Integer` | Chunks a multi-value query is split into; each spends quota. |
-| `stall_timeout::Real` | Seconds without data before retrying stops; `0` for no limit. |
-| `base_url::String` | A service's root URL. Code only: neither the file nor the environment may set it. |
-| `api_version::String` | The version segment of a service's paths, such as `"v1"`. File or code. |
-| `max_result_size::Integer` or `String` | `:waterdata` only: the most memory the rows that a bulk getter reads from files may take, in bytes or as a size such as `"4 GB"`, or `"unbounded"`. The default is 1 GB. Past it the getter raises [`ResultTooLarge`](@ref). File or code. |
-| `auto_routing::Bool` | `:waterdata` only: whether `daily` and `continuous` read a large query from the published files when that is likely to be faster. The default is `false`. File or code. |
+The first form takes the settings from `api_key` to `target_chunks`, for every service. The
+second takes the ones that list the service. A setting that is left out keeps the value it has
+outside the block, and `nothing` gives it its default. [`show_configuration`](@ref) prints the
+values in effect.
 
-Values are checked when the configuration is built, so a mistake raises where it was
-written, as a [`ConfigurationError`](@ref) that names the setting. `show` never
-prints the API key.
+A value that cannot be used throws a [`ConfigurationError`](@ref) here, not in a later request.
+`show` does not print the keys.
 
 # Examples
 ```julia
-with_config(Configuration(api_key=ENV["MY_VAULT_KEY"])) do
-    WaterData.daily(monitoring_location_id="USGS-05114000")
+with_config(Configuration(api_key=ENV["MY_KEY"], retries=2)) do
+    WaterData.daily(monitoring_location_id="USGS-05114000", time="2024-01-01/2024-01-31")
 end
 
-with_config(Configuration(:waterdata; concurrency=8), Configuration(:wqp; retries=0)) do
-    ...
+with_config(Configuration(:waterdata; concurrency=8), Configuration(:nwdc; concurrency=2)) do
+    WaterData.daily(monitoring_location_id="USGS-05114000", time="2024-01-01/2024-01-31")
 end
 ```
 """
@@ -385,7 +380,7 @@ Configuration(adapter::Symbol; kwargs...) =
     Configuration(adapter, nothing, Dict{Symbol,Any}(kwargs))
 
 _who(::Nothing) = "the package-wide configuration"
-_who(adapter::Symbol) = "the $adapter adapter"
+_who(adapter::Symbol) = "the $adapter service"
 _constructor(::Nothing) = "Configuration"
 _constructor(adapter::Symbol) = "Configuration($(repr(adapter)))"
 _label(adapter, name) = "$name= in $(_constructor(adapter))"
@@ -445,7 +440,7 @@ function _frame(configs)
     for c in configs
         if c.adapter in seen
             throw(ConfigurationError(
-                "with_config() got two configurations for $(_who(c.adapter)). " *
+                "with_config got two configurations for $(_who(c.adapter)). " *
                 "Precedence between them would be undefined, so combine them into one."))
         end
         push!(seen, c.adapter)
@@ -463,26 +458,25 @@ end
 """
     with_config(f, configurations::Configuration...; kwargs...)
 
-Call `f()` with `configurations` in effect, and return its value. This is the
-highest-precedence source: it outranks the environment and the file for every
-setting it names, and leaves the rest as they are.
+Call `f()` with the settings of `configurations` in effect, and return its value. They outrank
+the environment variables and the configuration file, and every other setting stays as it is.
 
-Keyword arguments are a [`Configuration`](@ref) for the whole package, so
-`with_config(f; api_key=key)` is `with_config(f, Configuration(api_key=key))`. At most
-one configuration may be given for each service, and one for the package.
+The keyword arguments are a [`Configuration`](@ref) for the whole package:
+`with_config(f; retries=2)` is `with_config(f, Configuration(retries=2))`. There can be one
+configuration for each service, and one for the package.
 
-The block applies to `f` and to every task `f` starts, and to nothing else, so two
-tasks in different blocks never see each other's key the way they would through
-`ENV`. Blocks nest and merge per setting: an inner block that sets only
-`concurrency` keeps an outer block's `api_key`, and the innermost block decides.
+The settings apply to `f` and to every task that `f` starts, and to nothing else. Blocks nest:
+for each setting, the innermost block that sets it decides.
 
+See also [`load_profile`](@ref) and [`show_configuration`](@ref).
+
+# Examples
 ```julia
-with_config(Configuration(:waterdata; concurrency=2); api_key=key) do
-    WaterData.daily(monitoring_location_id=sites)
+with_config(Configuration(:waterdata; concurrency=2); retries=8) do
+    WaterData.daily(monitoring_location_id=["USGS-01491000", "USGS-01646500"],
+                    time="2024-01-01/2024-01-31")
 end
 ```
-
-See also [`load_profile`](@ref), [`show_configuration`](@ref).
 """
 function with_config(f, configurations::Configuration...; kwargs...)
     configs = isempty(kwargs) ? configurations :
@@ -495,8 +489,7 @@ end
 
 # The default path, or one that does not exist when no home directory can be found
 # (a rootless container with no passwd entry). That is not a misconfiguration: such a
-# deployment has no file, and the environment alone works, as it did before settings
-# were layered.
+# deployment has no file, and the environment alone works.
 function _default_home_path(home=homedir)
     root = try
         home()
@@ -522,8 +515,8 @@ end
 """
     config_path() -> String
 
-Path of the configuration file: `\$DATARETRIEVAL_CONFIG` if set (with `~` expanded, and
-a relative path taken from the current directory), otherwise
+Return the path of the configuration file: the environment variable `DATARETRIEVAL_CONFIG` if it
+is set (with `~` expanded, and a relative path taken from the current directory), otherwise
 `~/.dataretrieval/config.toml`. The file need not exist.
 """
 function config_path()
@@ -619,20 +612,18 @@ function _interpret(data::AbstractDict, path::AbstractString)
         value = data[key]
         if Symbol(key) in ADAPTERS
             value isa AbstractDict || throw(ConfigurationError(
-                "$path: [$key] must be a table of settings for the $key adapter."))
+                "$path: [$key] must be a table of settings for the $key service."))
             adapters[Symbol(key)] = Dict{String,Any}(value)
         elseif key == "profiles"
-            # The earlier design, where one profile switched every service. The generic
-            # message below would send its author looking for a typo in a table spelled
-            # exactly as they were told to spell it.
+            # A file of python-dataretrieval's earlier design, where one profile switched every
+            # service. The message below would send its author looking for a typo.
             throw(ConfigurationError(
-                "$path: [profiles] is no longer read. A profile now belongs to one " *
-                "adapter: write [<adapter>.<name>] and select it with " *
-                "load_profile(:<adapter>, \"<name>\")."))
+                "$path: [profiles] is not read. A profile belongs to one service: write " *
+                "[<service>.<name>] and select it with load_profile(:<service>, \"<name>\")."))
         elseif value isa AbstractDict
             throw(ConfigurationError(
-                "$path: unknown table [$key]. Per-adapter tables are $names; a named " *
-                "profile goes under one of them, as [<adapter>.$key]; top-level keys " *
+                "$path: unknown table [$key]. The tables of the services are $names; a named " *
+                "profile goes under one of them, as [<service>.$key]; top-level keys " *
                 "are the package-wide defaults."))
         else
             top[key] = value
@@ -709,7 +700,7 @@ end
 # The tables' keys that name a setting this table may hold. One policy for every table
 # (top level, default profile, named profile), so none can disagree about what a typo
 # is. An unknown name warns, so a file written for a newer release still works. A name
-# this release knows but that table cannot use raises: it can never take effect, and
+# this release knows but that table cannot use throws: it can never take effect, and
 # ignoring it would leave the caller believing it had.
 function _accepted_keys(table::AbstractDict, path, at, allowed)
     out = Dict{Symbol,Any}()
@@ -719,13 +710,13 @@ function _accepted_keys(table::AbstractDict, path, at, allowed)
         name = Symbol(key)
         if name in BLOCK_ONLY_SETTINGS
             throw(ConfigurationError(
-                "$path: '$name' at $at may only be set in code, in a with_config() " *
+                "$path: '$name' at $at may only be set in code, in a with_config " *
                 "block, never from a file."))
         end
         if !(name in allowed)
             _reject_known_setting(name, path, at, allowed)
             @warn "$path: unknown setting '$key' at $at (ignored). " *
-                  "Known settings: $(join(SETTINGS, ", "))."
+                  "Known settings: $(join(allowed, ", "))."
             continue
         end
         out[name] = value
@@ -737,7 +728,7 @@ function _reject_known_setting(name, path, at, allowed)
     if at == _TOP_LEVEL && name in ADAPTER_ONLY_SETTINGS
         throw(ConfigurationError(
             "$path: '$name' at $at names one service and has no package-wide value; " *
-            "set it in the table of the adapter it belongs to, such as [waterdata]."))
+            "set it in the table of the service it belongs to, such as [waterdata]."))
     end
     name in _ALL_SETTINGS && throw(ConfigurationError(
         "$path: '$name' at $at is not a setting that table accepts. " *
@@ -804,14 +795,13 @@ function _named_profile(adapter::Symbol, profile::AbstractString)
     at = "[$adapter.$profile]"
     table = named[profile]
     # A profile is one flat set of settings for one adapter, so a table inside one has no
-    # meaning. Most likely a file migrated from the retired [profiles.bulk.ngwmn].
-    # Dropping it quietly would leave the author believing they had tuned something.
+    # meaning. Dropping it quietly would leave the author believing they had tuned something.
     nested = sort!([k for (k, v) in table if v isa AbstractDict])
     isempty(nested) || throw(ConfigurationError(
         "$path: $at contains a table, [$adapter.$profile.$(first(nested))]. A " *
-        "profile names settings for one adapter and nothing else; to configure two " *
-        "adapters for one run, give each its own profile and select both in the same " *
-        "with_config() block."))
+        "profile names settings for one service and nothing else; to configure two " *
+        "services for one run, give each its own profile and select both in the same " *
+        "with_config block."))
     return Dict{Symbol,Any}(
         name => value for (name, (value, _)) in
         _checked_table(table, path, at, _accepted_settings(adapter)))
@@ -820,31 +810,35 @@ end
 """
     load_profile(adapter::Symbol, name::AbstractString) -> Configuration
 
-Read the named profile `[<adapter>.<name>]` from the configuration file. Only the keys
-the table names are included, so the profile adds settings to the chain and does not
-replace it: everything else keeps inheriting from the adapter's `[<adapter>]` table, the
-file's top level and the sources below.
+Read the named profile of a service (`adapter`) from the configuration file: the table
+`[waterdata.bulk]` for `load_profile(:waterdata, "bulk")`. It has only the settings that the
+table names.
 
-A profile does nothing until it is passed to [`with_config`](@ref), so adding one to a
-file others share changes no run. Once selected it outranks the environment, because
-naming a profile in code is a more deliberate act than a variable inherited from a
-shell.
+A profile does nothing until it is passed to [`with_config`](@ref). There it outranks the
+environment variables, and a setting that it does not name keeps its value.
 
-Selecting a profile the file does not define raises a [`ConfigurationError`](@ref) that
-lists the profiles it does define.
+A profile that the file does not define throws a [`ConfigurationError`](@ref), which lists those
+it defines.
+
+# Examples
+With this table in `~/.dataretrieval/config.toml`:
+
+```toml
+[waterdata.bulk]
+concurrency = "unbounded"
+target_chunks = 8
+```
 
 ```julia
-# ~/.dataretrieval/config.toml
-#   [waterdata.bulk]
-#   concurrency = "unbounded"
 with_config(load_profile(:waterdata, "bulk")) do
-    WaterData.daily(monitoring_location_id=many_sites)
+    WaterData.daily(monitoring_location_id=["USGS-01491000", "USGS-01646500"],
+                    time="2024-01-01/2024-01-31")
 end
 ```
 """
 function load_profile(adapter::Union{Nothing,Symbol}, name::AbstractString)
     adapter === nothing && throw(ConfigurationError(
-        "load_profile names a profile for one adapter, and the package-wide " *
+        "load_profile names a profile for one service, and the package-wide " *
         "configuration has none. Put shared keys at the top level of the file."))
     _check_adapter_known(adapter)
     return Configuration(adapter, String(name), _named_profile(adapter, name))
@@ -864,12 +858,12 @@ function _check_env_not_refused(name::Symbol)
     (var === nothing || !haskey(ENV, var)) && return nothing
     block_only = name in BLOCK_ONLY_SETTINGS
     fault = block_only ?
-        "may only be set in code, in a with_config() block, never from the environment" :
+        "may only be set in code, in a with_config block, never from the environment" :
         "names one service and has no package-wide value, so the environment cannot set it"
-    or_file = block_only ? "" : ", or set the value in that adapter's table of the file"
+    or_file = block_only ? "" : ", or set the value in that service's table of the file"
     throw(ConfigurationError(
-        "\$$var is set, but '$name' $fault. Unset it and pass the value on the " *
-        "adapter's configuration, e.g. Configuration(:waterdata; $name=...)$or_file."))
+        "\$$var is set, but '$name' $fault. Unset it and pass the value in the " *
+        "service's configuration, such as Configuration(:waterdata; $name=...)$or_file."))
 end
 
 function _resolve_from_block(name::Symbol, scoped)
@@ -998,7 +992,7 @@ function _max_result_size(; adapter)
     return raw === nothing ? DEFAULT_MAX_RESULT_SIZE : _parse_max_result_size(raw, label)
 end
 
-# Whether an adapter's getters may answer a query from published files. Only code or the
+# Whether an adapter's functions may answer a query from published files. Only code or the
 # adapter's table can set it, both as a `Bool`, so any value resolved here parses.
 function _auto_routing(; adapter)
     raw, _, _ = _resolve(:auto_routing, adapter)
@@ -1134,16 +1128,16 @@ profiles in the file: [waterdata.bulk]
 """
     show_configuration(io::IO=stdout)
 
-Print the effective configuration and where each setting came from: which variable,
-which table of the file, and, when code selected one, which profile. The API key is
-never printed, only whether one is set. A broken file or a bad value is reported in the
-row it affects, and the function still returns, because it is what you run to find out
-why a configuration is not working.
+Print the value of each setting and where it comes from: a [`with_config`](@ref) block, an
+environment variable, a table of the configuration file or a profile. It prints whether a key is
+set, not the key. A bad value or a broken file is shown in the row that it affects, and does not
+throw.
+
+An *adapter* in the output is the part of the package for one service. `adapter overrides` lists
+only the settings that come from another source than in the rows above it.
 
 ```
 $(_SHOW_SAMPLE)```
-
-Only values that differ from the package-wide rows appear under `adapter overrides`.
 """
 function show_configuration(io::IO=stdout)
     path = try

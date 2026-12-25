@@ -1,4 +1,4 @@
-# Every Water Data endpoint this package requests, in one place. The root is the
+# The endpoints of Water Data, NGWMN and NWDC. The root of Water Data is the
 # configured `base_url` for the `:waterdata` adapter (a block can redirect it; the
 # file and the environment cannot), and the OGC family takes its version from the
 # configured `api_version`. The Statistics and Samples services publish their own

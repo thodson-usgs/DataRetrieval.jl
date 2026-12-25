@@ -1,6 +1,5 @@
-# NWDC water use (src/NWDC.jl), ported from python-dataretrieval's tests/nwdc_test.py
-# (main). The pages are the ones in that file, inlined. Python's deprecated `wateruse`
-# alias is not ported, so its three tests are `n/a`.
+# NWDC water use (src/NWDC.jl), ported from python-dataretrieval's nwdc_test.py. The pages are
+# the ones in that file.
 
 @testset "NWDC" begin
     csv_page = """
@@ -126,7 +125,7 @@
             queue!(fake, reply("""{"detail": "Invalid model name: bad-model"}"""; status=400))
             e = nwdc_error(() -> NWDC.wateruse(model="bad-model", state="RI"))
             @test e isa HTTPStatusError && status_code(e) == 400
-            @test occursin("Invalid model name: bad-model. Valid models are: 'wu-public-supply-wd'", e.message)
+            @test occursin("Invalid model name: bad-model. Valid models are: \"wu-public-supply-wd\"", e.message)
         end
     end
 
@@ -363,7 +362,7 @@
             @test occursin("five-digit", nwdc_error(() -> resolve(nothing, "025", nothing)).msg)
             @test occursin("hydrologic unit", nwdc_error(() -> resolve(nothing, nothing, "123")).msg)
             @test_throws ArgumentError resolve(nothing, nothing, "0x")
-            # Python's `str.isdigit` accepts these; they are not codes.
+            # Digits that are not ASCII.
             @test_throws ArgumentError resolve(nothing, "²²²²²", nothing)
             @test_throws ArgumentError resolve(nothing, nothing, "５５")
         end

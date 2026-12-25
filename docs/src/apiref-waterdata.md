@@ -1,4 +1,4 @@
-# Water Data API Reference
+# Water Data API reference
 
 The functions of the [USGS Water Data APIs](https://api.waterdata.usgs.gov/).
 [Data services](services.md) groups them by the data they return.

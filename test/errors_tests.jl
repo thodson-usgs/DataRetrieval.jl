@@ -127,7 +127,7 @@ end
 
     @testset "429 names the token only for the host that accepts one" begin
         msg = error_message(429; url="https://api.waterdata.usgs.gov/x")
-        @test occursin("obtain an API token", msg)
+        @test occursin("obtain an API key", msg)
         msg = error_message(429; url="https://www.waterqualitydata.us/x")
         @test !occursin("token", msg) && occursin("try again later", msg)
     end

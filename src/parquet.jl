@@ -1,4 +1,4 @@
-# Reading one Parquet file: the part of the bulk getters that needs a Parquet reader. The
+# Reading one Parquet file: the part of the bulk functions that needs a Parquet reader. The
 # reader is DuckDB.jl, loaded as the package extension `ParquetDuckDBExt`
 # (docs/src/parquet-reader.md). This file holds what does not need it: the description of
 # what to read, the shape of what comes back, the cutoff rule, and the check that tells a
@@ -37,7 +37,7 @@ struct _ParquetStats
     newest::_Instant
 end
 
-# One file as read: the rows that pass the filter, in the getter's column types, and the
+# One file as read: the rows that pass the filter, in the function's column types, and the
 # statistics of the whole file (`nothing` when it has no rows).
 struct _ParquetContents
     rows::DataFrame
@@ -56,8 +56,9 @@ const _PARQUET_READER_MESSAGE =
 """
     _require_parquet_reader(alternative="")
 
-Throw a [`ConfigurationError`](@ref DataRetrieval.ConfigurationError) that names `using DuckDB` unless the Parquet reader is
-loaded. Called before any request, so a missing reader costs nothing.
+Throw a [`ConfigurationError`](@ref DataRetrieval.ConfigurationError) that names
+`using DuckDB` unless the Parquet reader is loaded. `alternative` ends its message. Called
+before any request, so a missing reader costs nothing.
 """
 function _require_parquet_reader(alternative::AbstractString="")
     _parquet_reader_loaded() ||
@@ -66,8 +67,7 @@ function _require_parquet_reader(alternative::AbstractString="")
 end
 
 """
-    _read_parquet_file(path::AbstractString, filter::ParquetFilter, admit=Returns(nothing))
-        -> _ParquetContents
+    _read_parquet_file(path, filter::ParquetFilter, admit=Returns(nothing)) -> _ParquetContents
 
 Read the Parquet file at `path`. Its only method is in `ParquetDuckDBExt`, so it exists
 exactly when the reader is loaded: call `_require_parquet_reader` first. `admit(bytes)` is
@@ -84,16 +84,17 @@ function _read_parquet_file end
 
 # How long before a file was written it is sure to be complete. A record can be stamped
 # just before the file is written and stored just after. No file lacked a record stamped
-# before its newest one (118 files, 2026-12-22, python-dataretrieval #506).
+# before its newest one (118 files, 2026-12-22).
 const _WRITE_MARGIN = Day(1)
 
 """
     _file_cutoff(newest::_Instant, written) -> _Instant
 
-The time up to which a file has every change: its `newest` change, unless the file was
-`written` (`nothing` when its response does not say) too soon after it. The margin applies
-only then, because USGS can reload a location's whole record in an hour, and a margin
-before that change would send most of it again.
+The time up to which a file has every change: its `newest` change, or a day before the file
+was `written` if that is earlier. When the response does not say when that was, `written` is
+`nothing` and the time is a day before `newest`. The day is not always taken from `newest`,
+because USGS can reload a location's whole record in an hour, and asking for the changes
+since a day before that would send most of it again.
 """
 _file_cutoff(newest::_Instant, written::Union{Nothing,DateTime}) =
     min(newest, (written === nothing ? newest : _to_instant(written, "Last-Modified")) - _WRITE_MARGIN)

@@ -9,7 +9,7 @@
 # - a row of format specs (`5s 15s 10n`), which is skipped;
 # - tab-separated data rows.
 
-# What an RDB reader treats as a missing value, as pandas does for these files.
+# The texts that are read as `missing`.
 const _RDB_MISSING = ["", "NaN", "NA", "N/A", "NULL", "null", "nan", "n/a"]
 
 const _RDB_HTML_MESSAGE =

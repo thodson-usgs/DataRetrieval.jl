@@ -1,12 +1,12 @@
 # `bulk_daily` and `bulk_continuous`: every record of a query, from the published Parquet files
-# plus the API's changes since. Ported from python-dataretrieval's `waterdata/bulk` package
-# (`get_daily` and `get_continuous`, PR #479, as changed by #506). Included into `WaterData`,
-# after bulk_changes.jl. In short:
+# plus the API's changes since. Ported from python-dataretrieval's `waterdata/bulk` package.
+# Included into `WaterData`, after bulk_changes.jl. In short:
 #
 #   1. Side by side, under one concurrency cap: search the STAC catalog for each location's
 #      files; download them from the URLs USGS gives them, reading only the rows that match
 #      `time` and the filters on columns that never change; and ask the API for the records
-#      changed in the last few days (bulk_changes.jl).
+#      changed in the last few days (bulk_changes.jl). When an argument such as `state` selects
+#      the locations, the search comes first.
 #   2. Keep the files the catalog lists, and download any it lists elsewhere.
 #   3. Take each location's cutoff, the time up to which its files have every change
 #      (`_file_cutoff`). This assumes USGS rewrites a `historical` file after one of its
@@ -184,11 +184,12 @@ end
 """
     BulkCall
 
-One call of [`bulk_daily`](@ref) or [`bulk_continuous`](@ref), and the `call` of the
-[`FanOutInterrupted`](@ref DataRetrieval.FanOutInterrupted) it raises.
+One call of [`bulk_daily`](@ref) or [`bulk_continuous`](@ref): the `call` of the
+[`FanOutInterrupted`](@ref DataRetrieval.FanOutInterrupted) that it throws.
+
 [`resume!`](@ref DataRetrieval.resume!) returns the whole result and sends only the requests
-that did not finish. [`partial_results`](@ref DataRetrieval.partial_results) returns the
-`(DataFrame, Metadata)` of each file read so far, in which revisions are not yet applied.
+that did not finish. [`partial_results`](@ref DataRetrieval.partial_results) returns a
+`(DataFrame, Metadata)` for each file read so far, in which revisions are not yet applied.
 """
 mutable struct BulkCall
     const query::BulkQuery
@@ -301,15 +302,15 @@ function _second_round(q::BulkQuery, locations, complete, starts)
                             without_file=[id for id in locations if !haskey(cutoffs, id)])
 end
 
-# ── The getters ──────────────────────────────────────────────────────────────
+# ── The functions ────────────────────────────────────────────────────────────
 
 const _BULK_ARGUMENTS = """
-- `monitoring_location_id`: one or more `"AGENCY-ID"` strings, e.g. `"USGS-02238500"`. The
-  files are published for each location, so pass this or a location argument.
+- `monitoring_location_id`: ids of the form `"AGENCY-ID"`, e.g. `"USGS-02238500"`. The files
+  are published for each location, so pass this or a location argument.
 - `agency_code`, `state_code`, `state_name`, `county_code`, `county_name`,
   `site_type_code`, `site_type`, `hydrologic_unit_code`: select from the locations that have
   files. A location must match all that are given, and be in `monitoring_location_id` if that
-  is given too. The catalog search then runs first.
+  is given too.
 - `state`: a name, postal code or FIPS code, sent as `state_code`. It cannot be combined with
   `state_code` or `state_name`.
 - `parameter_code`: 5-digit codes of what was measured, e.g. `"00060"` (discharge).
@@ -317,8 +318,12 @@ const _BULK_ARGUMENTS = """
   `"00011"` (instantaneous, which nearly all continuous values are).
 - `time_series_id`: ids of time series, from [`series_metadata`](@ref).
 - `unit_of_measure`: units as the API writes them, e.g. `"ft^3/s"`.
-- `approval_status`: `"Approved"` or `"Provisional"`. Applied after the changes are merged,
-  because a record can be approved after its file was written.
+- `approval_status`: `"Approved"` or `"Provisional"`, the status that the record has now."""
+
+# The arguments that are not filters, after the last filter of each function.
+const _BULK_OTHER_ARGUMENTS = """
+Each of these takes a value or a vector of values, matched exactly. The others are:
+
 - `time`: a date or time, an interval (`"start/end"`, with `".."` for an open side), two
   values with `nothing` for an open side, such as `["2000-01-01", nothing]`, or a range of
   days, such as `Date(2024, 1, 1):Day(1):Date(2024, 1, 31)`. Without it the whole period of
@@ -326,33 +331,40 @@ const _BULK_ARGUMENTS = """
   supported.
 - `skip_geometry`: `true` leaves out the point geometry of each record, which comes from the
   STAC catalog and agrees with the API's to 9 decimal places.
-- `ssl_check`: verify the server's TLS certificate."""
+- `ssl_check`: `false` skips the check of the server's TLS certificate."""
 
 const _BULK_NOTES = """
-As on the API's results, `metadata(df, "url")` is the URL in `metadata`, and
-`colmetadata(df, :value, "unit")` is the unit of the values when they all have the same.
-
 When a record has changed since its file was written, for example from `"Provisional"` to
 `"Approved"`, the API's version is returned. A record deleted from the API is still returned
 until its file is next written, which can take weeks. A `value` that is not a number is
 `missing`.
 
+The `Metadata` has the URL of the catalog search, the time of every request summed, and the
+headers that report the least quota left. As in the API's results, `metadata(df, "url")` is
+that URL, and `colmetadata(df, :value, "unit")` is the unit of the values when they all have
+the same.
+
 Every request counts against the hourly rate limit of its key. A second key, set as
 `stac_api_key` (`STAC_USGS_PAT`), keeps the catalog search and the downloads from using the
-quota of `api_key`; see the [configuration guide](configuration.md)."""
+quota of `api_key`; see the [configuration guide](configuration.md).
 
-const _BULK_FAILURES = """
-Before any request, a [`ConfigurationError`](@ref DataRetrieval.ConfigurationError) without
-the Parquet reader, and an `ArgumentError` for no argument that selects locations, an empty or
-malformed `monitoring_location_id`, an unrecognized `state`, or a duration or non-date in
-`time`. After the catalog search, an `ArgumentError` when the location arguments match no
-location with files. A [`ResultTooLarge`](@ref DataRetrieval.ResultTooLarge) when the rows
-read from the files take more memory than the `max_result_size` setting allows (1 GB unless
-it is changed; see [`Configuration`](@ref DataRetrieval.Configuration)): nothing is returned,
-and no other download is started. The typed error of a refused request, which for the
-catalog and the files names the function that pages the API instead. A 429, a 5xx or a dropped
-connection raises a resumable [`FanOutInterrupted`](@ref DataRetrieval.FanOutInterrupted):
-`resume!(e.call)` returns the whole result and repeats no finished download."""
+Thrown before any request:
+
+- [`ConfigurationError`](@ref DataRetrieval.ConfigurationError): DuckDB is not loaded.
+- `ArgumentError`: no argument selects locations, `monitoring_location_id` is empty or
+  malformed, `state` is not recognized, one string joins several values with commas, or
+  `time` is a duration or not a date.
+
+Thrown later:
+
+- `ArgumentError`: the location arguments match no location with files.
+- [`ResultTooLarge`](@ref DataRetrieval.ResultTooLarge): the rows read from the files take
+  more memory than the `max_result_size` setting allows, 1 GB unless it is changed (see
+  [`Configuration`](@ref DataRetrieval.Configuration)). No other download is started.
+- [`HTTPStatusError`](@ref DataRetrieval.HTTPStatusError): a request was refused. For the
+  catalog and the files, the message names the function that pages the API instead.
+- [`FanOutInterrupted`](@ref DataRetrieval.FanOutInterrupted): a 429, a 5xx or a dropped
+  connection. `resume!(e.call)` returns the whole result and repeats no finished download."""
 
 """
     bulk_daily(; monitoring_location_id=nothing, agency_code=nothing, state=nothing,
@@ -362,28 +374,20 @@ connection raises a resumable [`FanOutInterrupted`](@ref DataRetrieval.FanOutInt
                time_series_id=nothing, unit_of_measure=nothing, approval_status=nothing,
                time=nothing, skip_geometry=false, ssl_check=true) -> (DataFrame, Metadata)
 
-Get daily values in bulk, from the Parquet files USGS publishes, brought up to date from the
-API. For full periods of record and other large downloads, where it is much faster than
-[`daily`](@ref). For a few locations over a short `time` it is slower.
+Get daily values from the Parquet files USGS publishes, brought up to date from the API.
 
-It needs the Parquet reader, which is loaded by `using DuckDB` (add the package first; see
-[the reader page](parquet-reader.md)). A location without a file is read from the API.
+This is much faster than [`daily`](@ref) for full periods of record and other large downloads,
+and slower for a few locations over a short `time`. It needs the Parquet reader, which
+`using DuckDB` loads; see [Bulk downloads](bulk.md). A location without a file is read from the
+API.
+
+The table has the columns and types of [`daily`](@ref) without `daily_id`, which the files do
+not hold; `(time_series_id, time)` identifies a record.
 
 # Arguments
 $_BULK_ARGUMENTS
 
-Each filter takes a value or a vector of values and matches exactly.
-
-# Returns
-`(df, metadata)`. `df` has the columns, types and order of [`daily`](@ref) without
-`daily_id`, which the files do not hold; `(time_series_id, time)` identifies a record.
-`metadata` has the URL of the catalog search, the time of every request summed, and the
-headers that report the least quota left.
-
-$_BULK_NOTES
-
-# Failures
-$_BULK_FAILURES
+$_BULK_OTHER_ARGUMENTS
 
 # Examples
 ```julia
@@ -396,6 +400,9 @@ df, meta = WaterData.bulk_daily(state="RI", site_type="Stream", parameter_code="
 df, meta = WaterData.bulk_daily(monitoring_location_id=["USGS-01646500", "USGS-01638500"],
                                 parameter_code="00060", time=["1990-01-01", nothing])
 ```
+
+# Extended help
+$_BULK_NOTES
 """
 function bulk_daily(; monitoring_location_id=nothing, agency_code=nothing, state=nothing,
                     state_code=nothing, state_name=nothing, county_code=nothing,
@@ -419,37 +426,23 @@ end
                     approval_status=nothing, method_category=nothing, time=nothing,
                     skip_geometry=false, ssl_check=true) -> (DataFrame, Metadata)
 
-Get continuous values in bulk, from the Parquet files USGS publishes, brought up to date from
-the API. For full periods of record and other large downloads, where it is much faster than
-[`continuous`](@ref). For one location over a few days it is slower.
+Get continuous values from the Parquet files USGS publishes, brought up to date from the API.
 
-It needs the Parquet reader, which is loaded by `using DuckDB` (add the package first; see
-[the reader page](parquet-reader.md)). A location without a file is read from the API.
+This is much faster than [`continuous`](@ref) for full periods of record and other large
+downloads, and slower for one location over a few days. `time` may span more than the 1,100
+days that the API accepts, or have an open start. It needs the Parquet reader, which
+`using DuckDB` loads; see [Bulk downloads](bulk.md). A location without a file is read from the
+API.
 
-USGS publishes two files for each location: `historical`, which ends about 150 days before it
-was written, and `current`, which holds the values since. `historical` is not downloaded when
-`time` starts within the last 120 days. `time` may span more than the 1,100 days the API
-accepts, or have an open start: the changes are then asked for in windows of 1,100 days, for
-at most 10 locations at a time, so a long record at many locations can use much of a key's
-hourly quota.
+The table has the columns and types of [`continuous`](@ref) without `continuous_id`, which the
+files do not hold; `(time_series_id, time)` identifies a record.
 
 # Arguments
 $_BULK_ARGUMENTS
 - `method_category`: codes of the method in effect at each value (`"STNRD"`, `"LMTUS"`,
-  `"EXPER"` or `"UNKWN"`). Applied after the changes are merged, as `approval_status` is.
+  `"EXPER"` or `"UNKWN"`), as the API has it now.
 
-Each filter takes a value or a vector of values and matches exactly.
-
-# Returns
-`(df, metadata)`. `df` has the columns, types and order of [`continuous`](@ref) without
-`continuous_id`, which the files do not hold; `(time_series_id, time)` identifies a record.
-`metadata` has the URL of the catalog search, the time of every request summed, and the
-headers that report the least quota left.
-
-$_BULK_NOTES
-
-# Failures
-$_BULK_FAILURES
+$_BULK_OTHER_ARGUMENTS
 
 # Examples
 ```julia
@@ -463,6 +456,15 @@ df, meta = WaterData.bulk_continuous(
     monitoring_location_id=["USGS-01646500", "USGS-01638500"],
     parameter_code="00060", time=["2025-07-01", nothing])
 ```
+
+# Extended help
+USGS publishes two files for each location: `historical`, which ends about 150 days before it
+was written, and `current`, which holds the values since. `historical` is not downloaded when
+`time` starts within the last 120 days. When `time` is wider than 1,100 days or has no start,
+the changes are asked for in windows of 1,100 days, for at most 10 locations at a time, so a
+long record at many locations can use much of a key's hourly quota.
+
+$_BULK_NOTES
 """
 function bulk_continuous(; monitoring_location_id=nothing, agency_code=nothing, state=nothing,
                          state_code=nothing, state_name=nothing, county_code=nothing,

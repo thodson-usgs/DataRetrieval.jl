@@ -39,7 +39,7 @@ error that names its replacement, if there is one; see [Upgrading](upgrading.md)
 | Daily values | [`WaterData.daily`](@ref) |
 | Continuous values, usually every 15 minutes | [`WaterData.continuous`](@ref) |
 | The most recent value of each series | [`WaterData.latest_daily`](@ref), [`WaterData.latest_continuous`](@ref) |
-| The continuous value nearest to each of a list of times | [`WaterData.nearest_continuous`](@ref) |
+| The continuous value nearest to each of several times | [`WaterData.nearest_continuous`](@ref) |
 | Measurements made during a site visit | [`WaterData.field_measurements`](@ref) |
 | Channel width, area and velocity at a discharge measurement | [`WaterData.channel_measurements`](@ref) |
 | Annual peaks | [`WaterData.peaks`](@ref) |
@@ -84,7 +84,7 @@ error that names its replacement, if there is one; see [Upgrading](upgrading.md)
 | The basin upstream of a site | [`NLDI.basin`](@ref) |
 | Flowlines upstream or downstream | [`NLDI.flowlines`](@ref) |
 | Sites and other features along the river, or at a point | [`NLDI.features`](@ref) |
-| Any of these as parsed GeoJSON | [`NLDI.search`](@ref) |
+| Any of these three, chosen by the argument `find` | [`NLDI.search`](@ref) |
 | The watershed above any point on a stream, and its characteristics | [`StreamStats.watershed`](@ref) |
 | Modeled public-supply, irrigation and thermoelectric water use | [`NWDC.wateruse`](@ref) |
 

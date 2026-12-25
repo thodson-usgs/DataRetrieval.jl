@@ -40,7 +40,7 @@ An empty cell means that the package has no function for it.
 | `check_waterdata_sample_params` | `get_codes` | `codes` |
 | `read_waterdata_stats_por` | `get_stats_por` | `stats_por` |
 | `read_waterdata_stats_daterange` | `get_stats_date_range` | `stats_date_range` |
-| | `target_chunks(n)` | `with_config(Configuration(:waterdata; target_chunks=n))` |
+| | `target_chunks(n)` | `with_config(Configuration(:waterdata; target_chunks=n)) do ... end` |
 | | `WaterdataConfiguration` | `Configuration(:waterdata; ...)` |
 
 *Proposed* means that the function is in an open pull request of the Python package and not yet in a
@@ -56,7 +56,7 @@ release. `data` and `ogc_requests` are only in Julia, as are `results`, `locatio
 | `read_ngwmn_lithology` | `get_lithology` | `lithology` |
 | `read_ngwmn_well_construction` | `get_well_construction` | `well_construction` |
 | `read_ngwmn_providers` | `get_providers` | `providers` |
-| | `target_chunks(n)` | `with_config(Configuration(:ngwmn; target_chunks=n))` |
+| | `target_chunks(n)` | `with_config(Configuration(:ngwmn; target_chunks=n)) do ... end` |
 | | `NgwmnConfiguration` | `Configuration(:ngwmn; ...)` |
 
 ## Other services
@@ -135,7 +135,7 @@ Python's attributes of an error are functions here: `isretryable(e)`, `status_co
   `time_series_revisions`, whose rows have no geometry.
 - **`nearest_continuous`** returns a row for each time series and target, where Python returns one for each
   location and target. `on_tie` is a symbol (`:first`, `:last` or `:mean`; a string works too), `window` is
-  an ISO 8601 duration, a clock (`"00:07:30"`) or a period of Dates, and a position in an error message
+  an ISO 8601 duration, a clock (`"00:07:30"`) or a period such as `Minute(7)`, and a position in an error message
   counts from 1.
 
 [Upgrading](upgrading.md) lists the changes from the archived DOI-USGS/DataRetrieval.jl.

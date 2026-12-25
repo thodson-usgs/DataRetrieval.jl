@@ -55,7 +55,7 @@ the [status of the services](https://doi-usgs.github.io/dataRetrieval/articles/S
 
 ### Every service
 
-- **The second value a getter returns is a [`Metadata`](@ref DataRetrieval.Metadata)**, not an
+- **The second value that a query returns is a [`Metadata`](@ref DataRetrieval.Metadata)**, not an
   `HTTP.Response`. It has the `url`, the `elapsed` seconds and the `headers`, and no `status`
   or `body`: a reply that is not a success throws.
 - **A failed request throws an error of this package**, always a `DataRetrievalError`. Code that
@@ -80,20 +80,21 @@ the [status of the services](https://doi-usgs.github.io/dataRetrieval/articles/S
   `time`. They used to keep the order of the service.
 - **`stats_por` and `stats_date_range` return one column for each field of a statistic**, such
   as `computation`, `value` and `percentile`, and `value` is a number. `value` used to hold a
-  dictionary of those fields. An unknown argument throws an `ArgumentError`.
+  `Dict` of those fields. An unknown argument throws an `ArgumentError`.
 - **The package requests v1 of the Water Data OGC API** (`api.waterdata.usgs.gov/ogcapi/v1`),
   which USGS now serves by default. v0 stays online until June 2027;
-  `with_config(Configuration(:waterdata; api_version="v0"))` or `api_version = "v0"` in the
-  `[waterdata]` table of the configuration file pins it, but results are shaped for v1.
+  `with_config(Configuration(:waterdata; api_version="v0")) do ... end` or `api_version = "v0"` in
+  the `[waterdata]` table of the configuration file pins it, but results are shaped for v1.
   The Samples, Statistics and STAC services have their own versions and are not affected.
 - **`series_metadata` no longer returns `begin_utc`, `end_utc`, `state_name` or
   `hydrologic_unit_code`**, because v1 dropped them. `begin` and `end` are in UTC. A call
   that names one of these four, as a filter or in `properties`, still works: it is sent to
   v0 with a warning, until v0 is retired on or after 2027-06-01. Filter with `start` and
   `stop` instead, and use `combined_metadata` for state and hydrologic unit.
-- **Each collection's id column is last, and `daily` keeps its.** The service's `id` is
+- **The id column is last in most collections, and `daily` keeps its.** The service's `id` is
   renamed to the collection's id (`continuous_id`, `latest_daily_id`, `combined_meta_id`
-  and so on) and placed after the other columns. `daily` used to drop
+  and so on) and placed after the other columns, except `monitoring_location_id` in
+  `monitoring_locations` and `time_series_id` in `series_metadata`. `daily` used to drop
   `daily_id`; it now returns it.
 - **An unknown argument throws.** `WaterData.daily(monitoring_location_idd="...")` used to
   send the misspelled filter and receive an HTTP 400 from the service. A name that is not a
@@ -102,11 +103,11 @@ the [status of the services](https://doi-usgs.github.io/dataRetrieval/articles/S
   text column `time_of_day` (`"16:00:27+00:00"`, missing when unknown). v1 of the service
   sends the two separately.
 - **`qualifier` has the element type `Vector{String}`**, or `missing`, in every collection that
-  returns it. It was `Any`. A column of lists that are not all text is still `Any`.
-- **`data` follows the same path as the getters**: it takes `state`, refuses unknown
+  returns it. It was `Any`.
+- **`data` works as the other functions do**: it takes `state`, refuses unknown
   arguments, and `cql=` is handled as `cql` handles it.
-- **`samples` has Python's argument names**, for example `bbox` for `bounding_box`. An earlier
-  name throws an `ArgumentError` that gives the new one. A list is sent as one parameter for
+- **`samples` has the argument names of the Python package**, for example `bbox` for `bounding_box`. An earlier
+  name throws an `ArgumentError` that gives the new one. A vector is sent as one parameter for
   each value; it used to be one value joined with commas. The result gains a UTC
   `<prefix>DateTime` column for each date, time and time zone, and is sorted by
   `Activity_StartDateTime`.

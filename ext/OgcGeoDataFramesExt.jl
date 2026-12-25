@@ -1,8 +1,7 @@
 module OgcGeoDataFramesExt
 
 # Geometry for OGC results when GeoDataFrames is loaded: GeoJSON geometries become
-# GeoInterface geometries and the frame carries its CRS, the way python-dataretrieval
-# returns a GeoDataFrame when geopandas is installed. See `src/ogc_results.jl`.
+# GeoInterface geometries and the table has its CRS as metadata. See `src/ogc_results.jl`.
 
 using DataRetrieval
 using GeoDataFrames

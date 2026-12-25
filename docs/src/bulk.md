@@ -11,13 +11,13 @@ time.
 | every record, with revisions up to now | [`WaterData.bulk_daily`](@ref), [`WaterData.bulk_continuous`](@ref) | yes |
 | the URLs of the files, to read with another tool | [`WaterData.bulk_urls`](@ref) | no |
 
-For example, `WaterData.bulk_urls("daily"; state="Ohio", site_type_code="ST")` returns the files with the
-daily record of the stream sites of Ohio.
+For example, `WaterData.bulk_urls("daily"; state="Ohio", site_type_code="ST")` returns the URLs of
+the files with the daily records of the stream sites of Ohio.
 
 ## Load the reader
 
-The files are read with DuckDB, an optional dependency of about 250 MB. Add it to your
-environment once, and load it in each session:
+The files are read with DuckDB.jl, a download of about 250 MB. Add it to your environment once,
+and load it in each session:
 
 ```julia
 import Pkg; Pkg.add("DuckDB")
@@ -25,8 +25,8 @@ import Pkg; Pkg.add("DuckDB")
 using DataRetrieval, DuckDB
 ```
 
-A bulk getter called without it throws a [`ConfigurationError`](@ref) before any request.
-[A design note](parquet-reader.md) records why DuckDB was chosen.
+Without it, `bulk_daily` and `bulk_continuous` throw a [`ConfigurationError`](@ref) before any
+request. [A design note](parquet-reader.md) records why DuckDB was chosen.
 
 ## Get a record
 
@@ -35,14 +35,14 @@ df, meta = WaterData.bulk_daily(monitoring_location_id="USGS-01646500",
                                 parameter_code="00060")
 ```
 
-The result has the columns, types and order of [`WaterData.daily`](@ref), without the record
-id, which the files do not hold. `(time_series_id, time)` identifies a record. The getter
-reads the files, asks the API for every record that changed after they were written, and keeps
-the API's version of a record in both. A location without a file is read from the API.
+The table has the columns and types of [`WaterData.daily`](@ref), without the record id, which
+the files do not hold. `(time_series_id, time)` identifies a record. The function reads the files,
+asks the API for every record that changed after they were written, and keeps the API's version
+of a record in both. A location without a file is read from the API.
 
-Locations can also be selected by the arguments of [`WaterData.bulk_urls`](@ref), such as
-`state`, `county_code` and `site_type`. They match exactly, and a location must match all of
-them:
+Locations can also be selected by the location arguments of [`WaterData.bulk_urls`](@ref), such as
+`state`, `county_code` and `site_type`. They match exactly, and select the locations with files
+that match all of them:
 
 ```julia
 df, meta = WaterData.bulk_daily(state="RI", site_type="Stream", parameter_code="00060")
@@ -65,6 +65,8 @@ With the `auto_routing` setting, [`WaterData.daily`](@ref) and [`WaterData.conti
 read the files themselves when that is likely to be faster:
 
 ```julia
+sites = ["USGS-01646500", "USGS-01638500"]
+
 with_config(Configuration(:waterdata; auto_routing=true)) do
     WaterData.daily(monitoring_location_id=sites, parameter_code="00060")
 end
@@ -74,14 +76,16 @@ It can also be set in the `[waterdata]` table of the configuration file. It is o
 because the files can return a record that has been deleted from the API.
 
 - The choice is made from the arguments, without a request: the package estimates how many
-  rows the API would page through. At one location the files are faster from about 500 daily or
-  1,700 continuous rows, and more rows are needed with more locations. A `continuous` query
-  whose `time` the API rejects (more than 1,100 days, or an open start) is always read from the
-  files.
-- A query that only the API can answer goes there: one without `monitoring_location_id`, or
-  with an argument that the bulk getters do not take, such as `filter`, `properties` or
-  `max_rows`. So does a `continuous` query without a `time`, for which the API returns the last
-  year and the files hold the whole record.
+  rows the API would page through, and reads the files if there are enough. At one location that
+  is 500 rows of `daily`. For `continuous` it is 1,700 rows if `time` starts in the last 120
+  days, and 11,500 if it starts earlier. It is more with more locations.
+- A `continuous` query whose `time` the API rejects (more than 1,100 days, or an open start) is
+  read from the files whatever its size.
+- A query that the files cannot answer goes to the API: one with a duration as its `time`, or
+  with an argument that `bulk_daily` or `bulk_continuous` does not take, such as `filter`,
+  `properties` or `max_rows`. So does one that selects locations by anything but
+  `monitoring_location_id`, because their number is not known, and a `continuous` query without a
+  `time`, for which the API returns the last year and the files hold the whole record.
 - The result has no `daily_id` or `continuous_id`, whichever path answered, unless
   `properties` names it.
 - Without DuckDB loaded, the API is used, with a warning. A `time` that only the files can
@@ -90,10 +94,10 @@ because the files can return a record that has been deleted from the API.
 
 ## The size limit
 
-A bulk getter adds up the memory that the rows of its files take, and throws a
-[`ResultTooLarge`](@ref) once they are over `max_result_size`, 1 GB unless you change it.
-That is about 10 million rows. It starts no other download and returns nothing. The error
-says how much was read, estimates the whole result, and names a limit to try:
+`bulk_daily` and `bulk_continuous` add up the memory that the rows of their files take, and throw
+a [`ResultTooLarge`](@ref) once it is over `max_result_size`, 1 GB unless you change it. That is
+about 10 million rows. No other download is started and nothing is returned. The error says how
+much was counted, estimates the whole result, and names a limit to try:
 
 ```julia
 with_config(Configuration(:waterdata; max_result_size="6 GB")) do
@@ -107,15 +111,15 @@ of its own, so leave room above the limit.
 
 ## Quota
 
-Each file is one request, and so is each question for the API's changes. They count against
-the hourly limit of your API key. Set a second key as `stac_api_key` (`STAC_USGS_PAT`) to give
-the catalog and the files a count of their own; see the
+Each file is one request, and so are the catalog search and each request for the API's changes.
+They count against the hourly limit of your API key. Set a second key as `stac_api_key`
+(`STAC_USGS_PAT`) to give the catalog and the files a count of their own; see the
 [configuration guide](configuration.md).
 
 A long `continuous` record costs more. The API answers for at most 1,100 days at a time, so
 the changes are asked for once for each 1,100 days of the record, for at most 10 locations at
 a time.
 
-A 429 or an outage partway raises a [`FanOutInterrupted`](@ref). `resume!(e.call)` returns
-the whole result and repeats no finished download; see
-[Large queries](chunking.md#When-a-query-is-interrupted).
+A 429 or an outage partway throws a [`FanOutInterrupted`](@ref). `resume!(e.call)` returns
+the whole result and repeats no finished download.
+[Large queries](chunking.md#When-a-query-is-interrupted) describes how to resume.

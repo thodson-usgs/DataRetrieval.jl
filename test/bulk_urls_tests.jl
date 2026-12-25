@@ -157,7 +157,7 @@ end
             end
             err = @test_throws ArgumentError bulk_urls("ratings")
             @test occursin("collection", err.value.msg)
-            @test occursin("'daily', 'continuous'", err.value.msg)
+            @test occursin("\"daily\", \"continuous\"", err.value.msg)
             @test isempty(requests(fake))
         end
     end

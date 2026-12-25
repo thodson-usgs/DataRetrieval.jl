@@ -1,8 +1,6 @@
 # OGC results: features to a table, and the shape of the finished result. Ported from
-# python-dataretrieval's waterdata_utils_test.py (the `_get_resp_data`, `_deal_with_empty`,
-# `_arrange_cols`, `_finalize_ogc` and `_extract_features` tests) and waterdata_test.py
-# (test_get_daily_value_is_float_when_every_value_is_whole). The fixture
-# waterdata_ogc_fixtures.json is Python's tests/data/waterdata_ogc_fixtures.json.
+# python-dataretrieval's waterdata_utils_test.py and waterdata_test.py. The fixture
+# waterdata_ogc_fixtures.json is from its `tests/data`.
 #
 # The results code is below the services and does no I/O, so these tests call it
 # directly. The service-level behavior (a getter returning typed times) is in
@@ -27,7 +25,6 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
 
     @testset "features" begin
         @testset "a missing, empty or malformed body has no features" begin
-            # (Python test_extract_features_returns_none_for_a_missing_body)
             extract = DataRetrieval._extract_features
             @test extract(nothing) === nothing
             @test extract(Dict("features" => [])) === nothing
@@ -37,13 +34,11 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
         end
 
         @testset "a body with no features key is an empty frame" begin
-            # (Python test_get_resp_data_handles_missing_features_key)
             df = DataRetrieval._feature_page(Dict("numberReturned" => 1, "links" => []))
             @test df isa DataFrame && isempty(df) && ncol(df) == 0
         end
 
         @testset "the id column is always there" begin
-            # (Python test_get_resp_data_always_materializes_id_column)
             body = _page(Dict("properties" => Dict("val" => "a")),
                          Dict("properties" => Dict("val" => "b")))
             df = DataRetrieval._feature_page(body)
@@ -53,7 +48,6 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
         end
 
         @testset "nested properties are flattened with underscores" begin
-            # (Python test_get_resp_data_flattens_nested_properties)
             body = _page(_feature("feature-1", Dict("station" => Dict("code" => "A"), "value" => 1)))
             df = DataRetrieval._feature_page(body)
             @test names(df) == ["value", "station_code", "id"]
@@ -84,7 +78,6 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
     end
 
     @testset "geometry without GeoDataFrames" begin
-        # (Python test_get_resp_data_* with geopandas absent)
         body = _page(_feature("a", Dict("v" => 1); geometry=_point(-89.4, 43.1)),
                      _feature("b", Dict("v" => 2)))
         frame = DataRetrieval._feature_page(body)
@@ -103,7 +96,6 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
     end
 
     @testset "a result has the same types however it was paged" begin
-        # (Python test_walk_pages_types_a_column_the_same_however_it_was_paged)
         page1 = DataRetrieval._feature_page(
             _page(_feature("1", Dict("val" => "a", "unit" => "ft"))))
         page2 = DataRetrieval._feature_page(
@@ -152,7 +144,6 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
     @testset "an empty result has the expected columns and types" begin
         schema() = ["monitoring_location_id", "geometry", "time", "value"]
         empty = DataFrame()
-        # (Python test_empty_result_uses_request_geometry_contract)
         with_geometry = DataRetrieval._deal_with_empty(empty, ["a", "b"], "daily"; mode=_spatial)
         without = DataRetrieval._deal_with_empty(empty, ["a", "geometry", "b"], "daily"; mode=_plain)
         @test names(with_geometry) == ["a", "b", "geometry"]
@@ -184,7 +175,6 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
 
     @testset "column order and the id column" begin
         df = DataFrame(id=["a", "b"], value=Any[1.0, 2.0], geometry=Any["p1", "p2"])
-        # (Python test_arrange_cols_does_not_mutate_caller_properties)
         properties = ["id", "value"]
         snapshot = copy(properties)
         first = DataRetrieval._arrange_cols(df, properties, "daily_id")
@@ -193,7 +183,6 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
         @test names(first) == ["daily_id", "value", "geometry"]
         @test first == second
         @test names(df) == ["id", "value", "geometry"]    # the caller's frame is as it was
-        # (Python test_arrange_cols_keeps_geometry_when_present)
         @test "geometry" in names(DataRetrieval._arrange_cols(df, ["value"], "daily_id"))
         # no properties: id renamed in place; internal ids move to the end
         wide = DataFrame(id=[1], monitoring_location_id=["x"], value=[2.0])
@@ -208,7 +197,6 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
     end
 
     @testset "snake_case names" begin
-        # (Python test_to_snake_case)
         for (name, expected) in (("waterLevelObs", "water_level_obs"),
                                  ("monitoring_location_id", "monitoring_location_id"),
                                  ("value", "value"), ("navd88", "navd88"),
@@ -224,7 +212,6 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
     end
 
     @testset "max_rows bounds the combined result" begin
-        # (Python test_finalize_ogc_truncates_combined_to_max_rows)
         frame = DataFrame(id=[string(i) for i in 0:9])
         out, meta = DataRetrieval._finalize_ogc(frame, _meta; mode=_plain, output_id="thing_id",
             convert_type=false, collection="things", max_rows=3)
@@ -325,7 +312,6 @@ end
     end
 
     @testset "whole-number values are floating point (#428)" begin
-        # (Python test_get_daily_value_is_float_when_every_value_is_whole)
         body = deepcopy(ogc_fixtures["daily"])
         for feature in body["features"]
             feature["properties"]["value"] = "42"
@@ -345,7 +331,7 @@ end
             @test eltype(df.time) == Union{Missing,Date}
             @test df.time[1] == Date(2025, 12, 26)
             @test "geometry" in names(df)
-            # the id is renamed and moved last, as in Python
+            # the id is renamed and moved last
             @test names(df)[end] == "daily_id" && !("id" in names(df))
             @test df.monitoring_location_id == ["USGS-05427718", "USGS-05427718"]
         end

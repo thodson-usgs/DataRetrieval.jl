@@ -22,7 +22,7 @@ meta["x-ratelimit-remaining"]    # a header of the reply: the requests left
 A query that matches nothing usually returns a table with no rows and is not an error, so test
 `isempty(df)`.
 
-`ratings` returns a dictionary of tables, one for each rating file, and `StreamStats.watershed` a
+`ratings` returns a `Dict` with a table for each rating file, and `StreamStats.watershed` a
 [`StreamStats.Watershed`](@ref).
 
 The table carries the URL too, as
@@ -93,7 +93,7 @@ The first value, at midnight in UTC, is at 19:00 on February 29 in New York.
 - Measured values are `Float64`. A value that cannot be read is `missing`, and a warning gives the
   number of them.
 - Codes and ids are text, with their leading zeros: `"00060"`, `"02070010"`.
-- `qualifier` is a list of codes for each value, or `missing`.
+- `qualifier` is a vector of codes for each value, or `missing`.
 - `approval_status` says whether a value is `"Approved"` or `"Provisional"`. Provisional values can
   change.
 

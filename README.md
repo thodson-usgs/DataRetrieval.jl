@@ -53,7 +53,7 @@ latest, _ = WaterData.latest_continuous(
     monitoring_location_id=sites.monitoring_location_id, parameter_code="00065")
 ```
 
-A filter takes one value or a list. A list too long for one request is split, and the pieces
+A filter takes one value or a vector. A vector too long for one request is split, and the pieces
 are fetched at the same time.
 
 These queries work without an API key, but USGS limits the number of requests in an hour. To raise

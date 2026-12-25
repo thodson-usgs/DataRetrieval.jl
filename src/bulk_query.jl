@@ -1,11 +1,11 @@
-# One call of a bulk getter, its arguments checked once, and how each collection is published
-# as files. Ported from python-dataretrieval's `waterdata/bulk/_query.py` (PR #479, as
-# changed by #506). Included into `WaterData`, after catalog.jl. No I/O.
+# One call of a bulk function, its arguments checked once, and how each collection is published
+# as files. Ported from python-dataretrieval's `waterdata/bulk/_query.py`. Included into
+# `WaterData`, after parquet.jl. No I/O.
 
 import .._date_sides, .._is_open_bound
 
 # How a collection is published as files, and how its API rows differ. Everything the bulk
-# getters do differently for `daily` and `continuous` is a field here, so no later step tests
+# functions do differently for `daily` and `continuous` is a field here, so no later step tests
 # the collection's name.
 Base.@kwdef struct _BulkLayout
     # `time` is a date in the files; otherwise it is a UTC timestamp.
@@ -14,10 +14,10 @@ Base.@kwdef struct _BulkLayout
     has_historical::Bool
     # The widest `time` the API accepts, in days. It answers a wider one, or one with an open
     # start, with HTTP 400, and without a `time` searches only the last year (measured
-    # 2026-12-21 in python-dataretrieval).
+    # 2026-12-21).
     max_days::Union{Nothing,Int}
     # Whether the change requests carry the query's `time`. Without it a daily change query is
-    # faster and a continuous one far slower (measured 2026-11-24, the same).
+    # faster and a continuous one far slower (measured 2026-11-24).
     bounds_changes::Bool
     # The filters on columns that a revision can change.
     revisable::Tuple{Vararg{Symbol}}
@@ -46,7 +46,7 @@ const _LOCATION_FILTERS = (:state, Symbol.(_CATALOG_LOCATION_ARGUMENTS)...)
 const _CURRENT_WINDOW = Day(120)
 
 """
-One call of a bulk getter. `fixed` are its filters on columns that never change once a record
+One call of a bulk function. `fixed` are its filters on columns that never change once a record
 is written, and `revisable` those on columns that a revision can change, each `column =>
 accepted values`. `time` is the argument as given, and `start` and `stop` its inclusive
 bounds in UTC (whole days for `daily`), `nothing` for an open side. `now` is read once, so
@@ -81,7 +81,7 @@ function BulkQuery(collection::AbstractString, monitoring_location_id; time=noth
         "The published $collection files cannot be filtered by $(join(unknown, ", "))."))
     given(names) = _given_arguments([String(k) => get(filters, k, nothing) for k in names])
     selected_by = given(_LOCATION_FILTERS)
-    # An empty list of ids is refused, also beside another argument: ignoring it would read
+    # An empty vector of ids is refused, also beside another argument: ignoring it would read
     # every location that argument selects.
     ids = _catalog_ids(monitoring_location_id)
     isempty(selected_by) && _require_argument("monitoring_location_id", ids;

@@ -3,14 +3,12 @@
 # Each check rejects a call with an `ArgumentError` about an argument's value, and
 # each message states the problem and a correction the caller can act on: a caller
 # that is a program can only fix itself from a message that says what to send
-# instead. "Not supplied" is `nothing`, as everywhere in the public signatures.
+# instead. "Not supplied" is `nothing`. Ported from python-dataretrieval's `_validation.py`.
 
-# `'a', 'b', 'c'`: data values quoted, so a list of options reads the same whatever
-# container it came from.
+# `"a", "b", "c"`, or `:a, :b, :c`: values as the caller types them, whatever container
+# they came from.
 _render_options(options) = join((_render_option(o) for o in options), ", ")
-_render_option(o::AbstractString) = string('\'', o, '\'')
-_render_option(o::Symbol) = string('\'', o, '\'')
-_render_option(o) = string(o)
+_render_option(o) = repr(o isa AbstractString ? String(o) : o)
 
 # `a`, `a and b`, `a, b and c`: the caller's own parameter names, bare, so they read
 # as identifiers to paste back into the call.
@@ -40,7 +38,7 @@ end
 
 Throw an `ArgumentError` unless `value` is one of `options`. `name` is what the
 value is, as the caller's parameter names it; `context` qualifies a vocabulary
-that depends on another argument (`"service 'wqp'"`); `remedy` adds a further step
+that depends on another argument, such as `service "wqp"`; `remedy` adds a further step
 after the list of options.
 """
 function _require_one_of(value, options; name::AbstractString, context::AbstractString="",
@@ -48,10 +46,9 @@ function _require_one_of(value, options; name::AbstractString, context::Abstract
     # A String is a collection of characters, so `in` would silently test for one
     # character rather than for a whole option.
     options isa AbstractString && throw(ArgumentError(
-        "options must be a collection of values, not '$options'"))
+        "options must be a collection of values, not $(repr(options))"))
     value in options && return nothing
-    shown = value isa AbstractString || value isa Symbol ? _render_option(value) : string(value)
-    message = string("Invalid ", name, ": ", shown, _qualify(context; prefix=" for "),
+    message = string("Invalid ", name, ": ", _render_option(value), _qualify(context; prefix=" for "),
                      ". Valid options are: ", _render_options(options), ".")
     throw(ArgumentError(isempty(remedy) ? message : string(message, " ", remedy)))
 end
