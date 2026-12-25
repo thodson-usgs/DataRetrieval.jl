@@ -74,8 +74,10 @@ end
 Base.isless(a::_Instant, b::_Instant) = isless((a.seconds, a.micro), (b.seconds, b.micro))
 Base.:-(t::_Instant, p::Period) = _Instant(t.seconds - p, t.micro)
 
+# The start of year 1 stays as it is, because a year 0 is not a date that services read.
 _microsecond_before(t::_Instant) =
-    t.micro > 0 ? _Instant(t.seconds, t.micro - 1) : _Instant(t.seconds - Second(1), 999_999)
+    t.micro > 0 ? _Instant(t.seconds, t.micro - 1) :
+    t.seconds <= DateTime(1) ? t : _Instant(t.seconds - Second(1), 999_999)
 
 # `s` as an instant in UTC (a string without an offset is UTC), or `nothing` when it
 # matches no supported form or is not a real date.
