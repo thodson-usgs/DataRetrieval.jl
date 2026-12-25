@@ -1,6 +1,5 @@
-# NWDC water use (src/NWDC.jl), ported from python-dataretrieval's tests/nwdc_test.py
-# (main). The pages are the ones in that file, inlined. Python's deprecated `wateruse`
-# alias is not ported, so its three tests are `n/a`.
+# NWDC water use (src/NWDC.jl), ported from python-dataretrieval's nwdc_test.py. The pages are
+# the ones in that file.
 
 @testset "NWDC" begin
     csv_page = """
@@ -363,7 +362,7 @@
             @test occursin("five-digit", nwdc_error(() -> resolve(nothing, "025", nothing)).msg)
             @test occursin("hydrologic unit", nwdc_error(() -> resolve(nothing, nothing, "123")).msg)
             @test_throws ArgumentError resolve(nothing, nothing, "0x")
-            # Python's `str.isdigit` accepts these; they are not codes.
+            # Digits that are not ASCII.
             @test_throws ArgumentError resolve(nothing, "²²²²²", nothing)
             @test_throws ArgumentError resolve(nothing, nothing, "５５")
         end

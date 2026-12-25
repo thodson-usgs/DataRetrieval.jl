@@ -1,12 +1,9 @@
-# Date and datetime marshalling for OGC time parameters.
-#
-# Renders the time-shaped arguments of an OGC query (a single instant, a start and an
-# end, a range of dates, a period or an ISO 8601 duration, an open `..` bound) into the form
-# the API expects. No I/O and no service names. Ported from python-dataretrieval's
-# `ogc/dates.py`, which has no periods or ranges.
+# The time arguments of an OGC query as the API expects them: an instant, a start and an end,
+# a range of dates, a period or an ISO 8601 duration, an open `..` bound. No I/O and no service
+# names. Ported from python-dataretrieval's `ogc/dates.py`.
 
 # Parameters that take a date or datetime (a single value, a start and an end, a range, or
-# a duration) rather than a list of values.
+# a duration) and not a list of values.
 const _DATE_RANGE_PARAMS =
     Set(["datetime", "last_modified", "begin", "begin_utc", "end", "end_utc", "time"])
 
@@ -60,8 +57,8 @@ end
 
 # The forms of a date or datetime string: a date; `T` or a space, then hours and
 # minutes; optionally seconds and a fraction of up to six digits; optionally an offset
-# (`Z`, `+05:00`, `-0500`). A space needs seconds and takes no offset, and a bare date
-# takes none, as in python-dataretrieval.
+# (`Z`, `+05:00`, `-0500`). A space needs seconds and takes no offset, and a date alone takes
+# none.
 const _DATETIME_RE =
     r"^(\d{4})-(\d{1,2})-(\d{1,2})(?:([T ])(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d{1,6}))?)?(Z|[+-]\d{2}(?::?\d{2})?)?)?\z"
 
@@ -108,9 +105,8 @@ end
 
 _is_open_bound(x) = x === nothing || x === missing || x == "" || x == _OPEN_BOUND
 
-# One non-blank element as an instant. A `Date` is midnight of that day; a naive
-# `DateTime` is UTC, as a naive string is. Anything else throws an `ArgumentError`
-# naming `name`.
+# One non-blank element as an instant. A `Date` is midnight of that day, and a `DateTime` is
+# UTC, as a string without an offset is. Anything else throws an `ArgumentError` naming `name`.
 _to_instant(x::DateTime, ::AbstractString) =
     _Instant(DateTime(Dates.year(x), Dates.month(x), Dates.day(x), Dates.hour(x),
                       Dates.minute(x), Dates.second(x)),
@@ -121,9 +117,9 @@ function _to_instant(x, name::AbstractString)
     parsed = x isa AbstractString ? _parse_instant(x) : nothing
     parsed === nothing && throw(ArgumentError(
         "$name could not be read as a date or datetime: $(repr(x)). " *
-        "Pass an ISO 8601 date or datetime such as '2024-01-01' or " *
-        "'2024-01-01T12:00:00Z' (a Date or DateTime also works), and nothing for an " *
-        "open end of a range (\"2024-01-01\" => nothing)."))
+        "Pass an ISO 8601 date or datetime, such as \"2024-01-01\" or " *
+        "\"2024-01-01T12:00:00Z\" (a Date or DateTime also works), and nothing for an " *
+        "open end of a range ([\"2024-01-01\", nothing])."))
     return parsed
 end
 
@@ -154,22 +150,22 @@ _refuse_range(name::AbstractString, problem::AbstractString) = throw(ArgumentErr
     "$name is $problem. For whole days, pass a range of Dates with a step of one day, such " *
     "as Date(2024, 1, 1):Day(1):Date(2024, 1, 31). For any other span, pass a start and an " *
     "end, such as [DateTime(2024, 1, 1, 6), DateTime(2024, 1, 2)]."))
-# Bytes are one (unreadable) value, not a list of integers.
+# Bytes are one (unreadable) value, not a vector of integers.
 _date_items(x::AbstractVector{UInt8}, ::AbstractString) = Any[x]
 _date_items(x::AbstractDict, name::AbstractString) = throw(ArgumentError(
-    "$name must be a date, a string, or a sequence of them, not $(typeof(x))."))
+    "$name must be a date, a string, or a vector of them, not $(typeof(x))."))
 _date_items(x, ::AbstractString) = Any[x]
 
-# A "start/end" string as its two sides; each is then formatted like a list element,
-# so "2024-01-01T10:00:00/.." sends the same range as ("2024-01-01T10:00:00" => nothing).
+# A "start/end" string as its two sides; each is then formatted as an element of a vector is,
+# so "2024-01-01T10:00:00/.." sends the same range as ["2024-01-01T10:00:00", nothing].
 # Neither side may be a duration: Water Data and NGWMN answer "2024-01-01/P7D" with 400.
 function _split_interval(interval::AbstractString, name::AbstractString)
     sides = String.(strip.(split(interval, '/'; keepempty=true)))
     (length(sides) != 2 || any(_is_duration, sides)) &&
         throw(ArgumentError(
             "$name is not a valid interval: $(repr(interval)). Pass a start and an end " *
-            "separated by '/', such as '2024-01-01/2024-12-31', with '..' for an open " *
-            "end ('2024-01-01/..'). Neither side can be a duration."))
+            "separated by a slash, such as \"2024-01-01/2024-12-31\", with .. for an open " *
+            "end (\"2024-01-01/..\"). Neither side can be a duration."))
     return Any[sides[1], sides[2]]
 end
 
@@ -182,12 +178,12 @@ function _date_sides(input; name::AbstractString, durations::Bool)
     length(items) == 1 && items[1] isa AbstractString && occursin('/', items[1]) &&
         (items = _split_interval(items[1], name))
     all(_is_open_bound, items) && return nothing
-    single = durations ? "an instant or a duration ('2020-01-01', 'P7D')" :
-                         "an instant ('2020-01-01')"
+    single = durations ? "an instant or a duration (\"2020-01-01\", Day(7))" :
+                         "an instant (\"2020-01-01\")"
     length(items) > 2 && throw(ArgumentError(
         "$name takes at most 2 values, got $(length(items)): $(repr(items)). " *
         "Pass one value for $single, or two for a closed interval " *
-        "('2020-01-01', '2020-12-31')."))
+        "([\"2020-01-01\", \"2020-12-31\"])."))
     return items
 end
 
@@ -206,12 +202,12 @@ end
 `input` as the value of an OGC time argument.
 
 `input` is one date or datetime, a start and an end (a `Pair`, vector or tuple), or an
-interval string `"start/end"`. An element is a `Date`, a `DateTime` (naive, so read as
-UTC), or a string in ISO 8601 form, with or without `Z` or a numeric offset, or
-`"YYYY-MM-DD HH:MM:SS"`. A `nothing`, `missing`, `""` or `".."` element is an open
-bound. A range of `Date`s with a step of one day is the interval from the start of its first
-day to the end of its last. A single ISO 8601 duration (`"P7D"`, `"PT36H"`) passes through
-unchanged, and a positive period (`Day(7)`) is written as one.
+interval string `"start/end"`. An element is a `Date`, a `DateTime` (read as UTC), or a string
+in ISO 8601 form, with or without `Z` or a numeric offset, or `"YYYY-MM-DD HH:MM:SS"`. A
+`nothing`, `missing`, `""` or `".."` element is an open bound. A range of `Date`s with a step
+of one day is the interval from the start of its first day to the end of its last. A single
+ISO 8601 duration (`"P7D"`, `"PT36H"`) passes through unchanged, and a positive period
+(`Day(7)`) is written as one.
 
 The result is `nothing` for no filter (`nothing`, or every element blank), a single
 value, or `"start/end"`. A value with an offset is converted to UTC and written with a

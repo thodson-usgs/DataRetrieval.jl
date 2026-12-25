@@ -1,7 +1,5 @@
 # OGC results with GeoDataFrames loaded. Ported from python-dataretrieval's
-# waterdata_utils_test.py (the geopandas tests: test_get_resp_data_attaches_wgs84_crs,
-# test_empty_result_matches_a_non_empty_geodataframe,
-# test_get_resp_data_keeps_one_geospatial_type_when_geometry_is_missing).
+# waterdata_utils_test.py (the geopandas tests).
 #
 # Loading GeoDataFrames switches on the extension for every later call in the process
 # (NLDI included), so runtests.jl includes this file last in the offline group, and the
@@ -30,7 +28,6 @@ _props(id, v) = JSON.parse("{\"monitoring_location_id\": \"$id\", \"v\": $v}")
                     _feature("USGS-02", _props("USGS-02", 2)))
 
     @testset "geometries, the CRS and the column order" begin
-        # (Python test_get_resp_data_attaches_wgs84_crs)
         df = _geo_result(located)
         @test names(df) == ["x_id", "geometry", "monitoring_location_id", "v"]
         @test GI.crs(df) == GEO.GFT.EPSG(4326)
@@ -63,7 +60,6 @@ _props(id, v) = JSON.parse("{\"monitoring_location_id\": \"$id\", \"v\": $v}")
     end
 
     @testset "a result keeps one type when geometry is missing" begin
-        # (Python test_get_resp_data_keeps_one_geospatial_type_when_geometry_is_missing)
         without = _geo_result(_page(_feature("1", Dict("value" => 1))))
         @test "geometry" in names(without) && all(ismissing, without.geometry)
         @test GI.crs(without) == GEO.GFT.EPSG(4326)
@@ -75,7 +71,6 @@ _props(id, v) = JSON.parse("{\"monitoring_location_id\": \"$id\", \"v\": $v}")
     end
 
     @testset "an empty result is usable like a non-empty one" begin
-        # (Python test_empty_result_matches_a_non_empty_geodataframe)
         empty, _ = DataRetrieval._finalize_ogc(DataFrame(), _geo_meta; mode=_geo_mode,
             output_id="daily_id", collection="daily", properties=["monitoring_location_id"])
         @test nrow(empty) == 0
@@ -104,8 +99,7 @@ _props(id, v) = JSON.parse("{\"monitoring_location_id\": \"$id\", \"v\": $v}")
         @test nrow(_geo_result(located; max_rows=1)) == 1
     end
     @testset "a split query keeps its geometry type and CRS" begin
-        # (Python test_empty_chunks_do_not_downgrade_geodataframe) Chunks are joined
-        # before geometries are built, so an empty chunk cannot strip them.
+        # Chunks are joined before geometries are built, so an empty chunk cannot strip them.
         sites = ["USGS-$(lpad(i, 8, '0'))" for i in 1:4]
         point(site) = Dict("type" => "Feature", "id" => site,
                            "geometry" => Dict("type" => "Point", "coordinates" => [1.0, 2.0]),
@@ -140,7 +134,6 @@ _props(id, v) = JSON.parse("{\"monitoring_location_id\": \"$id\", \"v\": $v}")
     end
 
     @testset "combining only empty chunks keeps the geometry type" begin
-        # (Python test_combine_chunk_frames_all_empty_preserves_geo_type)
         combined = DataRetrieval._combine_chunk_frames([DataFrame() for _ in 1:3])
         @test nrow(combined) == 0
         df, _ = DataRetrieval._finalize_ogc(combined, _geo_meta; mode=_geo_mode,

@@ -50,8 +50,7 @@ end
 # ──────────────────────────────────────────────────────────────────────────────
 # Offline request and result tests through the fake HTTP seam. Ported from
 # python-dataretrieval's wqp_test.py and deprecation_test.py. The fixtures
-# (wqp_*.txt, wqp3_results.txt) are copied from the pinned python-dataretrieval
-# `tests/data`.
+# (wqp_*.txt, wqp3_results.txt) are from its `tests/data`.
 # ──────────────────────────────────────────────────────────────────────────────
 const _W = DataRetrieval.WQP
 const Logging = Base.CoreLogging   # NullLogger, with_logger and Warn, without the Logging stdlib

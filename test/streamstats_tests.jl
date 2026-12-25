@@ -1,6 +1,6 @@
-# StreamStats (SS-Delineate and SS-Hydro), ported from python-dataretrieval PR #496
-# (tests/streamstats_test.py). The fixtures are Python's tests/data files, trimmed
-# from live responses for the documented NY sample point.
+# StreamStats (SS-Delineate and SS-Hydro), ported from python-dataretrieval's
+# streamstats_test.py. The fixtures are from its tests/data, trimmed from live responses for
+# the sample point in New York.
 
 @testset "StreamStats" begin
     delineation_text = String(read_fixture("streamstats_delineation.json"))

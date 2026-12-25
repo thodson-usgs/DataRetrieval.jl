@@ -1,9 +1,26 @@
 """
     module WQP
 
-Provides functions for retrieving data from the Water Quality Portal (WQP).
-Includes functions to retrieve results, sites, organizations, projects,
-activities, detection limits, habitat metrics, project weights, and activity metrics.
+The [Water Quality Portal](https://www.waterqualitydata.us/) (WQP): water-quality results, and
+the sites, activities, projects and organizations that they come from.
+
+- [`results`](@ref): the measured values.
+- [`sites`](@ref): the monitoring locations.
+- [`activities`](@ref): the samples and field measurements that the values are from.
+- [`projects`](@ref), [`organizations`](@ref): who took them, and why.
+- [`detection_limits`](@ref), [`activity_metrics`](@ref), [`habitat_metrics`](@ref),
+  [`project_weights`](@ref): the other tables.
+- [`data`](@ref): any of these, by the name of the service.
+
+The keyword arguments are the portal's
+[own query parameters](https://www.waterqualitydata.us/webservices_documentation/). The portal
+has two interfaces. The legacy one, the default, has every table, but its USGS data have not
+been updated since March 2024. WQX3.0 (`legacy=false`) has only results, sites and activities.
+
+# Examples
+```julia
+df, meta = WQP.results(siteid="USGS-05427718", characteristicName="Temperature, water")
+```
 """
 module WQP
 
@@ -38,7 +55,7 @@ const _LEGACY_SERVICES = [
 const _WQX3_SERVICES = ["Activity", "Result", "Station"]
 
 # The `dataProfile` vocabulary of each (service, legacy) pair, and the default sent when
-# the caller names none. A pair that is absent does not accept `dataProfile`.
+# the caller names none. A pair that is absent does not take `dataProfile`.
 const _RESULT_PROFILES_WQX3 = ["basicPhysChem", "fullPhysChem", "narrow"]
 const _RESULT_PROFILES_LEGACY = ["biological", "narrowResult", "resultPhysChem"]
 const _ACTIVITY_PROFILES_LEGACY = ["activity", "activityAll"]
@@ -49,16 +66,19 @@ const _PROFILE_RULES = Dict(
 )
 
 """
-    url(service; legacy=true)
+    url(service; legacy=true) -> String
 
-The URL of a Water Quality Portal `service` (`"Result"`, `"Station"`, ...), ending in `?`.
-`legacy=false` gives the WQX3.0 interface, for the services that have one; any other
-service falls back to the legacy interface with a warning. An unknown `service` raises
-an `ArgumentError` that lists the valid ones. A `with_config` block that sets
-`Configuration(:wqp; base_url=...)` moves both interfaces.
+Return the address of a portal service, which ends in `?`.
 
-The legacy-format advisory is logged once per session. It suggests `legacy=false` only
-for a service that has a WQX3.0 profile, and is not given at all when `legacy=false`.
+`service` is a name that [`data`](@ref) takes, and `legacy=false` gives its address in the
+WQX3.0 interface. For a service that WQX3.0 does not have, the result is the legacy address,
+with a warning. An unknown name throws an `ArgumentError` that lists the valid ones. The first
+use of each interface in a session logs a warning about it.
+
+# Examples
+```julia
+WQP.url("Station")    # "https://www.waterqualitydata.us/data/Station/search?"
+```
 """
 function url(service; legacy=true)
     svc = String(service)
@@ -77,40 +97,67 @@ function url(service; legacy=true)
 end
 
 """
-    data(service; legacy=true, ssl_check=true, kwargs...)
+    data(service; legacy=true, ssl_check=true, kwargs...) -> (DataFrame, Metadata)
 
-Query any Water Quality Portal `service` (see [`url`](@ref) for the names) and return
-`(DataFrame, Metadata)`. `kwargs` are the portal's own query parameters (`siteid`,
-`characteristicName`, `startDateLo`, `bBox`, ...), sent as given with these exceptions:
+Get the table of a portal service.
 
-- `true` and `false` are sent as `yes` and `no`, the only booleans both interfaces accept.
-- A list is sent as one value joined with `;` on the legacy interface, and as one
-  repeated parameter per value on WQX3.0, which rejects `;`. A `bBox` list is always
-  joined with `,`.
-- `mimeType` is `csv`, the only format read. `zip=true` or `zip="yes"` raises, since the
-  reply would be an archive.
-- A name that looks like a credential (`api_key`) raises, so a key never lands in a URL.
-- `dataProfile` is checked against the profiles the service accepts, and `Result` on
-  WQX3.0 defaults to `"fullPhysChem"`.
+`service` is `"Result"`, `"Station"`, `"Activity"`, `"ActivityMetric"`, `"BiologicalMetric"`,
+`"Organization"`, `"Project"`, `"ProjectMonitoringLocationWeighting"` or
+`"ResultDetectionQuantitationLimit"`. The other keyword arguments are the portal's
+[own query parameters](https://www.waterqualitydata.us/webservices_documentation/), such as
+`siteid`, `characteristicName`, `startDateLo="01-31-2024"` (month first) and `bBox`.
 
-Codes and identifiers keep their leading zeros. A `Result` frame gains a UTC
-`<prefix>DateTime` column for each date, time and time-zone triplet (legacy and WQX3.0
-layouts) and is sorted by activity start. A rejected query raises an `HTTPStatusError`
-that carries the portal's own reason.
+# Arguments
+- `legacy`: `false` uses the WQX3.0 interface, which has only `"Result"`, `"Station"` and
+  `"Activity"`. Any other service uses the legacy interface, with a warning.
+- `ssl_check`: `false` skips the check of the server's certificate, with a warning.
+
+A vector selects each of its values, and `bBox=[west, south, east, north]` is one box.
+`dataProfile` selects the columns, and a profile that the service does not have throws an
+`ArgumentError`.
+
+# Examples
+```julia
+df, meta = WQP.data("Station"; siteid="USGS-05427718")
+```
+
+# Extended help
+
+Codes and ids are text, with their leading zeros. A `"Result"` table also has a UTC column
+`<prefix>DateTime` for each date, time and time zone, and is sorted by the start of the
+activity.
+
+The arguments are sent as given, except that:
+
+- `true` and `false` are sent as `yes` and `no`, which both interfaces read;
+- the parts of a vector are joined with `;` for the legacy interface and repeat the parameter
+  for WQX3.0;
+- `mimeType` can only be `"csv"`, and `zip=true` throws an `ArgumentError`, as does a name that
+  looks like a credential, such as `api_key`;
+- `"Result"` in WQX3.0 has the profile `"fullPhysChem"` if you name none;
+- `site_id`, `state_code`, `county_code`, `p_code`, `characteristic_name`, `start_date_lo`,
+  `start_date_hi` and `b_box` are also accepted, for the portal's names.
+
+A query that the portal refuses throws a
+[`DataRetrievalError`](@ref DataRetrieval.DataRetrievalError) with the portal's reason.
 """
 function data(service; legacy=true, ssl_check=true, kwargs...)
     return _generic_call(service, kwargs; legacy=legacy, ssl_check=ssl_check)
 end
 
 """
-    results(; legacy=true, ssl_check=true, kwargs...)
+    results(; legacy=true, ssl_check=true, kwargs...) -> (DataFrame, Metadata)
 
-Query the Water Quality Portal for results (service `Result`) and return
-`(DataFrame, Metadata)`. `kwargs` are the portal's query parameters; see
-[`WQP.data`](@ref) for how values are sent. The frame gains a UTC `<prefix>DateTime`
-column for each date, time and time zone triplet, in both the legacy and the WQX3.0
-layouts, and is sorted by activity start.
+Get the results of water-quality samples (service `"Result"`).
 
+The keyword arguments are the portal's query parameters; see [`data`](@ref). The table also has
+a UTC column for each date, time and time zone, such as `ActivityStartDateTime`, and is sorted
+by the start of the activity.
+
+`dataProfile` is `"biological"`, `"narrowResult"` or `"resultPhysChem"`, and with `legacy=false`
+`"fullPhysChem"` (the default), `"basicPhysChem"` or `"narrow"`.
+
+# Examples
 ```julia
 df, meta = WQP.results(siteid="USGS-05427718", characteristicName="Temperature, water")
 df, meta = WQP.results(legacy=false, siteid="UTAHDWQ_WQX-4993795", dataProfile="narrow")
@@ -120,77 +167,126 @@ results(; legacy=true, ssl_check=true, kwargs...) =
     data("Result"; legacy=legacy, ssl_check=ssl_check, kwargs...)
 
 """
-    sites(; legacy=true, ssl_check=true, kwargs...)
+    sites(; legacy=true, ssl_check=true, kwargs...) -> (DataFrame, Metadata)
 
-Query the Water Quality Portal for monitoring locations (service `Station`). Returns
-`(DataFrame, Metadata)`; see [`WQP.data`](@ref) for how values are sent.
+Get monitoring locations (service `"Station"`).
+
+The keyword arguments are the portal's query parameters; see [`data`](@ref).
+
+# Examples
+```julia
+df, meta = WQP.sites(siteid="USGS-05427718")
+```
 """
 sites(; legacy=true, ssl_check=true, kwargs...) =
     data("Station"; legacy=legacy, ssl_check=ssl_check, kwargs...)
 
 """
-    organizations(; legacy=true, ssl_check=true, kwargs...)
+    organizations(; legacy=true, ssl_check=true, kwargs...) -> (DataFrame, Metadata)
 
-Query the Water Quality Portal for organizations (service `Organization`, legacy
-interface only). Returns `(DataFrame, Metadata)`; see [`WQP.data`](@ref).
+Get the organizations that contribute data (service `"Organization"`, legacy interface only).
+
+The keyword arguments are the portal's query parameters; see [`data`](@ref).
+
+# Examples
+```julia
+df, meta = WQP.organizations(siteid="USGS-05427718")
+```
 """
 organizations(; legacy=true, ssl_check=true, kwargs...) =
     data("Organization"; legacy=legacy, ssl_check=ssl_check, kwargs...)
 
 """
-    projects(; legacy=true, ssl_check=true, kwargs...)
+    projects(; legacy=true, ssl_check=true, kwargs...) -> (DataFrame, Metadata)
 
-Query the Water Quality Portal for projects (service `Project`, legacy interface
-only). Returns `(DataFrame, Metadata)`; see [`WQP.data`](@ref).
+Get sampling projects (service `"Project"`, legacy interface only).
+
+The keyword arguments are the portal's query parameters; see [`data`](@ref).
+
+# Examples
+```julia
+df, meta = WQP.projects(organization="NARS_WQX", project="NARS_WSA2006")
+```
 """
 projects(; legacy=true, ssl_check=true, kwargs...) =
     data("Project"; legacy=legacy, ssl_check=ssl_check, kwargs...)
 
 """
-    activities(; legacy=true, ssl_check=true, kwargs...)
+    activities(; legacy=true, ssl_check=true, kwargs...) -> (DataFrame, Metadata)
 
-Query the Water Quality Portal for activities (service `Activity`). The legacy
-interface accepts `dataProfile` `"activity"` or `"activityAll"`. Returns
-`(DataFrame, Metadata)`; see [`WQP.data`](@ref).
+Get sampling activities, such as a sample or a measurement in the field (service `"Activity"`).
+
+The keyword arguments are the portal's query parameters; see [`data`](@ref). The legacy
+interface takes `dataProfile="activity"` or `"activityAll"`.
+
+# Examples
+```julia
+df, meta = WQP.activities(siteid="USGS-05427718", startDateLo="01-01-2020",
+                          startDateHi="12-31-2020")
+```
 """
 activities(; legacy=true, ssl_check=true, kwargs...) =
     data("Activity"; legacy=legacy, ssl_check=ssl_check, kwargs...)
 
 """
-    detection_limits(; legacy=true, ssl_check=true, kwargs...)
+    detection_limits(; legacy=true, ssl_check=true, kwargs...) -> (DataFrame, Metadata)
 
-Query the Water Quality Portal for result detection and quantitation limits (service
-`ResultDetectionQuantitationLimit`, legacy interface only). Returns
-`(DataFrame, Metadata)`; see [`WQP.data`](@ref).
+Get the detection and quantitation limits of results (service
+`"ResultDetectionQuantitationLimit"`, legacy interface only).
+
+The keyword arguments are the portal's query parameters; see [`data`](@ref).
+
+# Examples
+```julia
+df, meta = WQP.detection_limits(siteid="USGS-01594440", startDateLo="01-01-2020",
+                                startDateHi="12-31-2020")
+```
 """
 detection_limits(; legacy=true, ssl_check=true, kwargs...) =
     data("ResultDetectionQuantitationLimit"; legacy=legacy, ssl_check=ssl_check, kwargs...)
 
 """
-    habitat_metrics(; legacy=true, ssl_check=true, kwargs...)
+    habitat_metrics(; legacy=true, ssl_check=true, kwargs...) -> (DataFrame, Metadata)
 
-Query the Water Quality Portal for biological and habitat metrics (service
-`BiologicalMetric`, legacy interface only). Returns `(DataFrame, Metadata)`; see
-[`WQP.data`](@ref).
+Get biological and habitat metrics (service `"BiologicalMetric"`, legacy interface only).
+
+The keyword arguments are the portal's query parameters; see [`data`](@ref).
+
+# Examples
+```julia
+df, meta = WQP.habitat_metrics(siteid="NARS_WQX-FW08RND9033")
+```
 """
 habitat_metrics(; legacy=true, ssl_check=true, kwargs...) =
     data("BiologicalMetric"; legacy=legacy, ssl_check=ssl_check, kwargs...)
 
 """
-    project_weights(; legacy=true, ssl_check=true, kwargs...)
+    project_weights(; legacy=true, ssl_check=true, kwargs...) -> (DataFrame, Metadata)
 
-Query the Water Quality Portal for project monitoring location weights (service
-`ProjectMonitoringLocationWeighting`, legacy interface only). Returns
-`(DataFrame, Metadata)`; see [`WQP.data`](@ref).
+Get the weights of the monitoring locations in a project (service
+`"ProjectMonitoringLocationWeighting"`, legacy interface only).
+
+The keyword arguments are the portal's query parameters; see [`data`](@ref).
+
+# Examples
+```julia
+df, meta = WQP.project_weights(siteid="NARS_WQX-WCAP99-0658", project="NARS_WSA2006")
+```
 """
 project_weights(; legacy=true, ssl_check=true, kwargs...) =
     data("ProjectMonitoringLocationWeighting"; legacy=legacy, ssl_check=ssl_check, kwargs...)
 
 """
-    activity_metrics(; legacy=true, ssl_check=true, kwargs...)
+    activity_metrics(; legacy=true, ssl_check=true, kwargs...) -> (DataFrame, Metadata)
 
-Query the Water Quality Portal for activity metrics (service `ActivityMetric`, legacy
-interface only). Returns `(DataFrame, Metadata)`; see [`WQP.data`](@ref).
+Get the metrics of sampling activities (service `"ActivityMetric"`, legacy interface only).
+
+The keyword arguments are the portal's query parameters; see [`data`](@ref).
+
+# Examples
+```julia
+df, meta = WQP.activity_metrics(siteid="NARS_WQX-WCAP99-0658")
+```
 """
 activity_metrics(; legacy=true, ssl_check=true, kwargs...) =
     data("ActivityMetric"; legacy=legacy, ssl_check=ssl_check, kwargs...)
@@ -206,7 +302,7 @@ const _ALIASES = (
     "characteristic_name" => "characteristicName", "b_box" => "bBox",
 )
 
-# A value that is several values: a list, tuple, set, range or generator, but not text.
+# Whether `v` is several values.
 _is_wqp_list(v) = v isa Union{AbstractVector,Tuple,AbstractSet,AbstractRange,Base.Generator}
 
 # One value as the portal spells it: `yes`/`no` for a Boolean (the legacy interface
@@ -219,11 +315,10 @@ _wqp_key(params, key) = findfirst(p -> first(p) == key, params)
 """
     _check_kwargs(params) -> Vector{Pair{String,Any}}
 
-The query `params` (pairs, in the order given) checked and normalized for the portal:
-credential-shaped names raise, `mimeType` is `csv`, a zip archive is refused, a list that
-is not a vector (tuple, generator, ...) becomes one so it can be read twice, and a `bBox`
-list becomes one comma-joined value, the only form either interface accepts. A `nothing`
-value is dropped.
+The query `params` (pairs, in the order given) checked and normalized for the portal: a name
+that looks like a credential and a zip archive are refused, `mimeType` is `csv`, a tuple, set,
+range or generator becomes a vector, and a `bBox` vector becomes one value joined with commas,
+the only form that either interface accepts. A `nothing` value is dropped.
 """
 function _check_kwargs(params)
     pairs = Pair{String,Any}[String(k) => v for (k, v) in params if v !== nothing]
@@ -244,7 +339,7 @@ function _check_kwargs(params)
             "(LatitudeMeasure, LongitudeMeasure) or pass legacy=false, whose WQX3.0 " *
             "profiles include Location_Latitude and Location_Longitude."))
         mime == "csv" || throw(ArgumentError(
-            "Invalid mimeType: '$(last(pairs[i]))'. Pass mimeType=\"csv\", or omit it: " *
+            "Invalid mimeType: $(repr(last(pairs[i]))). Pass mimeType=\"csv\", or omit it: " *
             "csv is the only format this package parses."))
         pairs[i] = "mimeType" => "csv"
     end
@@ -278,14 +373,14 @@ function _resolve_profile!(pairs, service, legacy)
     end
     profile = last(pairs[i])
     rule === nothing && throw(ArgumentError(
-        "The '$service' service does not accept a dataProfile parameter. " *
-        "Remove dataProfile=$(repr(profile)) from your call."))
+        "The $service service does not accept a dataProfile parameter. " *
+        "Remove dataProfile=$(repr(profile)) from the call."))
     _require_one_of(profile, rule.valid; name="dataProfile",
                     context="$(legacy ? "legacy" : "WQX3.0") $service service")
     return pairs
 end
 
-# The query as sent: a list is one value joined with `delimiter`, or one pair per value
+# The query as sent: a vector is one value joined with `delimiter`, or one pair per value
 # when `delimiter` is `nothing` (WQX3.0 rejects `;`).
 function _wqp_query(pairs, delimiter)
     out = Pair{String,String}[]
@@ -332,10 +427,10 @@ function _generic_call(service, query_params; legacy=true, ssl_check=true)
 
     content_type = something(_header(reply, "Content-Type"), "")
     if occursin("text/html", content_type)
-        throw(ArgumentError("Received an HTML response instead of CSV data from Wqp. This typically indicates an error page or a service issue."))
+        throw(ArgumentError("The Water Quality Portal returned an HTML page instead of CSV, " *
+                            "which usually means an error at the service. Try again later."))
     end
     df = _read_code_csv(reply.body)
-    # Only results document the appended UTC columns and the activity-start sort.
     svc == "Result" && (df = _attach_datetime_columns(df))
     return _annotated(df, _metadata(reply))
 end

@@ -1,21 +1,18 @@
 """
     module NWIS
 
-Removed. USGS is decommissioning the legacy waterservices endpoints that this
-module called (<https://waterdata.usgs.gov/blog/api-waterservices-decom/>).
-Use [`DataRetrieval.WaterData`](@ref) instead:
+A stub. USGS is decommissioning the legacy waterservices endpoints that this module called
+(<https://waterdata.usgs.gov/blog/api-waterservices-decom/>), and each of its functions throws
+an error that names the replacement in [`DataRetrieval.WaterData`](@ref):
 
-| Removed            | Replacement                                   |
-|:-------------------|:----------------------------------------------|
-| `NWIS.dv`          | `WaterData.daily`                             |
-| `NWIS.iv`, `uv`, `unit` | `WaterData.continuous`                   |
-| `NWIS.site`        | `WaterData.monitoring_locations`              |
-| `NWIS.pcode`       | `WaterData.reference_table("parameter-codes")` |
-| `NWIS.qwdata`, `qw`, `qw_data` | `WaterData.samples`               |
-| `NWIS.url`         | none                                          |
-
-The module is kept only so that each former function throws an error naming
-its replacement, rather than an `UndefVarError`.
+| Removed | Replacement |
+|:--- |:--- |
+| `NWIS.dv` | `WaterData.daily` |
+| `NWIS.iv`, `NWIS.uv`, `NWIS.unit` | `WaterData.continuous` |
+| `NWIS.site` | `WaterData.monitoring_locations` |
+| `NWIS.pcode` | `WaterData.reference_table("parameter-codes")` |
+| `NWIS.qwdata`, `NWIS.qw`, `NWIS.qw_data` | `WaterData.samples` |
+| `NWIS.url` | none |
 """
 module NWIS
 

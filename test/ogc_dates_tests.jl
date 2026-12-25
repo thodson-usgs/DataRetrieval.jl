@@ -1,6 +1,5 @@
-# Time arguments of an OGC query. Ported from python-dataretrieval's
-# waterdata_utils_test.py (`_format_api_dates`, main and PR #479). Python's
-# pandas.Timestamp and `datetime.date` cases are covered with `DateTime` and `Date`.
+# Time arguments of an OGC query. Ported from python-dataretrieval's waterdata_utils_test.py
+# (`_format_api_dates`).
 
 @testset "OGC time arguments" begin
     fmt = DataRetrieval._format_api_dates
@@ -83,7 +82,7 @@
             e = try fmt(value; name="last_modified") catch e e end
             @test e isa ArgumentError
             @test startswith(e.msg, "last_modified could not be read as a date")
-            @test occursin("'2024-01-01'", e.msg)
+            @test occursin("\"2024-01-01\"", e.msg)
             @test occursin("nothing for an open end", e.msg)
         end
     end
@@ -98,9 +97,9 @@
     @testset "the duration example is withheld where durations are rejected" begin
         allowed = try fmt(["a", "b", "c"]; name="time") catch e e end
         refused = try fmt(["a", "b", "c"]; name="time", durations=false) catch e e end
-        @test occursin("'P7D'", allowed.msg)
-        @test !occursin("'P7D'", refused.msg)
-        @test occursin("an instant ('2020-01-01')", refused.msg)
+        @test occursin("Day(7)", allowed.msg)
+        @test !occursin("Day(7)", refused.msg)
+        @test occursin("an instant (\"2020-01-01\")", refused.msg)
     end
 
     @testset "the message names the caller's argument for a bad type" begin
