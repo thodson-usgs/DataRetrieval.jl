@@ -259,7 +259,7 @@ end
 
 # One page: its items, as raw objects in one column, and the cursor.
 function _parse_catalog_page(reply, service)
-    parsed = JSON.parse(String(copy(reply.body)))
+    parsed = JSON.parse(reply.body)
     parsed isa AbstractDict || throw(ArgumentError(
         "expected a JSON object from the catalog, got $(typeof(parsed))"))
     features = get(parsed, "features", Any[])

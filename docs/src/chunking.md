@@ -28,6 +28,10 @@ df, meta = WaterData.daily(monitoring_location_id=sites, parameter_code="00060",
 - The result has each row once (rows with the same `id` from two pieces are joined), the
   column types of one request, and the `Metadata` of the whole query: its URL, the elapsed
   time summed, and the headers of the response with the least rate-limit quota left.
+- Rows are sorted by `time` and then by location, as in one request. Rows that are equal in
+  both, such as two parameters at one location, can come in another order when a query is split.
+  So can the rows of a collection without `time`, such as `monitoring_locations`. Sort the
+  result by the columns you need if the order matters.
 
 ## Concurrency and `target_chunks`
 

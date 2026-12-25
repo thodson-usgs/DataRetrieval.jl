@@ -136,6 +136,19 @@ _point(x, y) = Dict{String,Any}("type" => "Point", "coordinates" => [x, y])
         @test eltype(DataRetrieval._narrow(Any[Any[1, 2]])) == Any
     end
 
+    @testset "a result has the same types however it was split" begin
+        # A column of nulls, one of nested lists, and one that only one piece has.
+        a = _feature("1", Dict("val" => "a", "code" => nothing, "thresholds" => Any[Any[1, 2.5]]))
+        b = _feature("2", Dict("val" => "b", "code" => nothing, "thresholds" => Any[Any[3, 4.5]], "n" => 1))
+        finished(frame) = first(DataRetrieval._finalize_ogc(frame, _meta; mode=_plain, output_id="thing_id"))
+        whole = finished(DataRetrieval._feature_page(_page(a, b)))
+        split = finished(DataRetrieval._combine_chunk_frames(
+            [DataRetrieval._feature_page(_page(a)), DataRetrieval._feature_page(_page(b))]))
+        @test eltype.(eachcol(split[!, names(whole)])) == eltype.(eachcol(whole))
+        @test isequal(split[!, names(whole)], whole)
+        @test eltype(split.code) == Any && eltype(split.n) == Union{Missing,Int}
+    end
+
     @testset "an empty result has the expected columns and types" begin
         schema() = ["monitoring_location_id", "geometry", "time", "value"]
         empty = DataFrame()

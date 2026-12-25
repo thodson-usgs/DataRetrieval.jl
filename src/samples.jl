@@ -102,7 +102,7 @@ function codes(code_service; ssl_check=true)
     reply = _custom_get(string(_samples_url(), "/codeservice/", svc);
                         query_params=["mimeType" => "application/json"],
                         ssl_check=ssl_check)
-    parsed = JSON.parse(String(copy(reply.body)))
+    parsed = JSON.parse(reply.body)
     return _annotated(DataFrame(get(parsed, "data", Any[])), _metadata(reply))
 end
 

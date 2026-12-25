@@ -104,7 +104,7 @@ end
 function _schema_columns(collection::AbstractString; ssl_check::Bool)
     reply = _custom_get(string(_ngwmn_api_url(), "/collections/", collection, "/schema");
                         ssl_check=ssl_check)
-    payload = JSON.parse(String(copy(reply.body)))
+    payload = JSON.parse(reply.body)
     return collect(keys(get(payload, "properties", Dict{String,Any}())))
 end
 

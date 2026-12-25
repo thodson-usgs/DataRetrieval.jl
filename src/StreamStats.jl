@@ -273,7 +273,7 @@ end
 
 function _parse_json(reply)
     try
-        return JSON.parse(String(copy(reply.body)))
+        return JSON.parse(reply.body)
     catch
         return nothing
     end

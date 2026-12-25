@@ -9,7 +9,7 @@
 # out once and its pages are followed one after another.
 
 import .._result_mode, .._shape_geometry, .._share_repeats!, .._with_crs, .._narrow,
-       .._parse_numbers, .._flatten_properties, .._missing_for_null, ..PaginationError
+       .._parse_numbers, .._each_property, .._missing_for_null, ..PaginationError
 
 # The arguments both functions take, and the one each adds.
 const _STATS_ARGUMENTS = ("approval_status", "computation_type", "country_code", "state",
@@ -157,7 +157,7 @@ like that in the middle of a result joins to the others. Every column is a `Vect
 holding the values as they came, typed once the pages are joined.
 """
 function _stats_page(reply)
-    body = JSON.parse(String(copy(reply.body)))
+    body = JSON.parse(reply.body)
     token = body isa AbstractDict ? get(body, "next", nothing) : nothing
     cursor = token === nothing || string(token) == "" ? nothing : string(token)
     return _stats_frame(body), cursor
@@ -174,9 +174,10 @@ function _stats_frame(body)
         feature isa AbstractDict || continue
         props = get(feature, "properties", nothing)
         props isa AbstractDict || (props = Dict{String,Any}())
-        outer = Pair{String,Any}[name => _missing_for_null(value)
-                                 for (name, value) in _flatten_properties(props) if name != "data"]
-        for (name, _) in outer
+        outer = Pair{String,Any}[]
+        _each_property(props) do name, value
+            name == "data" && return
+            push!(outer, name => _missing_for_null(value))
             name in seen_outer || (push!(seen_outer, name); push!(outer_order, name))
         end
         geometry = _missing_for_null(get(feature, "geometry", nothing))
