@@ -528,6 +528,14 @@ const SMOKE_QUERIES = SmokeQuery[
     SmokeQuery(WaterData.nearest_continuous,
         () -> nearest_summary([DateTime(2025, 1, 1) + Hour(h) + Second(31) for h in 0:299]),
         summary_check(nearest_ok); label="a list of targets long enough to be split"),
+    SmokeQuery(WaterData.nearest_continuous,
+        () -> nearest_call([DateTime(2024, 6, 1, 12, 7, 30)]; parameter_code=["00060", "00065"],
+                           on_tie=:mean),
+        df -> sort(unique(df.parameter_code)) != ["00060", "00065"] ?
+                  "expected a row for each parameter, got $(df.parameter_code)" :
+              any(>(100), df.value[df.parameter_code .== "00065"]) ?
+                  "a gage height was averaged with a discharge" : nothing;
+        label="a mean for each of two parameters"),
     SmokeQuery(WaterData.peaks,
         () -> WaterData.peaks(monitoring_location_id="USGS-02238500", parameter_code="00060",
                               skip_geometry=true, limit=10, no_paging=true),
