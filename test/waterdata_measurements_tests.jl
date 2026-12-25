@@ -35,6 +35,19 @@
         end
     end
 
+    @testset "the latest field measurements have their own id" begin
+        # The service gives the latest value an id of its own, not that of the same value in
+        # `field-measurements`, so its column has another name.
+        with_fake() do fake
+            _serve!(fake, "latest-field-measurements")
+            df, _ = WaterData.latest_field_measurements(monitoring_location_id = "USGS-05427718")
+            @test last(names(df)) == "latest_field_measurement_id"
+            @test df.value == [1.19, 16.4]
+            @test df.time == [Date(2026, 10, 5), Date(2026, 12, 22)]
+            @test df.time_of_day == ["16:43:00+00:00", "17:13:33+00:00"]
+        end
+    end
+
     @testset "field measurement metadata names its series and period of record" begin
         # (Python test_get_field_measurements_metadata)
         with_fake() do fake

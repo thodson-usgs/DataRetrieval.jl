@@ -88,6 +88,7 @@ const _GETTERS = Dict(
     "field-measurements-metadata" => WaterData.field_metadata,
     "latest-continuous" => WaterData.latest_continuous,
     "latest-daily" => WaterData.latest_daily,
+    "latest-field-measurements" => WaterData.latest_field_measurements,
     "monitoring-locations" => WaterData.monitoring_locations,
     "time-series-metadata" => WaterData.series_metadata,
     "time-series-methods" => WaterData.time_series_methods,
@@ -118,10 +119,11 @@ const _BEGIN_AND_END = (
                 """
                 activities bulk_continuous bulk_daily bulk_urls channel_measurements codes
                 combined_metadata continuous cql daily data field_measurements field_metadata
-                latest_continuous latest_daily locations monitoring_locations nearest_continuous
-                ogc_params ogc_requests organizations peaks projects queryables ratings
-                reference_table results samples samples_summary search_items series_metadata
-                stats_date_range stats_por time_series_methods time_series_revisions"""
+                latest_continuous latest_daily latest_field_measurements locations
+                monitoring_locations nearest_continuous ogc_params ogc_requests organizations
+                peaks projects queryables ratings reference_table results samples
+                samples_summary search_items series_metadata stats_date_range stats_por
+                time_series_methods time_series_revisions"""
             )
         )
         @test issubset(stable, public)
