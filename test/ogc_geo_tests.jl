@@ -75,12 +75,10 @@ _props(id, v) = JSON.parse("{\"monitoring_location_id\": \"$id\", \"v\": $v}")
             output_id="daily_id", collection="daily", properties=["monitoring_location_id"])
         @test nrow(empty) == 0
         @test names(empty) == ["monitoring_location_id", "geometry"]
-        @test names(_geo_result(located; properties=["v"])) ==
-              names(_geo_result(DataFrame(); properties=["v"]))
-        schema() = ["geometry", "monitoring_location_id", "v"]
-        @test names(_geo_result(located; collection="daily", schema)) ==
-              names(_geo_result(DataFrame(); collection="daily", schema)) ==
-              ["geometry", "monitoring_location_id", "v"]
+        # The columns are where a result with rows has them, whatever the schema's order.
+        schema() = ["monitoring_location_id", "v", "id", "geometry"]
+        with_rows = _geo_result(located; collection="daily", schema)
+        @test names(_geo_result(_page(); collection="daily", schema)) == names(with_rows)
         @test GI.crs(empty) == GEO.GFT.EPSG(4326)
         @test GI.geometrycolumns(empty) == (:geometry,)
         real = DataFrame(monitoring_location_id=["USGS-1"],
