@@ -230,7 +230,7 @@ function _pop_json_filter(args::AbstractVector{<:Pair})
     raw = _lookup(args, "filter")
     (lang == "cql-json" && raw !== nothing) || return args, nothing
     rest = _drop_args(args, ("filter", "filter_lang"))
-    parsed = raw isa AbstractDict ? raw : try
+    parsed = try
         JSON.parse(String(raw))
     catch
         nothing
@@ -283,11 +283,15 @@ _items_url(collection::AbstractString, base_url::AbstractString) =
     string(base_url, "/collections/", collection, "/items")
 
 # The query parameters every OGC request takes, after the caller's own.
+# A bounding box as the services take it: the numbers joined with commas. Text is sent as it is.
+_bbox_value(::Nothing) = nothing
+_bbox_value(bbox::AbstractString) = String(bbox)
+_bbox_value(bbox) = join(string.(bbox), ',')
+
 function _shared_query!(query, properties, bbox, limit, skip_geometry)
     skip_geometry === nothing || push!(query, "skipGeometry" => lowercase(string(skip_geometry)))
     push!(query, "limit" => string(_page_size(limit)))
-    bbox === nothing || isempty(bbox) ||
-        push!(query, "bbox" => bbox isa AbstractString ? String(bbox) : join(string.(bbox), ','))
+    bbox === nothing || isempty(bbox) || push!(query, "bbox" => _bbox_value(bbox))
     properties === nothing || isempty(properties) ||
         push!(query, "properties" => join(string.(properties), ','))
     return query

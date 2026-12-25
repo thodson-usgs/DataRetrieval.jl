@@ -177,6 +177,14 @@ nldi_requests(fake) = [r.full_url for r in requests(fake)]
     end
     end
 
+    @testset "search returns a table unless as_json is true, for a basin too" begin
+        with_nldi() do fake
+            queue!(fake, nldi_fixture("nldi_get_basin.json"); match=NLDI_URL * "/WQP/USGS-054279485/basin")
+            df, _ = NLDI.search(feature_source="WQP", feature_id="USGS-054279485", find="basin")
+            @test df isa DataFrame && nrow(df) == 1
+        end
+    end
+
     @testset "stop_comid is sent" begin
         with_nldi() do fake
             queue!(fake, nldi_fixture("nldi_get_features_by_comid.json");
@@ -370,8 +378,8 @@ end
     for body in ("""{"error": "upstream maintenance"}""", """[{"name": "x"}]""")
         with_nldi(; sources=false) do fake
             queue!(fake, reply(body); match=r"linked-data/$")
-            msg = nldi_message(() -> NLDI._validate_data_source("WQP"))
-            @test occursin("unexpected shape", msg)
+            e = try NLDI._validate_data_source("WQP") catch e e end
+            @test e isa ResponseError && occursin("unexpected shape", e.message)
             @test NLDI.AVAILABLE_DATA_SOURCES[] === nothing
         end
     end

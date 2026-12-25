@@ -64,6 +64,18 @@ _stats_data(; values, parameter_code="00060", series="ts-1", statistic=("00003",
         end
     end
 
+    @testset "a Date is sent as each service reads it" begin
+        for (getter, sent) in (WaterData.stats_por => "02-29", WaterData.stats_date_range => "2024-02-29")
+            with_fake() do fake
+                queue!(fake, reply("{\"features\": []}"))
+                getter(monitoring_location_id="USGS-12451000", start_date=Date(2024, 2, 29),
+                       end_date=DateTime(2024, 2, 29, 12))
+                query = query_params(only(requests(fake)))
+                @test query["start_date"] == query["end_date"] == sent
+            end
+        end
+    end
+
     @testset "expand_percentiles=false keeps the lists and sends nothing extra" begin
         # (Python test_get_stats_por_expanded_false)
         with_fake() do fake

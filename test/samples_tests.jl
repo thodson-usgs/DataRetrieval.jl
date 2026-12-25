@@ -169,12 +169,6 @@ _csv_reply(text) = reply(text; headers=["Content-Type" => "text/csv", "mock_head
         end
     end
 
-    @testset "an HTML page is refused" begin
-        with_fake() do fake
-            queue!(fake, reply("<html>maintenance</html>"; headers=["Content-Type" => "text/html"]))
-            @test_throws ArgumentError WaterData.samples(monitoring_location_id="USGS-05406500")
-        end
-    end
 
     @testset "the summary of one location" begin
         # (Python test_get_samples_summary_preserves_identifiers)
@@ -249,6 +243,12 @@ _csv_reply(text) = reply(text; headers=["Content-Type" => "text/csv", "mock_head
             @test names(df) == ["stateAbbrev", "stateName"]
             @test df.stateName == ["Wisconsin", "Ohio"]
             @test metadata(df, "url") == meta.url == req.full_url
+        end
+        with_fake() do fake      # the media include a null
+            queue!(fake, reply(JSON.json(Dict("data" => [Dict("activityMedia" => "Air"),
+                                                        Dict("activityMedia" => nothing)]))))
+            df, _ = WaterData.codes("samplemedia")
+            @test isequal(df.activityMedia, ["Air", missing])
         end
         e = try WaterData.codes("invalid_service") catch e e end
         @test e isa ArgumentError

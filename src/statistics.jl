@@ -43,7 +43,7 @@ minimum, 50 for a median, 100 for a maximum and `missing` for a mean). The filte
 - `monitoring_location_id`, `parameter_code`
 - `computation_type`: `"arithmetic_mean"`, `"minimum"`, `"median"`, `"maximum"` or `"percentile"`
 - `normal_type`: `"DOY"` for days of the year or `"MOY"` for months. Without it, both.
-- `start_date`, `end_date`: the days of the year, as `"MM-DD"`
+- `start_date`, `end_date`: the days of the year, as `"MM-DD"` or a `Date` of any year
 - `state` (a name, postal code or FIPS code), or `state_code` (`"US:55"`), `county_code`
   (`"US:55:025"`), `country_code`, `site_type_code`, `site_type_name`
 - `approval_status`, `parent_time_series_id`
@@ -75,7 +75,7 @@ its `next_token`, and returns none of the pages. An argument that is not a filte
 `geometry` and the metadata of the table are as in [`daily`](@ref).
 """
 stats_por(; kwargs...) = _stats_get("observationNormals", _STATS_POR_ARGUMENTS,
-                                    "WaterData.stats_por"; kwargs...)
+                                    "WaterData.stats_por", dateformat"mm-dd"; kwargs...)
 
 """
     stats_date_range(; expand_percentiles=true, ssl_check=true,
@@ -97,13 +97,13 @@ df, meta = WaterData.stats_date_range(monitoring_location_id="USGS-12451000",
 ```
 """
 stats_date_range(; kwargs...) = _stats_get("observationIntervals", _STATS_DATE_RANGE_ARGUMENTS,
-                                           "WaterData.stats_date_range"; kwargs...)
+                                           "WaterData.stats_date_range", dateformat"yyyy-mm-dd"; kwargs...)
 
-# A date argument as the service reads it: a date is `YYYY-MM-DD`, with no time.
-_stats_date(x::Dates.TimeType) = string(Date(x))
-_stats_date(x) = x
+# A date argument as text in the `format` that the endpoint reads. A string is sent as it is.
+_stats_date(x::Dates.TimeType, format) = Dates.format(x, format)
+_stats_date(x, format) = x
 
-function _stats_get(endpoint::String, valid, function_name::String;
+function _stats_get(endpoint::String, valid, function_name::String, date_format;
                     expand_percentiles::Bool=true, ssl_check::Bool=true, kwargs...)
     _refuse_credential_keywords(keys(kwargs))
     _reject_unknown_arguments(keys(kwargs), valid; function_name)
@@ -111,7 +111,7 @@ function _stats_get(endpoint::String, valid, function_name::String;
     # The service pages by location.
     any(p -> first(p) == "page_size", args) || push!(args, "page_size" => _STATS_PAGE_SIZE)
     for (i, (key, value)) in enumerate(args)
-        key in ("start_date", "end_date") && (args[i] = key => _stats_date(value))
+        key in ("start_date", "end_date") && (args[i] = key => _stats_date(value, date_format))
     end
     query = _repeated_query_pairs(args)
     url = string(_statistics_api_url(), "/", endpoint)

@@ -18,6 +18,7 @@
 #   │   ├── QuotaExhausted            on a 429
 #   │   └── ServiceInterrupted        on a 5xx or a lost connection
 #   ├── LinkError                     a redirect or next-page link was refused
+#   ├── ResponseError                 a reply that is not data, such as a web page
 #   ├── PaginationError               a page failed; the pages so far are not returned
 #   ├── ResultTooLarge                the rows read are over the caller's memory limit
 #   └── ConfigurationError            a setting cannot be used; no request was sent
@@ -217,6 +218,16 @@ struct LinkError <: DataRetrievalError
     message::String
 end
 LinkError(message::AbstractString) = LinkError(String(message))
+
+"""
+    ResponseError(message)
+
+The service answered with a success status, but the reply is not data: a web page, which some
+outages answer with, or JSON that cannot be read. Try again later, and report it if it persists.
+"""
+struct ResponseError <: DataRetrievalError
+    message::String
+end
 
 """
     PaginationError(message, pages, cause)

@@ -511,6 +511,7 @@ function _attempt(method, url, body, headers, query, ssl_check, redirect_limit, 
             throw(HTTPStatusError("$(hop.status): unexpected redirect status " *
                                   "(URL: $safe)"; status=hop.status))
         end
+        _refuse_web_page(hop.headers, safe)
         return _Reply(hop.status, hop.body, hop.headers, _safe_url(_url_with_query(first_url, query)),
                       elapsed)
     end
@@ -528,7 +529,8 @@ throw a [`DataRetrievalError`](@ref):
   [`ServiceUnavailable`](@ref) or [`URLTooLong`](@ref);
 - for a failure with no reply, a [`ConnectionError`](@ref) or [`CertificateError`](@ref);
 - for a redirect from https to http, to an unreadable target, or past `redirect_limit`, a
-  [`LinkError`](@ref).
+  [`LinkError`](@ref);
+- for a web page in place of data, a [`ResponseError`](@ref).
 
 Transient failures are retried as `policy` allows (default: the configured retries and
 stall timeout, for the service `adapter` names; see config.jl).
@@ -556,6 +558,29 @@ end
 
 _custom_get(url; query_params=nothing, ssl_check=true, kwargs...) =
     _request("GET", url; query=query_params, ssl_check=ssl_check, kwargs...)
+
+# Throw for a web page. No service sends one as data, but some outages answer 200 with one.
+function _refuse_web_page(headers, url::AbstractString)
+    type = something(_header(headers, "Content-Type"), "")
+    startswith(lowercase(type), "text/html") && throw(ResponseError(
+        "The service sent a web page instead of data, which usually means an outage. " *
+        "Try again later. (URL: $url)"))
+    return nothing
+end
+
+# The JSON object that is the body of `reply`.
+function _json_object(reply::_Reply)
+    body = try
+        JSON.parse(reply.body)
+    catch e
+        e isa InterruptException && rethrow()
+        nothing
+    end
+    body isa AbstractDict || throw(ResponseError(
+        "The service sent a reply that is not a JSON object, which usually means an outage. " *
+        "Try again later. (URL: $(reply.url))"))
+    return body
+end
 
 # ── Next-page links ──────────────────────────────────────────────────────────
 

@@ -212,10 +212,10 @@ function _parse_times(raw::AbstractVector, name::AbstractString)
     return times
 end
 
-function _warn_unparsed(count::Integer, name::AbstractString, kind::AbstractString)
+function _warn_unparsed(count::Integer, name::AbstractString, kind::AbstractString;
+                        remedy="repeat the call with convert_type=false")
     @warn string(_plural(count), " in column '", name, "' could not be parsed as ", kind,
-                 " and were set to missing. To inspect the raw values, repeat the call ",
-                 "with convert_type=false.")
+                 " and were set to missing. To inspect the raw values, ", remedy, ".")
 end
 
 # ── Time zones ───────────────────────────────────────────────────────────────

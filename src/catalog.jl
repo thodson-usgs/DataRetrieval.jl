@@ -19,7 +19,7 @@
 # `continuous` items together. This file is included into `WaterData`.
 
 import ..Metadata, ..Unchunkable
-import .._stac_url, .._check_monitoring_location_id, .._as_str_list, .._apply_state,
+import .._stac_url, .._bbox_value, .._check_monitoring_location_id, .._as_str_list, .._apply_state,
        .._format_api_dates, .._cql_in_clause, .._cql_text_literal, .._require_argument,
        .._render_options, .._combine_chunk_metadata, .._group_int
 
@@ -86,8 +86,6 @@ end
 # firewall rejects `datetime=../2026-01-01` with HTTP 403, and STAC reads an empty start
 # (`/2026-01-01`) as open, so that is sent. Neither the catalog nor the files take durations.
 _catalog_datetime(time) = _format_api_dates(time; name="time", durations=false, open_start="")
-
-_catalog_bbox(bbox) = bbox === nothing ? nothing : join(string.(bbox), ",")
 
 function _catalog_limit(limit)
     limit isa Integer && limit >= 1 || throw(ArgumentError(
@@ -349,7 +347,7 @@ function _catalog_call(collection; monitoring_location_id=nothing, agency_code=n
     datetime = _catalog_datetime(time)
     condition = _catalog_condition(user_filter, named)
     return _catalog_fanout(collections, ids, condition, _catalog_limit(limit), datetime,
-                           _catalog_bbox(bbox), ssl_check; service=join(collections, ", "),
+                           _bbox_value(bbox), ssl_check; service=join(collections, ", "),
                            remedy, wrap_fetch,
                            finalize=(items, metadata) -> finalize(items, metadata, condition))
 end
