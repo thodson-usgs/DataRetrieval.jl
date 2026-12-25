@@ -7,7 +7,7 @@ CurrentModule = DataRetrieval
 ## Filters
 
 Every filter is a keyword argument with the name that the service gives it. A filter takes one
-value or a list, and a list returns the rows of every value in it. A row must match all the
+value or a vector, and a vector returns the rows of every value in it. A row must match all the
 filters:
 
 ```julia
@@ -22,7 +22,7 @@ df, _ = WaterData.daily(monitoring_location_id=["USGS-01491000", "USGS-01645000"
 Without `statistic_id`, `daily` returns every statistic that it has of the day, such as the maximum
 (`00001`), minimum (`00002`) and mean (`00003`).
 
-One call for many locations is faster than a loop, and uses fewer requests. If the list is too
+One call for many locations is faster than a loop, and uses fewer requests. If the vector is too
 long for one request, the package splits it; see [Large queries](chunking.md).
 
 A *collection* is one table of the Water Data APIs. Its name is the name of the function with
@@ -92,7 +92,7 @@ or write the next date.
 `continuous` returns the last year if you give no `time`, and refuses a span of more than 1,100
 days. For a longer record, see [Bulk downloads](bulk.md).
 
-The bulk getters, `search_items`, `bulk_urls`, `ratings` and `NGWMN.water_level` do not take a
+`bulk_daily`, `bulk_continuous`, `search_items`, `bulk_urls`, `ratings` and `NGWMN.water_level` do not take a
 period (`"P7D"`, `Day(7)`). `NGWMN.water_level` names its filter `datetime`.
 
 ### `start` and `stop`
@@ -124,7 +124,7 @@ The collections of `WaterData` take these arguments:
 
 ## CQL2 filters
 
-A query that lists of values cannot express goes in `filter`, in the
+A query that these arguments cannot express goes in `filter`, in the
 [CQL2 language](https://api.waterdata.usgs.gov/docs/ogcapi/complex-queries/). It can be combined
 with the other arguments. This finds the stream sites whose hydrologic unit code starts with
 `02070010`:
@@ -171,7 +171,7 @@ collection. CQL2 text goes in `filter`.
 ## Other services
 
 - **`WaterData.samples`** and the functions that call it take the filters of the Samples service,
-  in Python's spelling (`characteristic`, `usgs_pcode`, `activity_start_date_lower`).
+  in `snake_case` (`characteristic`, `usgs_pcode`, `activity_start_date_lower`).
   [`WaterData.codes`](@ref) lists the values of a filter.
 - **`WQP`** takes the parameters of the
   [Water Quality Portal](https://www.waterqualitydata.us/webservices_documentation/), such as

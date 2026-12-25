@@ -18,7 +18,7 @@ plot(df.time, df.value; yflip=true, legend=false, title="Well $well",
 
 ## Water levels measured by hand
 
-Many wells have no sensor, and their record is a list of site visits.
+Many wells have no sensor, and their record is a series of site visits.
 [`WaterData.field_measurements`](@ref DataRetrieval.WaterData.field_measurements) returns it:
 
 ```@example groundwater

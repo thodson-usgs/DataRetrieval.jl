@@ -39,7 +39,7 @@ error that names its replacement, if there is one; see [Upgrading](upgrading.md)
 | Daily values | [`WaterData.daily`](@ref) |
 | Continuous values, usually every 15 minutes | [`WaterData.continuous`](@ref) |
 | The most recent value of each series | [`WaterData.latest_daily`](@ref), [`WaterData.latest_continuous`](@ref) |
-| The continuous value nearest to each of a list of times | [`WaterData.nearest_continuous`](@ref) |
+| The continuous value nearest to each of several times | [`WaterData.nearest_continuous`](@ref) |
 | Measurements made during a site visit | [`WaterData.field_measurements`](@ref) |
 | Channel width, area and velocity at a discharge measurement | [`WaterData.channel_measurements`](@ref) |
 | Annual peaks | [`WaterData.peaks`](@ref) |

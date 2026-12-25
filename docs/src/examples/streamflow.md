@@ -61,7 +61,7 @@ select(near, :target_time, :time, :value, :unit_of_measure)
 ## A rating curve and its measurements
 
 A gage measures stage, the height of the water. A rating curve converts it to discharge, and people visit
-the gage to measure both and check the curve. `ratings` returns a dictionary with a table for each rating
+the gage to measure both and check the curve. `ratings` returns a `Dict` with a table for each rating
 file, where `INDEP` is the stage and `DEP` the discharge. The file type `"exsa"` is the rating with the present
 correction, `SHIFT`, applied. `"base"` is the rating without it. Not every gage has a rating.
 

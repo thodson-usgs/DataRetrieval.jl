@@ -51,7 +51,7 @@ plot(months, [state.total state.groundwater]; fillrange=0, color=[:steelblue :pe
 
 ## Notes
 
-- A selector takes a list, such as `state=["RI", "CT"]`, which sends one request for each value.
+- `state`, `county` and `huc` take a vector, such as `state=["RI", "CT"]`, which sends one request for each value.
 - `county` is a five-digit FIPS code. The length of `huc` gives its level: `"01"` is a region, and
   `"01090004"` a subbasin.
 - `time_resolution="annualcy"` gives calendar years and `"annualwy"` water years. The dates are then years,
