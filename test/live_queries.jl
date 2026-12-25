@@ -195,7 +195,7 @@ function json_and_text_filters()
     json = "{\"op\": \"=\", \"args\": [{\"property\": \"approval_status\"}, \"Approved\"]}"
     as_json, _ = WaterData.daily(; filter=json, filter_lang="cql-json", WI_AREA...)
     as_text, _ = WaterData.daily(; filter="approval_status = 'Approved'", WI_AREA...)
-    # `daily` drops its id column, so compare the rows by what identifies one.
+    # Compare the rows by what identifies one, in any order.
     key(df) = sort(string.(df.time, "|", df.parameter_code, "|", df.monitoring_location_id))
     return (json=key(as_json), text=key(as_text))
 end

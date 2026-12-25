@@ -18,6 +18,7 @@ CurrentModule = DataRetrieval
 ```
 
 ```@docs
+DataRetrieval
 NWIS
 WQP
 WaterData

@@ -13,12 +13,12 @@ warning.
 ```julia
 using DataRetrieval
 
-try
-    df, meta = WaterData.daily(monitoring_location_id="USGS-05427718",
-                               time="2024-01-01/..")
+result = try
+    WaterData.daily(monitoring_location_id="USGS-05427718", time="2024-01-01/..")
 catch e
     e isa DataRetrievalError || rethrow()
     @warn "The query failed" exception=e
+    nothing
 end
 ```
 
