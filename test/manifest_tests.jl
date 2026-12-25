@@ -9,20 +9,20 @@
 #   reason    for `n/a`: why the Python test does not apply (not empty).
 
 function _split_julia_test(s)
-    parts = split(s, "::"; limit=2)
-    length(parts) == 2 ? (strip(parts[1]), "::", strip(parts[2])) : (s, "", "")
+    parts = split(s, "::"; limit = 2)
+    return length(parts) == 2 ? (strip(parts[1]), "::", strip(parts[2])) : (s, "", "")
 end
 
 # Returns the list of problems found in the manifest at `path`; `testdir` is
 # where `julia_test` files are looked up.
 function manifest_problems(path, testdir)
-    rows = CSV.File(path; types=String, missingstring=nothing, stringtype=String)
+    rows = CSV.File(path; types = String, missingstring = nothing, stringtype = String)
     cell(row, name) = strip(coalesce(getproperty(row, name), ""))
     problems = String[]
     Tuple(propertynames(rows)) ==
         (:ticket, :file, :test, :live, :source, :changed_by, :status, :julia_test, :reason) ||
         push!(problems, "unexpected columns: $(propertynames(rows))")
-    seen = Set{Tuple{String,String,String}}()
+    seen = Set{Tuple{String, String, String}}()
     for row in rows
         id = "$(cell(row, :file))::$(cell(row, :test))"
         key = (cell(row, :file), cell(row, :test), cell(row, :source))
@@ -56,11 +56,17 @@ end
         mktempdir() do dir
             write(joinpath(dir, "a_tests.jl"), "@testset \"real test\" begin end\n")
             header = "ticket,file,test,live,source,changed_by,status,julia_test,reason\n"
-            check(rows) = (write(joinpath(dir, "m.csv"), header * rows);
-                           manifest_problems(joinpath(dir, "m.csv"), dir))
-            @test isempty(check("03,x.py,t1,,main,,ported,a_tests.jl::real test,\n" *
-                                "03,x.py,t2,,main,,n/a,,not applicable\n" *
-                                "03,x.py,t3,,main,,pending,,\n"))
+            check(rows) = (
+                write(joinpath(dir, "m.csv"), header * rows);
+                manifest_problems(joinpath(dir, "m.csv"), dir)
+            )
+            @test isempty(
+                check(
+                    "03,x.py,t1,,main,,ported,a_tests.jl::real test,\n" *
+                        "03,x.py,t2,,main,,n/a,,not applicable\n" *
+                        "03,x.py,t3,,main,,pending,,\n"
+                )
+            )
             @test length(check("03,x.py,t1,,main,,ported,a_tests.jl::no such test,\n")) == 1
             @test length(check("03,x.py,t1,,main,,ported,missing.jl::real test,\n")) == 1
             @test length(check("03,x.py,t1,,main,,ported,,\n")) == 1

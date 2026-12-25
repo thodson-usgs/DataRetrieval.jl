@@ -6,7 +6,7 @@
 # which is also test/fixtures/waterdata_queryables.json. The offline tests check this table
 # against that file, and the live suite checks it against the service, so a field USGS adds or
 # removes is noticed. `id` and `geometry` are not filters on a column, so they are not listed.
-const _QUERYABLES = Dict{String,Vector{String}}(
+const _QUERYABLES = Dict{String, Vector{String}}(
     "channel-measurements" => [
         "channel_area", "channel_area_unit", "channel_evenness", "channel_flow",
         "channel_flow_unit", "channel_location_direction", "channel_location_distance",
@@ -15,7 +15,8 @@ const _QUERYABLES = Dict{String,Vector{String}}(
         "channel_width", "channel_width_unit", "field_visit_id",
         "horizontal_velocity_description", "last_modified",
         "longitudinal_velocity_description", "measurement_number", "measurement_type",
-        "monitoring_location_id", "time", "vertical_velocity_description"],
+        "monitoring_location_id", "time", "vertical_velocity_description",
+    ],
     "combined-metadata" => [
         "agency_code", "agency_name", "altitude", "altitude_accuracy",
         "altitude_method_code", "altitude_method_name", "aquifer_code", "aquifer_type_code",
@@ -33,7 +34,8 @@ const _QUERYABLES = Dict{String,Vector{String}}(
         "site_type_code", "state_code", "state_name", "statistic_id",
         "sublocation_identifier", "thresholds", "time_zone_abbreviation", "unit_of_measure",
         "uses_daylight_savings", "vertical_datum", "vertical_datum_name", "web_description",
-        "well_constructed_depth"],
+        "well_constructed_depth",
+    ],
     "continuous" => [
         "agency_code", "agency_name", "altitude", "altitude_accuracy",
         "altitude_method_code", "altitude_method_name", "approval_status", "aquifer_code",
@@ -49,7 +51,8 @@ const _QUERYABLES = Dict{String,Vector{String}}(
         "qualifier", "site_type", "site_type_code", "state_code", "state_name",
         "statistic_id", "time", "time_series_id", "time_zone_abbreviation",
         "unit_of_measure", "uses_daylight_savings", "value", "vertical_datum",
-        "vertical_datum_name", "well_constructed_depth"],
+        "vertical_datum_name", "well_constructed_depth",
+    ],
     "daily" => [
         "agency_code", "agency_name", "altitude", "altitude_accuracy",
         "altitude_method_code", "altitude_method_name", "approval_status", "aquifer_code",
@@ -65,7 +68,8 @@ const _QUERYABLES = Dict{String,Vector{String}}(
         "site_type_code", "state_code", "state_name", "statistic_id", "time",
         "time_series_id", "time_zone_abbreviation", "unit_of_measure",
         "uses_daylight_savings", "value", "vertical_datum", "vertical_datum_name",
-        "well_constructed_depth"],
+        "well_constructed_depth",
+    ],
     "field-measurements" => [
         "agency_code", "agency_name", "altitude", "altitude_accuracy",
         "altitude_method_code", "altitude_method_name", "approval_status", "aquifer_code",
@@ -84,10 +88,12 @@ const _QUERYABLES = Dict{String,Vector{String}}(
         "state_name", "sublocation_identifier", "time", "time_of_day",
         "time_zone_abbreviation", "unit_of_measure", "uses_daylight_savings", "value",
         "vertical_datum", "vertical_datum_name", "vertical_datum_site",
-        "well_constructed_depth", "year"],
+        "well_constructed_depth", "year",
+    ],
     "field-measurements-metadata" => [
         "begin", "end", "last_modified", "monitoring_location_id", "parameter_code",
-        "parameter_description", "parameter_name", "reading_type", "sublocation_identifier"],
+        "parameter_description", "parameter_name", "reading_type", "sublocation_identifier",
+    ],
     "latest-continuous" => [
         "agency_code", "agency_name", "altitude", "altitude_accuracy",
         "altitude_method_code", "altitude_method_name", "approval_status", "aquifer_code",
@@ -103,7 +109,8 @@ const _QUERYABLES = Dict{String,Vector{String}}(
         "qualifier", "site_type", "site_type_code", "state_code", "state_name",
         "statistic_id", "time", "time_series_id", "time_zone_abbreviation",
         "unit_of_measure", "uses_daylight_savings", "value", "vertical_datum",
-        "vertical_datum_name", "well_constructed_depth"],
+        "vertical_datum_name", "well_constructed_depth",
+    ],
     "latest-daily" => [
         "agency_code", "agency_name", "altitude", "altitude_accuracy",
         "altitude_method_code", "altitude_method_name", "approval_status", "aquifer_code",
@@ -119,7 +126,8 @@ const _QUERYABLES = Dict{String,Vector{String}}(
         "site_type_code", "state_code", "state_name", "statistic_id", "time",
         "time_series_id", "time_zone_abbreviation", "unit_of_measure",
         "uses_daylight_savings", "value", "vertical_datum", "vertical_datum_name",
-        "well_constructed_depth"],
+        "well_constructed_depth",
+    ],
     "monitoring-locations" => [
         "agency_code", "agency_name", "altitude", "altitude_accuracy",
         "altitude_method_code", "altitude_method_name", "aquifer_code", "aquifer_type_code",
@@ -133,7 +141,8 @@ const _QUERYABLES = Dict{String,Vector{String}}(
         "original_horizontal_datum_name", "revision_created", "revision_modified",
         "revision_note", "site_type", "site_type_code", "state_code", "state_name",
         "time_zone_abbreviation", "uses_daylight_savings", "vertical_datum",
-        "vertical_datum_name", "well_constructed_depth"],
+        "vertical_datum_name", "well_constructed_depth",
+    ],
     "peaks" => [
         "agency_code", "agency_name", "altitude", "altitude_accuracy",
         "altitude_method_code", "altitude_method_name", "aquifer_code", "aquifer_type_code",
@@ -149,15 +158,19 @@ const _QUERYABLES = Dict{String,Vector{String}}(
         "site_type", "site_type_code", "state_code", "state_name", "time", "time_of_day",
         "time_series_id", "time_zone_abbreviation", "unit_of_measure",
         "uses_daylight_savings", "value", "vertical_datum", "vertical_datum_name",
-        "water_year", "well_constructed_depth", "year"],
+        "water_year", "well_constructed_depth", "year",
+    ],
     "time-series-metadata" => [
         "begin", "computation_identifier", "computation_period_identifier",
         "data_gap_interval", "end", "last_modified", "monitoring_location_id",
         "parameter_code", "parameter_description", "parameter_name",
         "parent_time_series_id", "primary", "statistic_id", "statistics_begin",
-        "sublocation_identifier", "thresholds", "unit_of_measure", "web_description"],
+        "sublocation_identifier", "thresholds", "unit_of_measure", "web_description",
+    ],
     "time-series-methods" => [
-        "begin", "end", "method_category", "method_id", "time_series_id"],
+        "begin", "end", "method_category", "method_id", "time_series_id",
+    ],
     "time-series-revisions" => [
-        "begin", "end", "monitoring_location_id", "revision_note", "time_series_id"],
+        "begin", "end", "monitoring_location_id", "revision_note", "time_series_id",
+    ],
 )

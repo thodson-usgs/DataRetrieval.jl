@@ -45,7 +45,7 @@ Throws an `ArgumentError` for an HTML page, which means the service is degraded 
 moved, and for a data row with more fields than the header names, because its values
 would land in the wrong columns. A short row is padded with missing values.
 """
-function _read_rdb(text::AbstractString; dtypes=nothing)
+function _read_rdb(text::AbstractString; dtypes = nothing)
     lowered = lowercase(text)
     (occursin("<html>", lowered) || occursin("<!doctype html>", lowered)) &&
         throw(ArgumentError(_RDB_HTML_MESSAGE))
@@ -63,15 +63,18 @@ function _read_rdb(text::AbstractString; dtypes=nothing)
 
     # The line after the header holds the format specs and is never data.
     body = IOBuffer()
-    for (offset, line) in enumerate(@view lines[header_at + 2:end])
+    for (offset, line) in enumerate(@view lines[(header_at + 2):end])
         (_is_rdb_comment(line) || isempty(strip(line))) && continue
         cells = split(line, '\t')
         if length(cells) > ncols
-            all(isempty, @view cells[ncols + 1:end]) || throw(ArgumentError(
-                "RDB data row $(header_at + 1 + offset) has $(length(cells)) fields, " *
-                "but the header names $ncols columns, so its values cannot be placed " *
-                "in the right columns. Retrying will not help; report this if the " *
-                "service sent it."))
+            all(isempty, @view cells[(ncols + 1):end]) || throw(
+                ArgumentError(
+                    "RDB data row $(header_at + 1 + offset) has $(length(cells)) fields, " *
+                        "but the header names $ncols columns, so its values cannot be placed " *
+                        "in the right columns. Retrying will not help; report this if the " *
+                        "service sent it."
+                )
+            )
             cells = @view cells[1:ncols]
         end
         join(body, cells, '\t')
@@ -84,8 +87,10 @@ function _read_rdb(text::AbstractString; dtypes=nothing)
             String(name) in fields && (types[Symbol(name)] = type)
         end
     end
-    file = CSV.File(take!(body); header=fields, delim='\t', quoted=false,
-                    missingstring=_RDB_MISSING, stringtype=String, types=types,
-                    ignoreemptyrows=true)
+    file = CSV.File(
+        take!(body); header = fields, delim = '\t', quoted = false,
+        missingstring = _RDB_MISSING, stringtype = String, types = types,
+        ignoreemptyrows = true
+    )
     return DataFrame(file)
 end

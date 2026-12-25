@@ -20,23 +20,27 @@ USGS\t01104475\t0.30\t1.2
         df = read_rdb(BASIC_RDB)
         @test names(df) == ["agency_cd", "site_no", "INDEP", "DEP"]
         @test nrow(df) == 3
-        @test df.INDEP == [0.10, 0.20, 0.30]
+        @test df.INDEP == [0.1, 0.2, 0.3]
         # The format-spec row is not data.
         @test df.agency_cd == fill("USGS", 3)
     end
 
     @testset "dtype hints are applied and unknown names ignored" begin
-        df = read_rdb(BASIC_RDB; dtypes=Dict("site_no" => String, "DEP" => Float64,
-                                             "unknown" => Int))
+        df = read_rdb(
+            BASIC_RDB; dtypes = Dict(
+                "site_no" => String, "DEP" => Float64,
+                "unknown" => Int
+            )
+        )
         @test df.site_no[1] == "01104475"
         @test eltype(df.DEP) == Float64
     end
 
     @testset "code columns are read as text" begin
         rdb = "# a comment\n" *
-              "huc_cd\tstate_cd\tcounty_cd\tdec_lat_va\n" *
-              "8s\t2s\t3s\t10n\n" *
-              "02060005\t09\t025\t38.99\n"
+            "huc_cd\tstate_cd\tcounty_cd\tdec_lat_va\n" *
+            "8s\t2s\t3s\t10n\n" *
+            "02060005\t09\t025\t38.99\n"
         df = read_rdb(rdb)
         @test df.huc_cd[1] == "02060005"
         @test df.state_cd[1] == "09"

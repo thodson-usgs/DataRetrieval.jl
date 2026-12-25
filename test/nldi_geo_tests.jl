@@ -11,10 +11,10 @@
 
     @testset "without GeoDataFrames the result is a plain table" begin
         with_nldi() do fake
-            queue!(fake, nldi_fixture("nldi_get_flowlines.json"); match="/flowlines")
-            df, _ = @test_logs (:warn, r"GeoDataFrames.jl is not loaded") min_level=Base.CoreLogging.Warn begin
+            queue!(fake, nldi_fixture("nldi_get_flowlines.json"); match = "/flowlines")
+            df, _ = @test_logs (:warn, r"GeoDataFrames.jl is not loaded") min_level = Base.CoreLogging.Warn begin
                 NLDI._WARNED_GEODATAFRAMES[] = false
-                NLDI.flowlines("UM"; comid=1)
+                NLDI.flowlines("UM"; comid = 1)
             end
             @test df isa DataFrame
             @test df.geometry[1] isa AbstractDict      # raw GeoJSON
@@ -26,15 +26,15 @@
         @eval Main using GeoDataFrames
         Base.invokelatest() do
             with_nldi() do fake
-                queue!(fake, nldi_fixture("nldi_get_flowlines.json"); match="/flowlines")
-                df, _ = NLDI.flowlines("UM"; comid=1)
+                queue!(fake, nldi_fixture("nldi_get_flowlines.json"); match = "/flowlines")
+                df, _ = NLDI.flowlines("UM"; comid = 1)
                 @test df isa DataFrame
                 @test !(df.geometry[1] isa AbstractDict)
                 @test occursin("4326", string(DataFrames.metadata(df, "crs")))
                 @test "nhdplus_comid" in names(df)
 
                 # an empty answer keeps the geometry column and the CRS
-                queue!(fake, reply(""); match="/WQP")
+                queue!(fake, reply(""); match = "/WQP")
                 empty_df, _ = NLDI.features_by_data_source("WQP")
                 @test nrow(empty_df) == 0
                 @test "geometry" in names(empty_df)

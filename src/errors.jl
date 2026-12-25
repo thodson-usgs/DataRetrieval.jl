@@ -125,11 +125,13 @@ see [`FanOutInterrupted`](@ref).
 struct RateLimited <: TransientError
     message::String
     status::Int
-    retry_after::Union{Nothing,Float64}
+    retry_after::Union{Nothing, Float64}
 end
-RateLimited(message::AbstractString; status::Integer=429, retry_after=nothing) =
-    RateLimited(String(message), Int(status),
-                retry_after === nothing ? nothing : Float64(retry_after))
+RateLimited(message::AbstractString; status::Integer = 429, retry_after = nothing) =
+    RateLimited(
+    String(message), Int(status),
+    retry_after === nothing ? nothing : Float64(retry_after)
+)
 
 """
     ServiceUnavailable(message; status=503, retry_after=nothing)
@@ -144,11 +146,13 @@ and `StreamStats`. The others throw a [`ServiceInterrupted`](@ref) with this err
 struct ServiceUnavailable <: TransientError
     message::String
     status::Int
-    retry_after::Union{Nothing,Float64}
+    retry_after::Union{Nothing, Float64}
 end
-ServiceUnavailable(message::AbstractString; status::Integer=503, retry_after=nothing) =
-    ServiceUnavailable(String(message), Int(status),
-                       retry_after === nothing ? nothing : Float64(retry_after))
+ServiceUnavailable(message::AbstractString; status::Integer = 503, retry_after = nothing) =
+    ServiceUnavailable(
+    String(message), Int(status),
+    retry_after === nothing ? nothing : Float64(retry_after)
+)
 
 """
     ConnectionError(message; cause=nothing, permanent=false)
@@ -163,10 +167,10 @@ Unless it is `permanent`, a function whose query can be resumed throws a
 """
 struct ConnectionError <: NetworkError
     message::String
-    cause::Union{Nothing,Exception}
+    cause::Union{Nothing, Exception}
     permanent::Bool
 end
-ConnectionError(message::AbstractString; cause=nothing, permanent::Bool=false) =
+ConnectionError(message::AbstractString; cause = nothing, permanent::Bool = false) =
     ConnectionError(String(message), cause, permanent)
 
 """
@@ -178,9 +182,9 @@ says how to fix it. The request is not sent again.
 """
 struct CertificateError <: NetworkError
     message::String
-    cause::Union{Nothing,Exception}
+    cause::Union{Nothing, Exception}
 end
-CertificateError(message::AbstractString; cause=nothing) =
+CertificateError(message::AbstractString; cause = nothing) =
     CertificateError(String(message), cause)
 
 """
@@ -283,7 +287,7 @@ Return the HTTP status behind the exception `e`, or `nothing` when it has none (
 failure, a too-long URL, a bad setting, an exception of another package).
 """
 status_code(::Any) = nothing
-status_code(e::Union{HTTPStatusError,RateLimited,ServiceUnavailable}) = e.status
+status_code(e::Union{HTTPStatusError, RateLimited, ServiceUnavailable}) = e.status
 status_code(e::PaginationError) = status_code(e.cause)
 
 """
@@ -293,7 +297,7 @@ Return the seconds that the service asked the caller to wait (its `Retry-After` 
 `nothing`. `e` can be any exception.
 """
 retry_after(::Any) = nothing
-retry_after(e::Union{RateLimited,ServiceUnavailable}) = e.retry_after
+retry_after(e::Union{RateLimited, ServiceUnavailable}) = e.retry_after
 retry_after(e::PaginationError) = retry_after(e.cause)
 
 """
@@ -317,19 +321,24 @@ end
 
 # The default `show` prints every field, and a `cause` can be large.
 function Base.show(io::IO, e::DataRetrievalError)
-    print(io, nameof(typeof(e)), "(", repr(e.message), ")")
+    return print(io, nameof(typeof(e)), "(", repr(e.message), ")")
 end
 
 # ── Building errors ──────────────────────────────────────────────────────────
 
 # The error for an HTTP error `status` (>= 400), for every request.
-function _error_for_status(status::Integer, message::AbstractString;
-                           retry_after::Union{Nothing,Real}=nothing)
-    status >= 400 || throw(ArgumentError(
-        "_error_for_status expects an HTTP error status (>= 400), got $status"))
+function _error_for_status(
+        status::Integer, message::AbstractString;
+        retry_after::Union{Nothing, Real} = nothing
+    )
+    status >= 400 || throw(
+        ArgumentError(
+            "_error_for_status expects an HTTP error status (>= 400), got $status"
+        )
+    )
     status in (413, 414) && return URLTooLong(message)
-    status == 429 && return RateLimited(message; status=status, retry_after=retry_after)
+    status == 429 && return RateLimited(message; status = status, retry_after = retry_after)
     500 <= status < 600 &&
-        return ServiceUnavailable(message; status=status, retry_after=retry_after)
-    return HTTPStatusError(message; status=status)
+        return ServiceUnavailable(message; status = status, retry_after = retry_after)
+    return HTTPStatusError(message; status = status)
 end

@@ -53,25 +53,35 @@ Base.@kwdef struct RetryPolicy
     retryable_statuses::Set{Int} = _RETRYABLE_STATUSES
     stall_timeout::Float64 = _DEFAULT_STALL_TIMEOUT
 
-    function RetryPolicy(max_retries, base_backoff, max_backoff, retry_after_cap,
-                         retryable_statuses, stall_timeout)
-        max_retries >= 0 || throw(ConfigurationError(
-            "max_retries must be >= 0 (got $max_retries)."))
-        (base_backoff >= 0 && max_backoff >= 0 && retry_after_cap >= 0 &&
-         stall_timeout >= 0) ||
+    function RetryPolicy(
+            max_retries, base_backoff, max_backoff, retry_after_cap,
+            retryable_statuses, stall_timeout
+        )
+        max_retries >= 0 || throw(
+            ConfigurationError(
+                "max_retries must be >= 0 (got $max_retries)."
+            )
+        )
+        (
+            base_backoff >= 0 && max_backoff >= 0 && retry_after_cap >= 0 &&
+                stall_timeout >= 0
+        ) ||
             throw(ConfigurationError("retry backoff settings must be non-negative."))
-        return new(max_retries, base_backoff, max_backoff, retry_after_cap,
-                   retryable_statuses, stall_timeout)
+        return new(
+            max_retries, base_backoff, max_backoff, retry_after_cap,
+            retryable_statuses, stall_timeout
+        )
     end
 end
 
 # The policy in effect for a request: the layered configuration (config.jl), then the
 # defaults above. `adapter` names the service so its own table or block applies.
-function _retry_policy(retryable_statuses::Set{Int}=_RETRYABLE_STATUSES; adapter=nothing)
+function _retry_policy(retryable_statuses::Set{Int} = _RETRYABLE_STATUSES; adapter = nothing)
     return RetryPolicy(
-        max_retries=_retries(; adapter),
-        stall_timeout=_stall_timeout(; adapter),
-        retryable_statuses=retryable_statuses)
+        max_retries = _retries(; adapter),
+        stall_timeout = _stall_timeout(; adapter),
+        retryable_statuses = retryable_statuses
+    )
 end
 
 # Whether another attempt is allowed after failed (1-based) attempt `attempt`.
@@ -82,7 +92,7 @@ end
 
 # Whether waiting `delay` more fits the no-progress budget. `elapsed` is the time
 # without data so far.
-function _allows_wait(p::RetryPolicy, attempt::Integer, delay, elapsed, retry_after=nothing)
+function _allows_wait(p::RetryPolicy, attempt::Integer, delay, elapsed, retry_after = nothing)
     attempt <= _STALL_EXEMPT_ATTEMPTS && return true
     p.stall_timeout <= 0 && return true
     return elapsed + (retry_after === nothing ? delay : 0.0) <= p.stall_timeout
@@ -101,7 +111,7 @@ end
 
 # The moment an HTTP date header names (`Mon, 23 Nov 2026 04:00:00 GMT`), as a UTC
 # `DateTime`, or `nothing` when there is none or it is unreadable.
-function _parse_http_datetime(value::Union{Nothing,AbstractString})
+function _parse_http_datetime(value::Union{Nothing, AbstractString})
     value === nothing && return nothing
     return tryparse(DateTime, replace(strip(value), r"\s*GMT$" => ""), dateformat"e, d u y H:M:S")
 end
@@ -115,7 +125,7 @@ A value past what a caller will wait is kept, so it reaches the caller. A date
 that has already passed gives `nothing` rather than `0`, since the likelier reading
 is a client clock that runs ahead of the server's.
 """
-function _parse_retry_after(value::Union{Nothing,AbstractString})
+function _parse_retry_after(value::Union{Nothing, AbstractString})
     value === nothing && return nothing
     raw = strip(value)
     isempty(raw) && return nothing
@@ -128,7 +138,7 @@ function _parse_retry_after(value::Union{Nothing,AbstractString})
 end
 
 # Whether to retry `e`, and the delay the server asked for.
-function _retryable(e, statuses::Set{Int}=_RETRYABLE_STATUSES)
+function _retryable(e, statuses::Set{Int} = _RETRYABLE_STATUSES)
     if e isa TransientError
         return (status_code(e) in statuses, retry_after(e))
     end
@@ -164,6 +174,7 @@ function _with_retry(attempt::Function, policy::RetryPolicy)
             server_delay === nothing || (last_data = _credit_wait(last_data, delay))
         end
     end
+    return
 end
 
 # ── Replies and safe URLs ────────────────────────────────────────────────────
@@ -173,7 +184,7 @@ end
 struct _Reply
     status::Int
     body::Vector{UInt8}
-    headers::Vector{Pair{String,String}}
+    headers::Vector{Pair{String, String}}
     url::String
     elapsed::Float64
 end
@@ -186,8 +197,10 @@ _metadata(r::_Reply) = Metadata(r.url, r.elapsed, r.headers)
 # without separators: `x_api_key` and `access-token` both match.
 # A short name such as `sig` is matched whole, since as a substring it would also hide
 # `siteTypeDesignation` and `assignment`.
-const _CREDENTIAL_MARKERS = ("apikey", "authorization", "credential", "password",
-                             "passwd", "secret", "token", "signature")
+const _CREDENTIAL_MARKERS = (
+    "apikey", "authorization", "credential", "password",
+    "passwd", "secret", "token", "signature",
+)
 const _CREDENTIAL_NAMES = ("auth", "key", "pat", "pw", "sig")
 
 function _is_credential_name(name::AbstractString)
@@ -213,9 +226,9 @@ function _safe_url(url::AbstractString)
     fpos = findnext('#', s, qpos)
     qend = fpos === nothing ? lastindex(s) : prevind(s, fpos)
     parts = map(split(s[nextind(s, qpos):qend], '&')) do part
-        kv = split(part, '='; limit=2)
+        kv = split(part, '='; limit = 2)
         return length(kv) == 2 && _is_credential_name(String(HTTP.URIs.unescapeuri(kv[1]))) ?
-               string(kv[1], "=***") : String(part)
+            string(kv[1], "=***") : String(part)
     end
     tail = fpos === nothing ? "" : s[fpos:end]
     return string(s[1:qpos], join(parts, "&"), tail)
@@ -231,7 +244,7 @@ end
 # `url` with `query` (pairs) applied, as it is sent.
 function _url_with_query(url::AbstractString, query)
     (query === nothing || isempty(query)) && return String(url)
-    return string(HTTP.URI(String(url); query=query))
+    return string(HTTP.URI(String(url); query = query))
 end
 
 # Query parameters as sent: a value that is `nothing` is dropped (USGS rejects an
@@ -239,7 +252,7 @@ end
 # `true` is sent as `true`.
 function _query_pairs(query)
     query === nothing && return nothing
-    pairs = Pair{String,String}[]
+    pairs = Pair{String, String}[]
     for (k, v) in query
         v === nothing && continue
         push!(pairs, String(k) => _query_value(v))
@@ -256,9 +269,10 @@ const _REASONS = Dict(
     405 => "Method Not Allowed", 408 => "Request Timeout", 413 => "Content Too Large",
     414 => "URI Too Long", 422 => "Unprocessable Content", 429 => "Too Many Requests",
     500 => "Internal Server Error", 501 => "Not Implemented", 502 => "Bad Gateway",
-    503 => "Service Unavailable", 504 => "Gateway Timeout")
+    503 => "Service Unavailable", 504 => "Gateway Timeout"
+)
 
-_reason(status::Integer, given::AbstractString="") =
+_reason(status::Integer, given::AbstractString = "") =
     isempty(given) ? get(_REASONS, Int(status), "Error") : String(given)
 
 # What a 403 means when the service sends no error envelope. Both causes are
@@ -289,8 +303,10 @@ function _json_error_detail(body::AbstractVector{UInt8})
     candidate = get(parsed, "error", nothing)
     candidate isa AbstractDict || (candidate = parsed)
     code = _clean_field(get(candidate, "code", nothing))
-    detail = something(_clean_field(get(candidate, "description", nothing)),
-                       _clean_field(get(candidate, "message", nothing)), Some(nothing))
+    detail = something(
+        _clean_field(get(candidate, "description", nothing)),
+        _clean_field(get(candidate, "message", nothing)), Some(nothing)
+    )
     parts = filter(!isnothing, [code, detail])
     isempty(parts) || return join(parts, ". ") * "."
     return _fastapi_detail(get(parsed, "detail", nothing))
@@ -300,20 +316,22 @@ end
 # that each have a `msg`. `nothing` for any other shape.
 function _fastapi_detail(detail)
     texts = detail isa AbstractString ? [_clean_field(detail)] :
-            detail isa AbstractVector ?
-                [_clean_field(get(d, "msg", nothing)) for d in detail if d isa AbstractDict] :
-            Union{Nothing,String}[]
+        detail isa AbstractVector ?
+        [_clean_field(get(d, "msg", nothing)) for d in detail if d isa AbstractDict] :
+        Union{Nothing, String}[]
     texts = filter(!isnothing, texts)
     return isempty(texts) ? nothing : join(texts, "; ") * "."
 end
 
 # The message for an error status: `<status>: <detail>`, with no URL.
-function _error_message(status::Integer, body::AbstractVector{UInt8}, url::AbstractString,
-                        reason::AbstractString=""; detail::Union{Nothing,AbstractString}=nothing)
+function _error_message(
+        status::Integer, body::AbstractVector{UInt8}, url::AbstractString,
+        reason::AbstractString = ""; detail::Union{Nothing, AbstractString} = nothing
+    )
     if status == 429
         advice = _is_token_host(url) ?
-                 "Please obtain an API key ($(_key_variables(url))) or try again later." :
-                 "Please try again later."
+            "Please obtain an API key ($(_key_variables(url))) or try again later." :
+            "Please try again later."
         return "429: Too many requests made. $advice"
     end
     # A reason the adapter read from the response (`detail_from`) outranks the generic ones.
@@ -334,18 +352,28 @@ const _URL_TOO_LONG_ADVICE =
     "vector across several calls and concatenate the results."
 
 # Throw the error for an error status. `url` is already safe to print.
-function _raise_for_status(status::Integer, headers, body::AbstractVector{UInt8},
-                           url::AbstractString, reason::AbstractString="";
-                           detail_from::Union{Nothing,Function}=nothing)
+function _raise_for_status(
+        status::Integer, headers, body::AbstractVector{UInt8},
+        url::AbstractString, reason::AbstractString = "";
+        detail_from::Union{Nothing, Function} = nothing
+    )
     status < 400 && return nothing
     if status in (413, 414)
-        throw(URLTooLong("Request URL too long (API response: " *
-                         "$status $(_reason(status, reason))). $_URL_TOO_LONG_ADVICE"))
+        throw(
+            URLTooLong(
+                "Request URL too long (API response: " *
+                    "$status $(_reason(status, reason))). $_URL_TOO_LONG_ADVICE"
+            )
+        )
     end
     detail = detail_from === nothing ? nothing : detail_from(headers, body)
     message = string(_error_message(status, body, url, reason; detail), " (URL: ", url, ")")
-    throw(_error_for_status(status, message;
-                            retry_after=_parse_retry_after(_header(headers, "Retry-After"))))
+    throw(
+        _error_for_status(
+            status, message;
+            retry_after = _parse_retry_after(_header(headers, "Retry-After"))
+        )
+    )
 end
 
 # ── Turning a transport failure into a typed error ───────────────────────────
@@ -354,12 +382,16 @@ end
 # failure ("try again") or anything unrecognized stays retryable, since one more
 # attempt is cheaper than abandoning a call that could recover.
 _permanent_dns(text::AbstractString) =
-    occursin(r"not known|no such host|non-?recoverable|no address associated|no dns records|no suitable address"i,
-             text)
+    occursin(
+    r"not known|no such host|non-?recoverable|no address associated|no dns records|no suitable address"i,
+    text
+)
 
 _looks_like_certificate_failure(text::AbstractString) =
-    occursin(r"certificate|x509|unknown authority|self.signed|unable to get local issuer"i,
-             text)
+    occursin(
+    r"certificate|x509|unknown authority|self.signed|unable to get local issuer"i,
+    text
+)
 
 # The bundle Julia trusts by default, named in the certificate message when it
 # can be found, as the file to start the user's own bundle from.
@@ -371,7 +403,7 @@ end
 function _certificate_message(url::AbstractString, detail::AbstractString)
     bundle = _default_ca_bundle()
     start = bundle === nothing ? "a copy of Julia's own CA bundle" :
-            "a copy of Julia's own CA bundle ($bundle)"
+        "a copy of Julia's own CA bundle ($bundle)"
     return string(
         "The TLS certificate presented by ", HTTP.URI(url).host, " is not trusted (", detail,
         "). A network that inspects TLS traffic, such as a corporate or government ",
@@ -381,7 +413,8 @@ function _certificate_message(url::AbstractString, detail::AbstractString)
         "SSL_CERT_FILE (or JULIA_SSL_CA_ROOTS_PATH) to that file before starting Julia ",
         "and leave ssl_check=true. A bundle that lacks Julia's own roots will fail for ",
         "every other site. As a last resort, pass ssl_check=false to skip verification; ",
-        "that lets anyone on the network path read or alter the data.")
+        "that lets anyone on the network path read or alter the data."
+    )
 end
 
 # Map an exception thrown while sending to a typed error, or return `nothing` to
@@ -391,11 +424,13 @@ function _translate_failure(e, url::AbstractString)
     detail = first(strip(sprint(showerror, e)), 300)
     isempty(detail) && (detail = string(nameof(typeof(e))))
     if e isa HTTP.TLSHandshakeError && _looks_like_certificate_failure(detail)
-        return CertificateError(_certificate_message(url, detail); cause=e)
+        return CertificateError(_certificate_message(url, detail); cause = e)
     end
     permanent = e isa HTTP.DNSError && _permanent_dns(detail)
-    return ConnectionError("Could not reach the service at $(_origin_path(url)): $detail";
-                           cause=e, permanent=permanent)
+    return ConnectionError(
+        "Could not reach the service at $(_origin_path(url)): $detail";
+        cause = e, permanent = permanent
+    )
 end
 
 # ── Sending ──────────────────────────────────────────────────────────────────
@@ -426,24 +461,31 @@ end
 # only this exchange.
 function _send_hop(method, url::AbstractString, headers, body, query, ssl_check)
     sent_bytes = ncodeunits(_url_with_query(url, query))
-    sent_bytes > _MAX_URL_BYTES && throw(URLTooLong(
-        "Request URL too long ($sent_bytes bytes; the limit this package sends is " *
-        "$_MAX_URL_BYTES). $_URL_TOO_LONG_ADVICE"))
+    sent_bytes > _MAX_URL_BYTES && throw(
+        URLTooLong(
+            "Request URL too long ($sent_bytes bytes; the limit this package sends is " *
+                "$_MAX_URL_BYTES). $_URL_TOO_LONG_ADVICE"
+        )
+    )
     start = _now()
     raw = try
-        _http_request(method, url, _send_headers(url, headers), body;
-                      query=query, connect_timeout=_CONNECT_TIMEOUT,
-                      read_idle_timeout=_READ_IDLE_TIMEOUT, retries=0,
-                      status_exception=false,
-                      require_ssl_verification=ssl_check, redirect=false)
+        _http_request(
+            method, url, _send_headers(url, headers), body;
+            query = query, connect_timeout = _CONNECT_TIMEOUT,
+            read_idle_timeout = _READ_IDLE_TIMEOUT, retries = 0,
+            status_exception = false,
+            require_ssl_verification = ssl_check, redirect = false
+        )
     catch e
         failure = _translate_failure(e, url)
         failure === nothing && rethrow()
         throw(failure)
     end
-    return (status=Int(raw.status), reason=String(raw.reason),
-            headers=_string_pairs(raw.headers),
-            body=Vector{UInt8}(raw.body), elapsed=_now() - start)
+    return (
+        status = Int(raw.status), reason = String(raw.reason),
+        headers = _string_pairs(raw.headers),
+        body = Vector{UInt8}(raw.body), elapsed = _now() - start,
+    )
 end
 
 _is_redirect(status) = status in (301, 302, 303, 307, 308)
@@ -454,29 +496,40 @@ function _redirect_target(from_url::AbstractString, location::AbstractString)
     target = try
         HTTP.URIs.resolvereference(from_url, location)
     catch
-        throw(LinkError("Not following a redirect from $(_origin_path(from_url)): the " *
-                        "Location header is not a valid URL. Retrying will not help; " *
-                        "report this to the service operator."))
+        throw(
+            LinkError(
+                "Not following a redirect from $(_origin_path(from_url)): the " *
+                    "Location header is not a valid URL. Retrying will not help; " *
+                    "report this to the service operator."
+            )
+        )
     end
     if target.scheme ∉ ("http", "https") || isempty(target.host)
-        throw(LinkError("Not following a redirect from $(_origin_path(from_url)) to " *
-                        "an unsupported target ($(repr(target.scheme)) scheme)."))
+        throw(
+            LinkError(
+                "Not following a redirect from $(_origin_path(from_url)) to " *
+                    "an unsupported target ($(repr(target.scheme)) scheme)."
+            )
+        )
     end
     source_scheme = HTTP.URI(from_url).scheme
     if source_scheme == "https" && target.scheme == "http"
-        throw(LinkError(
-            "Not following a redirect from HTTPS to plain HTTP: " *
-            "$(HTTP.URI(from_url).host) redirected $(_origin_path(from_url)) to " *
-            "$(_origin_path(string(target))). The response would arrive unencrypted " *
-            "and could be altered in transit. Retrying will not help; report this " *
-            "to the service operator."))
+        throw(
+            LinkError(
+                "Not following a redirect from HTTPS to plain HTTP: " *
+                    "$(HTTP.URI(from_url).host) redirected $(_origin_path(from_url)) to " *
+                    "$(_origin_path(string(target))). The response would arrive unencrypted " *
+                    "and could be altered in transit. Retrying will not help; report this " *
+                    "to the service operator."
+            )
+        )
     end
     return string(target)
 end
 
 # One attempt: follow redirects hop by hop, rebuilding the default headers (and so
 # the API key rule) for each hop's URL, then classify the final status.
-function _attempt(method, url, body, headers, query, ssl_check, redirect_limit, detail_from=nothing)
+function _attempt(method, url, body, headers, query, ssl_check, redirect_limit, detail_from = nothing)
     hops = 0
     first_url = String(url)
     current_url = first_url
@@ -488,18 +541,21 @@ function _attempt(method, url, body, headers, query, ssl_check, redirect_limit, 
         sent_url = _url_with_query(current_url, pairs)
         location = _header(hop.headers, "Location")
         if _is_redirect(hop.status) && location !== nothing && !isempty(location)
-            hops >= redirect_limit && throw(LinkError(
-                "Stopped after $redirect_limit redirects starting at " *
-                "$(_origin_path(first_url)). Retrying will not help; report this to " *
-                "the service operator."))
+            hops >= redirect_limit && throw(
+                LinkError(
+                    "Stopped after $redirect_limit redirects starting at " *
+                        "$(_origin_path(first_url)). Retrying will not help; report this to " *
+                        "the service operator."
+                )
+            )
             hops += 1
             next_url = _redirect_target(sent_url, location)
             # 307 and 308 keep the method and body; other redirects become a plain
             # GET. The caller's own headers go only to the host they were meant for.
             if hop.status ∉ (307, 308)
-                method, body, headers = "GET", UInt8[], Pair{String,String}[]
+                method, body, headers = "GET", UInt8[], Pair{String, String}[]
             elseif lowercase(HTTP.URI(next_url).host) != lowercase(HTTP.URI(current_url).host)
-                headers = Pair{String,String}[]
+                headers = Pair{String, String}[]
             end
             current_url = next_url
             pairs = nothing  # the Location carries its own query
@@ -508,13 +564,20 @@ function _attempt(method, url, body, headers, query, ssl_check, redirect_limit, 
         safe = _safe_url(sent_url)
         _raise_for_status(hop.status, hop.headers, hop.body, safe, hop.reason; detail_from)
         if hop.status >= 300  # a redirect with no usable Location, or a 304
-            throw(HTTPStatusError("$(hop.status): unexpected redirect status " *
-                                  "(URL: $safe)"; status=hop.status))
+            throw(
+                HTTPStatusError(
+                    "$(hop.status): unexpected redirect status " *
+                        "(URL: $safe)"; status = hop.status
+                )
+            )
         end
         _refuse_web_page(hop.headers, safe)
-        return _Reply(hop.status, hop.body, hop.headers, _safe_url(_url_with_query(first_url, query)),
-                      elapsed)
+        return _Reply(
+            hop.status, hop.body, hop.headers, _safe_url(_url_with_query(first_url, query)),
+            elapsed
+        )
     end
+    return
 end
 
 """
@@ -542,12 +605,14 @@ another host or over http. `ssl_check=false` warns, once per call unless
 `warn=false`. `detail_from(headers, body)`, when given, is called for an error status and
 returns the service's own reason (a `String`) or `nothing`; the error message names it.
 """
-function _request(method, url; body=UInt8[], headers=Pair{String,String}[],
-                  query=nothing, ssl_check::Bool=true, redirect_limit::Integer=3,
-                  retry_statuses::Set{Int}=_RETRYABLE_STATUSES,
-                  policy::Union{Nothing,RetryPolicy}=nothing, warn::Bool=true,
-                  adapter::Union{Nothing,Symbol}=nothing,
-                  detail_from::Union{Nothing,Function}=nothing)
+function _request(
+        method, url; body = UInt8[], headers = Pair{String, String}[],
+        query = nothing, ssl_check::Bool = true, redirect_limit::Integer = 3,
+        retry_statuses::Set{Int} = _RETRYABLE_STATUSES,
+        policy::Union{Nothing, RetryPolicy} = nothing, warn::Bool = true,
+        adapter::Union{Nothing, Symbol} = nothing,
+        detail_from::Union{Nothing, Function} = nothing
+    )
     ssl_check || !warn || @warn _UNVERIFIED_TLS_WARNING
     pairs = _query_pairs(query)
     pol = policy === nothing ? _retry_policy(retry_statuses; adapter) : policy
@@ -556,15 +621,18 @@ function _request(method, url; body=UInt8[], headers=Pair{String,String}[],
     end
 end
 
-_custom_get(url; query_params=nothing, ssl_check=true, kwargs...) =
-    _request("GET", url; query=query_params, ssl_check=ssl_check, kwargs...)
+_custom_get(url; query_params = nothing, ssl_check = true, kwargs...) =
+    _request("GET", url; query = query_params, ssl_check = ssl_check, kwargs...)
 
 # Throw for a web page. No service sends one as data, but some outages answer 200 with one.
 function _refuse_web_page(headers, url::AbstractString)
     type = something(_header(headers, "Content-Type"), "")
-    startswith(lowercase(type), "text/html") && throw(ResponseError(
-        "The service sent a web page instead of data, which usually means an outage. " *
-        "Try again later. (URL: $url)"))
+    startswith(lowercase(type), "text/html") && throw(
+        ResponseError(
+            "The service sent a web page instead of data, which usually means an outage. " *
+                "Try again later. (URL: $url)"
+        )
+    )
     return nothing
 end
 
@@ -576,9 +644,12 @@ function _json_object(reply::_Reply)
         e isa InterruptException && rethrow()
         nothing
     end
-    body isa AbstractDict || throw(ResponseError(
-        "The service sent a reply that is not a JSON object, which usually means an outage. " *
-        "Try again later. (URL: $(reply.url))"))
+    body isa AbstractDict || throw(
+        ResponseError(
+            "The service sent a reply that is not a JSON object, which usually means an outage. " *
+                "Try again later. (URL: $(reply.url))"
+        )
+    )
     return body
 end
 
@@ -591,8 +662,9 @@ end
 function _resolve_next_url(href, page_url::AbstractString; service::AbstractString)
     unusable() = LinkError(
         "The $service service returned an unusable next-page link: " *
-        "$(href isa AbstractString ? repr(_safe_url(href)) : repr(href)). " *
-        "Pagination cannot continue; report this if it persists.")
+            "$(href isa AbstractString ? repr(_safe_url(href)) : repr(href)). " *
+            "Pagination cannot continue; report this if it persists."
+    )
     href isa AbstractString && !isempty(href) || throw(unusable())
     target = try
         HTTP.URIs.resolvereference(page_url, href)
@@ -602,19 +674,25 @@ function _resolve_next_url(href, page_url::AbstractString; service::AbstractStri
     (target.scheme in ("http", "https") && !isempty(target.host)) || throw(unusable())
     page = HTTP.URI(page_url)
     if lowercase(target.host) != lowercase(page.host)
-        throw(LinkError(
-            "Not following a cross-host next-page link: the $service response points " *
-            "at $(target.host) rather than $(page.host). Following it would send this " *
-            "request, and any credentials on it, to a host that was not requested. " *
-            "Retrying will not help; report this if it persists."))
+        throw(
+            LinkError(
+                "Not following a cross-host next-page link: the $service response points " *
+                    "at $(target.host) rather than $(page.host). Following it would send this " *
+                    "request, and any credentials on it, to a host that was not requested. " *
+                    "Retrying will not help; report this if it persists."
+            )
+        )
     end
     final = _strip_userinfo(string(target))
     if target.scheme == "http" && page.scheme == "https"
-        throw(LinkError(
-            "Not following a next-page link that drops HTTPS: the $service response " *
-            "served over https points at $(_origin_path(final)). That page would " *
-            "arrive unencrypted and could be altered in transit. Retrying will not " *
-            "help; report this if it persists."))
+        throw(
+            LinkError(
+                "Not following a next-page link that drops HTTPS: the $service response " *
+                    "served over https points at $(_origin_path(final)). That page would " *
+                    "arrive unencrypted and could be altered in transit. Retrying will not " *
+                    "help; report this if it persists."
+            )
+        )
     end
     return final
 end
@@ -626,16 +704,18 @@ function _paginated_failure_message(pages::Integer, cause, url::AbstractString)
     text = rstrip(strip(sprint(showerror, cause)), '.')
     isempty(text) && (text = string(nameof(typeof(cause))))
     action = cause isa RateLimited ? "wait for the rate-limit window to reset and retry" :
-                                     "retry the request (possibly after a short backoff)"
+        "retry the request (possibly after a short backoff)"
     token = _is_token_host(url) ? ", or obtain an API key" : ""
-    return string("Paginated request failed after collecting ", pages, " page(s): ", text,
-                  ". To recover: ", action, ", reduce the request size (e.g. fewer ",
-                  "locations, a shorter time range, or a smaller `limit`)", token, ".")
+    return string(
+        "Paginated request failed after collecting ", pages, " page(s): ", text,
+        ". To recover: ", action, ", reduce the request size (e.g. fewer ",
+        "locations, a shorter time range, or a smaller `limit`)", token, "."
+    )
 end
 
 # Join per-page frames, taking the union of their columns.
 _concat_pages(pages::Vector{DataFrame}) =
-    length(pages) == 1 ? only(pages) : reduce(vcat, pages; cols=:union)
+    length(pages) == 1 ? only(pages) : reduce(vcat, pages; cols = :union)
 
 """
     _paginate(first_reply, parse, follow_up; row_cap=nothing) -> (DataFrame, Metadata)
@@ -655,8 +735,10 @@ complete one.
 The `Metadata` has the first page's URL, the elapsed time summed over pages, and the
 last page's headers (so rate-limit headers are current).
 """
-function _paginate(first_reply::Function, parse::Function, follow_up::Function;
-                   row_cap::Union{Nothing,Integer}=nothing)
+function _paginate(
+        first_reply::Function, parse::Function, follow_up::Function;
+        row_cap::Union{Nothing, Integer} = nothing
+    )
     reply = first_reply()
     first_url, last_headers, elapsed = reply.url, reply.headers, reply.elapsed
     frame, cursor = try
@@ -676,8 +758,12 @@ function _paginate(first_reply::Function, parse::Function, follow_up::Function;
             frame, cursor = parse(reply)
         catch e
             e isa InterruptException && rethrow()
-            throw(PaginationError(_paginated_failure_message(length(pages), e, reply.url),
-                                  length(pages), e))
+            throw(
+                PaginationError(
+                    _paginated_failure_message(length(pages), e, reply.url),
+                    length(pages), e
+                )
+            )
         end
         push!(pages, frame)
         rows += nrow(frame)

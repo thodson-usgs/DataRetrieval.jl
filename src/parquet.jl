@@ -21,9 +21,9 @@ side open. `dated` says that the file's `time` is a date (the `daily` files). No
 every row.
 """
 Base.@kwdef struct ParquetFilter
-    equals::Vector{Pair{String,Vector{String}}} = Pair{String,Vector{String}}[]
-    start::Union{Nothing,DateTime} = nothing
-    stop::Union{Nothing,DateTime} = nothing
+    equals::Vector{Pair{String, Vector{String}}} = Pair{String, Vector{String}}[]
+    start::Union{Nothing, DateTime} = nothing
+    stop::Union{Nothing, DateTime} = nothing
     dated::Bool = false
 end
 
@@ -41,7 +41,7 @@ end
 # statistics of the whole file (`nothing` when it has no rows).
 struct _ParquetContents
     rows::DataFrame
-    stats::Union{Nothing,_ParquetStats}
+    stats::Union{Nothing, _ParquetStats}
 end
 
 "Whether the Parquet reader (the DuckDB extension) is loaded."
@@ -60,7 +60,7 @@ Throw a [`ConfigurationError`](@ref DataRetrieval.ConfigurationError) that names
 `using DuckDB` unless the Parquet reader is loaded. `alternative` ends its message. Called
 before any request, so a missing reader costs nothing.
 """
-function _require_parquet_reader(alternative::AbstractString="")
+function _require_parquet_reader(alternative::AbstractString = "")
     _parquet_reader_loaded() ||
         throw(ConfigurationError(rstrip("$_PARQUET_READER_MESSAGE $alternative")))
     return nothing
@@ -96,5 +96,5 @@ was `written` if that is earlier. When the response does not say when that was, 
 because USGS can reload a location's whole record in an hour, and asking for the changes
 since a day before that would send most of it again.
 """
-_file_cutoff(newest::_Instant, written::Union{Nothing,DateTime}) =
+_file_cutoff(newest::_Instant, written::Union{Nothing, DateTime}) =
     min(newest, (written === nothing ? newest : _to_instant(written, "Last-Modified")) - _WRITE_MARGIN)

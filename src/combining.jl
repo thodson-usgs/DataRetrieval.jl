@@ -16,7 +16,7 @@ function _combine_chunk_frames(frames::AbstractVector{<:AbstractDataFrame})
     non_empty = [f for f in frames if nrow(f) > 0]
     isempty(non_empty) && return isempty(frames) ? DataFrame() : copy(first(frames))
     length(non_empty) == 1 && return copy(only(non_empty))
-    combined = reduce(vcat, non_empty; cols=:union)
+    combined = reduce(vcat, non_empty; cols = :union)
     "id" in names(combined) || return combined
     has_id = .!ismissing.(combined.id)
     all(has_id) && return unique(combined, :id)
@@ -44,14 +44,16 @@ the elapsed time summed, and `canonical_url` (the URL of the whole, unsplit quer
 its URL so it names the request the caller made. A single reply with no canonical URL
 is returned as it is. The inputs are never changed.
 """
-function _combine_chunk_metadata(metas::AbstractVector{Metadata}, canonical_url=nothing)
+function _combine_chunk_metadata(metas::AbstractVector{Metadata}, canonical_url = nothing)
     isempty(metas) && throw(ArgumentError("no responses to combine"))
     length(metas) == 1 && canonical_url === nothing && return only(metas)
     first_meta = first(metas)
-    return Metadata(canonical_url === nothing ? first_meta.url : canonical_url,
-                    sum(m.elapsed for m in metas),
-                    copy(_lowest_remaining(metas).headers);
-                    comment=first_meta.comment)
+    return Metadata(
+        canonical_url === nothing ? first_meta.url : canonical_url,
+        sum(m.elapsed for m in metas),
+        copy(_lowest_remaining(metas).headers);
+        comment = first_meta.comment
+    )
 end
 
 """
@@ -60,7 +62,7 @@ end
 The result of a split query from its chunks' results, each a `(frame, metadata)` pair in
 chunk order: `_combine_chunk_frames` and `_combine_chunk_metadata` together.
 """
-function _combine_chunks(results::AbstractVector, canonical_url=nothing)
+function _combine_chunks(results::AbstractVector, canonical_url = nothing)
     frames = DataFrame[first(r) for r in results]
     metas = Metadata[last(r) for r in results]
     return _combine_chunk_frames(frames), _combine_chunk_metadata(metas, canonical_url)

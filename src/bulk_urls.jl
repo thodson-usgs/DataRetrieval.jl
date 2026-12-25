@@ -25,8 +25,8 @@ end
 # link. A thumbnail, and an asset that has no link, are not files.
 function _data_assets(item)
     assets = get(item, "assets", nothing)
-    assets isa AbstractDict || return Tuple{String,String}[]
-    found = Tuple{String,String}[]
+    assets isa AbstractDict || return Tuple{String, String}[]
+    found = Tuple{String, String}[]
     for (name, asset) in assets
         asset isa AbstractDict || continue
         roles = get(asset, "roles", nothing)
@@ -44,7 +44,7 @@ end
 # holds. A value that is absent is `missing`; one that is present and unreadable is `missing`
 # too, and a warning counts them.
 function _item_times(raw::AbstractVector, name::AbstractString)
-    out = Vector{Union{Missing,DateTime}}(missing, length(raw))
+    out = Vector{Union{Missing, DateTime}}(missing, length(raw))
     unreadable = 0
     for (k, x) in enumerate(raw)
         _is_blank(x) && continue
@@ -69,9 +69,11 @@ function _bulk_files_frame(items)
             push!(finish, time_of("end_datetime"))
         end
     end
-    frame = DataFrame(monitoring_location_id=location, asset=asset, url=url,
-                      start_datetime=_item_times(start, "start_datetime"),
-                      end_datetime=_item_times(finish, "end_datetime"))
+    frame = DataFrame(
+        monitoring_location_id = location, asset = asset, url = url,
+        start_datetime = _item_times(start, "start_datetime"),
+        end_datetime = _item_times(finish, "end_datetime")
+    )
     return sort!(frame, [:monitoring_location_id, :asset])
 end
 
@@ -79,14 +81,17 @@ end
 # wrong value, which would read as "no data". Locations named by id alone are not checked: an
 # id with no files is a plain empty result. `bounded` says that the search had a `time` or
 # `bbox` too.
-function _require_locations(items, condition, collection; bounded::Bool=false)
+function _require_locations(items, condition, collection; bounded::Bool = false)
     (condition === nothing || !isempty(items)) && return nothing
-    throw(ArgumentError(
-        "No monitoring location with $collection files matches $condition" *
-        "$(bounded ? " within the given time and bbox" : ""). The arguments that select " *
-        "locations match exactly. To recover: check their values" *
-        "$(bounded ? " (and `time` and `bbox`)" : ""), e.g., with " *
-        "`WaterData.monitoring_locations`, or pass monitoring_location_id."))
+    throw(
+        ArgumentError(
+            "No monitoring location with $collection files matches $condition" *
+                "$(bounded ? " within the given time and bbox" : ""). The arguments that select " *
+                "locations match exactly. To recover: check their values" *
+                "$(bounded ? " (and `time` and `bbox`)" : ""), e.g., with " *
+                "`WaterData.monitoring_locations`, or pass monitoring_location_id."
+        )
+    )
 end
 
 """
@@ -167,23 +172,30 @@ Thrown later:
 - [`FanOutInterrupted`](@ref DataRetrieval.FanOutInterrupted): a 429, a 5xx or a dropped
   connection. `resume!(e.call)` finishes the search.
 """
-function bulk_urls(collection; monitoring_location_id=nothing, agency_code=nothing,
-                   state=nothing, state_code=nothing, state_name=nothing,
-                   county_code=nothing, county_name=nothing, site_type_code=nothing,
-                   site_type=nothing, hydrologic_unit_code=nothing, time=nothing,
-                   bbox=nothing, filter=nothing, limit::Integer=_CATALOG_PAGE_LIMIT,
-                   ssl_check::Bool=true)
-    collection isa AbstractString || throw(ArgumentError(
-        "collection must be one of $(_render_options(_PARQUET_COLLECTIONS)), not " *
-        "$(repr(collection)). Pass one collection; to search several, use `search_items`."))
-    _require_one_of(collection, _PARQUET_COLLECTIONS; name="collection")
+function bulk_urls(
+        collection; monitoring_location_id = nothing, agency_code = nothing,
+        state = nothing, state_code = nothing, state_name = nothing,
+        county_code = nothing, county_name = nothing, site_type_code = nothing,
+        site_type = nothing, hydrologic_unit_code = nothing, time = nothing,
+        bbox = nothing, filter = nothing, limit::Integer = _CATALOG_PAGE_LIMIT,
+        ssl_check::Bool = true
+    )
+    collection isa AbstractString || throw(
+        ArgumentError(
+            "collection must be one of $(_render_options(_PARQUET_COLLECTIONS)), not " *
+                "$(repr(collection)). Pass one collection; to search several, use `search_items`."
+        )
+    )
+    _require_one_of(collection, _PARQUET_COLLECTIONS; name = "collection")
     function finalize(items, metadata, condition)
-        _require_locations(items, condition, collection; bounded=!(time === bbox === nothing))
+        _require_locations(items, condition, collection; bounded = !(time === bbox === nothing))
         return _annotated(_bulk_files_frame(items), metadata)
     end
-    call = _catalog_call(collection; monitoring_location_id, agency_code, state, state_code,
-                         state_name, county_code, county_name, site_type_code, site_type,
-                         hydrologic_unit_code, time, bbox, user_filter=filter, limit,
-                         ssl_check, finalize)
+    call = _catalog_call(
+        collection; monitoring_location_id, agency_code, state, state_code,
+        state_name, county_code, county_name, site_type_code, site_type,
+        hydrologic_unit_code, time, bbox, user_filter = filter, limit,
+        ssl_check, finalize
+    )
     return resume!(call)
 end

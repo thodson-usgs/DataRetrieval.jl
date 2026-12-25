@@ -23,10 +23,12 @@ end
 """The standard and daylight codes of the USGS list, with their offsets."""
 function usgs_zone_list(bytes::AbstractVector{UInt8})
     xml = String(copy(bytes))
-    codes = Dict{String,Int}()
+    codes = Dict{String, Int}()
     for m in eachmatch(r"<ListItem>(.*?)</ListItem>"s, xml)
-        field(name) = (f = match(Regex("<$name>(.*?)</$name>", "s"), m.captures[1]);
-                       f === nothing ? "null" : f.captures[1])
+        field(name) = (
+            f = match(Regex("<$name>(.*?)</$name>", "s"), m.captures[1]);
+            f === nothing ? "null" : f.captures[1]
+        )
         codes[field("Code")] = offset_minutes(field("UTCOffset"))
         dst = field("DSTCode")
         dst == "null" || (codes[dst] = offset_minutes(field("DSTUTCOffset")))
@@ -36,7 +38,7 @@ end
 
 """The codes of the WQX TimeZone domain, whose offsets are in (fractional) hours."""
 function wqx_zone_list(bytes::AbstractVector{UInt8})
-    rows = CSV.File(IOBuffer(bytes); types=Dict(:Code => String), stringtype=String)
+    rows = CSV.File(IOBuffer(bytes); types = Dict(:Code => String), stringtype = String)
     return Dict(String(r.Code) => round(Int, r.Offset * 60) for r in rows)
 end
 

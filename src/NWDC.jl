@@ -23,8 +23,8 @@ import HTTP
 import JSON
 
 import .._request as _transport_request, .._resolve_next_url, .._read_code_csv,
-       .._paginate, .._combine_chunks, .._annotated, .._nwdc_url, .._render_options,
-       .._require_exactly_one, .._UNVERIFIED_TLS_WARNING, ..NWDC_URL
+    .._paginate, .._combine_chunks, .._annotated, .._nwdc_url, .._render_options,
+    .._require_exactly_one, .._UNVERIFIED_TLS_WARNING, ..NWDC_URL
 import ..to_state, ..FanOut, ..resume!, ..DataRetrievalError, ..LinkError, ..PaginationError
 import ..@_public
 
@@ -56,7 +56,7 @@ const _NWDC_HOST_ALIASES = (_NWDC_HOST, "water.usgs.gov")
 
 # Every request this module makes is for the `:nwdc` adapter, so its table in the
 # configuration file and its `with_config` blocks apply.
-_request(method, url; kwargs...) = _transport_request(method, url; adapter=:nwdc, kwargs...)
+_request(method, url; kwargs...) = _transport_request(method, url; adapter = :nwdc, kwargs...)
 
 """
     NWDCResponseError(message)
@@ -73,7 +73,7 @@ end
 # Valid HUC code lengths (digits); a code's length selects the hydrologic-unit level.
 const _HUC_LENGTHS = (2, 4, 6, 8, 10, 12)
 
-_as_list(value::Union{AbstractVector,Tuple}) = collect(Any, value)
+_as_list(value::Union{AbstractVector, Tuple}) = collect(Any, value)
 _as_list(value) = Any[value]
 
 _all_digits(code::AbstractString) = !isempty(code) && all(c -> '0' <= c <= '9', code)
@@ -81,15 +81,23 @@ _all_digits(code::AbstractString) = !isempty(code) && all(c -> '0' <= c <= '9', 
 function _validated_county(value)
     code = strip(string(value))
     _all_digits(code) && length(code) == 5 && return String(code)
-    throw(ArgumentError("county must be a five-digit state+county FIPS code " *
-                        "such as \"55025\" (got $(repr(value)))."))
+    throw(
+        ArgumentError(
+            "county must be a five-digit state+county FIPS code " *
+                "such as \"55025\" (got $(repr(value)))."
+        )
+    )
 end
 
 function _validated_huc(value)
     code = strip(string(value))
     _all_digits(code) && length(code) in _HUC_LENGTHS && return String(code)
-    throw(ArgumentError("huc must be a hydrologic unit code of 2, 4, 6, 8, 10 or 12 digits, " *
-                        "such as \"04\" or \"07070005\" (got $(repr(value)))."))
+    throw(
+        ArgumentError(
+            "huc must be a hydrologic unit code of 2, 4, 6, 8, 10 or 12 digits, " *
+                "such as \"04\" or \"07070005\" (got $(repr(value)))."
+        )
+    )
 end
 
 _state_locations(values) = ["stateCd:" * to_state(v, "postal") for v in values]
@@ -102,13 +110,18 @@ end
 # The NWDC `location=<type>:<id>` values for the one selector given, one per value, in
 # order. `state` becomes the two-letter postal code `stateCd` requires.
 function _resolve_locations(state, county, huc)
-    name, value = _require_exactly_one(["state" => state, "county" => county, "huc" => huc];
-                                       context="as the query's location")
+    name, value = _require_exactly_one(
+        ["state" => state, "county" => county, "huc" => huc];
+        context = "as the query's location"
+    )
     values = _as_list(value)
-    isempty(values) && throw(ArgumentError(
-        "$name was given an empty value. Pass at least one $name value."))
+    isempty(values) && throw(
+        ArgumentError(
+            "$name was given an empty value. Pass at least one $name value."
+        )
+    )
     build = name == "state" ? _state_locations :
-            name == "county" ? _county_locations : _huc_locations
+        name == "county" ? _county_locations : _huc_locations
     return build(values)
 end
 
@@ -132,10 +145,13 @@ end
 
 # One page as a table. `huc12_id` is a code column by name, so its leading zeros stay.
 function _read_wateruse_page(reply)
-    all(b -> isspace(Char(b)), reply.body) && throw(NWDCResponseError(
-        "NWDC returned an empty response body (URL: $(reply.url)). For an area without data " *
-        "the service answers with HTTP 400 or with rows of zeros, so this is not expected: " *
-        "try once more, and report it if it persists."))
+    all(b -> isspace(Char(b)), reply.body) && throw(
+        NWDCResponseError(
+            "NWDC returned an empty response body (URL: $(reply.url)). For an area without data " *
+                "the service answers with HTTP 400 or with rows of zeros, so this is not expected: " *
+                "try once more, and report it if it persists."
+        )
+    )
     return _read_code_csv(reply.body)
 end
 
@@ -164,25 +180,30 @@ end
 # when a `with_config` block redirected the adapter. The alias list and the rewrite are
 # facts about the NWDC alone, so a redirected call gets the general rule instead: follow a
 # link only back to the host that served the page.
-function _next_page_url(headers, page_url::AbstractString; service_host::AbstractString=_NWDC_HOST)
+function _next_page_url(headers, page_url::AbstractString; service_host::AbstractString = _NWDC_HOST)
     href = _link_next_href(headers)
     href === nothing && return nothing
     lowercase(service_host) == _NWDC_HOST ||
-        return _resolve_next_url(href, page_url; service="Water Use")
-    unusable = LinkError("The Water Use service returned an unusable next-page link: " *
-                         "$(repr(first(split(href, '?')))). Pagination cannot continue; " *
-                         "report this if it persists.")
+        return _resolve_next_url(href, page_url; service = "Water Use")
+    unusable = LinkError(
+        "The Water Use service returned an unusable next-page link: " *
+            "$(repr(first(split(href, '?')))). Pagination cannot continue; " *
+            "report this if it persists."
+    )
     target = try
         HTTP.URIs.resolvereference(page_url, href)
     catch
         throw(unusable)
     end
     (target.scheme in ("http", "https") && !isempty(target.host)) || throw(unusable)
-    lowercase(target.host) in _NWDC_HOST_ALIASES || throw(LinkError(
-        "Not following a cross-host next-page link: the Water Use response points at " *
-        "$(target.host) rather than $(_NWDC_HOST). Following it would send this request, " *
-        "and any credentials on it, to a host that was not requested. Retrying will not " *
-        "help; report this if it persists."))
+    lowercase(target.host) in _NWDC_HOST_ALIASES || throw(
+        LinkError(
+            "Not following a cross-host next-page link: the Water Use response points at " *
+                "$(target.host) rather than $(_NWDC_HOST). Following it would send this request, " *
+                "and any credentials on it, to a host that was not requested. Retrying will not " *
+                "help; report this if it persists."
+        )
+    )
     query = isempty(target.query) ? "" : "?" * target.query
     return string("https://", _NWDC_HOST, target.path, query)
 end
@@ -191,12 +212,18 @@ end
 
 # Every page of one location, as `(table, metadata)`.
 function _fetch_location(url, query, location, host, ssl_check)
-    follow(cursor) = _request("GET", cursor; ssl_check, warn=false,
-                              detail_from=_nwdc_error_detail)
-    first_page() = _request("GET", url; query=vcat(query, "location" => location),
-                            ssl_check, warn=false, detail_from=_nwdc_error_detail)
-    parse(reply) = (_read_wateruse_page(reply),
-                    _next_page_url(reply.headers, reply.url; service_host=host))
+    follow(cursor) = _request(
+        "GET", cursor; ssl_check, warn = false,
+        detail_from = _nwdc_error_detail
+    )
+    first_page() = _request(
+        "GET", url; query = vcat(query, "location" => location),
+        ssl_check, warn = false, detail_from = _nwdc_error_detail
+    )
+    parse(reply) = (
+        _read_wateruse_page(reply),
+        _next_page_url(reply.headers, reply.url; service_host = host),
+    )
     try
         return _paginate(first_page, parse, follow)
     catch e
@@ -261,25 +288,31 @@ An `ArgumentError` is thrown before any request when not exactly one of `state`,
 `huc` is given, or its value cannot be read. A query that the service refuses throws a
 [`DataRetrievalError`](@ref) with the reason that the service gives.
 """
-function wateruse(; model::AbstractString, variable=nothing, state=nothing, county=nothing,
-                  huc=nothing, time_resolution=nothing, start_date=nothing, end_date=nothing,
-                  intersection::AbstractString="overlap", limit::Integer=600,
-                  ssl_check::Bool=true)
+function wateruse(;
+        model::AbstractString, variable = nothing, state = nothing, county = nothing,
+        huc = nothing, time_resolution = nothing, start_date = nothing, end_date = nothing,
+        intersection::AbstractString = "overlap", limit::Integer = 600,
+        ssl_check::Bool = true
+    )
     locations = _resolve_locations(state, county, huc)
     # The public names are snake_case; the service takes compact lowercase ones. Unset
     # parameters are dropped, because the service rejects an empty value.
-    query = Pair{String,Any}["format" => "csv", "model" => model, "variable" => variable,
-                             "timeres" => time_resolution, "startdate" => start_date,
-                             "enddate" => end_date, "intersection" => intersection,
-                             "limit" => limit]
+    query = Pair{String, Any}[
+        "format" => "csv", "model" => model, "variable" => variable,
+        "timeres" => time_resolution, "startdate" => start_date,
+        "enddate" => end_date, "intersection" => intersection,
+        "limit" => limit,
+    ]
     filter!(p -> last(p) !== nothing, query)
     url = _nwdc_url()
     host = HTTP.URI(url).host
     ssl_check || @warn _UNVERIFIED_TLS_WARNING
-    call = FanOut(locations,
-                  location -> _fetch_location(url, query, location, host, ssl_check);
-                  finalize=results -> _annotated(_combine_chunks(results)...),
-                  adapter=:nwdc, service="nwdc", default_concurrency=DEFAULT_CONCURRENT_REQUESTS)
+    call = FanOut(
+        locations,
+        location -> _fetch_location(url, query, location, host, ssl_check);
+        finalize = results -> _annotated(_combine_chunks(results)...),
+        adapter = :nwdc, service = "nwdc", default_concurrency = DEFAULT_CONCURRENT_REQUESTS
+    )
     return resume!(call)
 end
 

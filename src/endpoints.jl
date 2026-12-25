@@ -20,13 +20,13 @@ const _PUBLISHED_FILES_PATH = "/stac-files"
 
 # `path` beneath the Water Data root in effect for this call.
 _waterdata_endpoint(path::AbstractString) =
-    string(_base_url(; adapter=:waterdata, default=WATERDATA_ROOT), path)
+    string(_base_url(; adapter = :waterdata, default = WATERDATA_ROOT), path)
 
 # The OGC collections endpoint. `api_version` is for the one request that must reach a
 # version other than the configured one.
-function _ogc_api_url(; api_version::Union{Nothing,AbstractString}=nothing)
+function _ogc_api_url(; api_version::Union{Nothing, AbstractString} = nothing)
     version = api_version === nothing ?
-              _api_version(; adapter=:waterdata, default=OGC_API_VERSION) : api_version
+        _api_version(; adapter = :waterdata, default = OGC_API_VERSION) : api_version
     return _waterdata_endpoint(string(_OGC_API_PATH, "/", version))
 end
 
@@ -41,7 +41,7 @@ _published_files_url() = _waterdata_endpoint(_PUBLISHED_FILES_PATH)
 const _NGWMN_API_PATH = "/ngwmn/ogcapi"
 
 _ngwmn_api_url() =
-    _base_url(; adapter=:ngwmn, default=string(WATERDATA_ROOT, _NGWMN_API_PATH))
+    _base_url(; adapter = :ngwmn, default = string(WATERDATA_ROOT, _NGWMN_API_PATH))
 
 # The NWDC (National Water Availability Assessment Data Companion) water-use service is a
 # plain CSV service on its own host, not part of the Water Data root. It is the configured
@@ -49,4 +49,4 @@ _ngwmn_api_url() =
 # cannot).
 const NWDC_URL = "https://api.water.usgs.gov/nwaa-data/data"
 
-_nwdc_url() = _base_url(; adapter=:nwdc, default=NWDC_URL)
+_nwdc_url() = _base_url(; adapter = :nwdc, default = NWDC_URL)

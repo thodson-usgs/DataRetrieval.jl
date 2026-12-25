@@ -13,9 +13,12 @@ const URL_BYTE_LIMIT = 8000
 # Arguments that are lists but never an axis to split: `properties` fixes the columns,
 # `bbox` is one box, date arguments are intervals, `filter` is split at its `OR`s
 # instead, and `limit`, `skip_geometry` and `filter_lang` are single values.
-const _NEVER_CHUNK = Set([
-    "properties", "bbox", "datetime", "last_modified", "begin", "begin_utc", "end",
-    "end_utc", "time", "filter", "filter_lang", "limit", "skip_geometry"])
+const _NEVER_CHUNK = Set(
+    [
+        "properties", "bbox", "datetime", "last_modified", "begin", "begin_utc", "end",
+        "end_utc", "time", "filter", "filter_lang", "limit", "skip_geometry",
+    ]
+)
 
 const _LIST_SEP = ","
 const _OR_SEP = " OR "
@@ -63,9 +66,11 @@ end
 # The axes of `args`: each list of more than one value (in argument order), then the
 # filter's OR clauses.
 function _extract_axes(args::AbstractVector{<:Pair})
-    axes = _Axis[_Axis(String(k), Any[v...], _LIST_SEP)
-                 for (k, v) in args
-                 if String(k) ∉ _NEVER_CHUNK && _is_list(v) && length(v) > 1]
+    axes = _Axis[
+        _Axis(String(k), Any[v...], _LIST_SEP)
+            for (k, v) in args
+            if String(k) ∉ _NEVER_CHUNK && _is_list(v) && length(v) > 1
+    ]
     fax = _filter_axis(args)
     fax === nothing || push!(axes, fax)
     return axes
@@ -82,22 +87,22 @@ in a fixed order, the product of the axes with the first axis varying slowest), 
 same plan always yields the same sequence and a resume can find its place by position.
 """
 struct ChunkPlan
-    args::Vector{Pair{String,Any}}
+    args::Vector{Pair{String, Any}}
     axes::Vector{_Axis}
     partitions::Vector{Vector{Vector{Any}}}
 end
 
-Base.length(p::ChunkPlan) = prod(length, p.partitions; init=1)
-Base.eltype(::Type{ChunkPlan}) = Vector{Pair{String,Any}}
+Base.length(p::ChunkPlan) = prod(length, p.partitions; init = 1)
+Base.eltype(::Type{ChunkPlan}) = Vector{Pair{String, Any}}
 
-function Base.iterate(p::ChunkPlan, state=1)
+function Base.iterate(p::ChunkPlan, state = 1)
     state > length(p) && return nothing
     return _chunk_args(p, state), state + 1
 end
 
 # The arguments of request number `n` (1-based) of the plan.
 function _chunk_args(p::ChunkPlan, n::Integer)
-    isempty(p.axes) && return Pair{String,Any}[k => v for (k, v) in p.args]
+    isempty(p.axes) && return Pair{String, Any}[k => v for (k, v) in p.args]
     index = n - 1
     picks = Vector{Int}(undef, length(p.axes))
     for i in length(p.axes):-1:1
@@ -105,7 +110,7 @@ function _chunk_args(p::ChunkPlan, n::Integer)
         picks[i] = index % count + 1
         index ÷= count
     end
-    out = Pair{String,Any}[k => v for (k, v) in p.args]
+    out = Pair{String, Any}[k => v for (k, v) in p.args]
     for (i, axis) in enumerate(p.axes)
         value = _render(axis, p.partitions[i][picks[i]])
         at = findfirst(kv -> first(kv) == axis.key, out)
@@ -116,7 +121,7 @@ end
 
 # Replace `args[key]` with `value`, keeping its place in the list.
 function _replaced(args, key, value)
-    out = Pair{String,Any}[k => v for (k, v) in args]
+    out = Pair{String, Any}[k => v for (k, v) in args]
     at = findfirst(kv -> first(kv) == key, out)
     out[at] = key => value
     return out
@@ -125,7 +130,7 @@ end
 # The arguments of the largest request the current partitions will send: each axis's
 # biggest chunk.
 function _worst_case(p::ChunkPlan)
-    out = Pair{String,Any}[k => v for (k, v) in p.args]
+    out = Pair{String, Any}[k => v for (k, v) in p.args]
     for (i, axis) in enumerate(p.axes)
         worst = argmax(c -> _chunk_bytes(axis, c), p.partitions[i])
         at = findfirst(kv -> first(kv) == axis.key, out)
@@ -150,12 +155,12 @@ end
 function _halve!(parts::Vector{Vector{Any}}, i::Int)
     chunk = parts[i]
     mid = length(chunk) ÷ 2
-    splice!(parts, i, Vector{Any}[chunk[1:mid], chunk[mid+1:end]])
+    splice!(parts, i, Vector{Any}[chunk[1:mid], chunk[(mid + 1):end]])
     return parts
 end
 
 # `(index, key(chunk))` of the largest chunk with more than one atom, or `(0, -1)`.
-function _largest_splittable(parts, key=length)
+function _largest_splittable(parts, key = length)
     best, best_size = 0, -1
     for (i, chunk) in enumerate(parts)
         length(chunk) <= 1 && continue
@@ -174,9 +179,12 @@ function _fit_to_limit!(p::ChunkPlan, size_of, limit)
             i, size = _largest_splittable(p.partitions[a], c -> _chunk_bytes(axis, c))
             size > best_size && ((best_axis, best_index, best_size) = (a, i, size))
         end
-        best_axis == 0 && throw(Unchunkable(
-            "The request exceeds $limit bytes (URL and body) even with one value of each " *
-            "vector in a request. Pass shorter values, simplify the filter, or split the call."))
+        best_axis == 0 && throw(
+            Unchunkable(
+                "The request exceeds $limit bytes (URL and body) even with one value of each " *
+                    "vector in a request. Pass shorter values, simplify the filter, or split the call."
+            )
+        )
         _halve!(p.partitions[best_axis], best_index)
     end
     return p
@@ -201,6 +209,7 @@ function _refine!(p::ChunkPlan, max_chunks::Integer)
         chosen == 0 && return p
         _halve!(p.partitions[chosen], chosen_index)
     end
+    return
 end
 
 # A request that has nothing to split must fit, or have a filter the planner leaves to
@@ -210,10 +219,13 @@ function _check_unsplittable(args, size_of, limit)
     filter = _lookup(args, "filter")
     filter !== nothing && !_is_chunkable_filter(filter, _lookup(args, "filter_lang")) &&
         return nothing
-    throw(Unchunkable(
-        "The request exceeds $limit bytes (URL and body) and has no argument with several " *
-        "values that the package can split, for example because the filter is one long `IN` " *
-        "clause. Narrow the query, simplify the filter, or split the call."))
+    throw(
+        Unchunkable(
+            "The request exceeds $limit bytes (URL and body) and has no argument with several " *
+                "values that the package can split, for example because the filter is one long `IN` " *
+                "clause. Narrow the query, simplify the filter, or split the call."
+        )
+    )
 end
 
 """
@@ -233,11 +245,16 @@ and has `max_chunks=1` is a plan of one request, `args` unchanged.
 Throws [`Unchunkable`](@ref) when even one value per chunk is too large, or when the
 query is too large and has nothing to split, and an `ArgumentError` for `max_chunks < 1`.
 """
-function plan_chunks(args::AbstractVector{<:Pair}, size_of; limit::Integer=URL_BYTE_LIMIT,
-                     max_chunks::Integer=1)
-    max_chunks >= 1 || throw(ArgumentError(
-        "max_chunks must be >= 1 (1 disables extra fan-out); got $max_chunks."))
-    own = Pair{String,Any}[String(k) => v for (k, v) in args]
+function plan_chunks(
+        args::AbstractVector{<:Pair}, size_of; limit::Integer = URL_BYTE_LIMIT,
+        max_chunks::Integer = 1
+    )
+    max_chunks >= 1 || throw(
+        ArgumentError(
+            "max_chunks must be >= 1 (1 disables extra fan-out); got $max_chunks."
+        )
+    )
+    own = Pair{String, Any}[String(k) => v for (k, v) in args]
     axes = _extract_axes(own)
     if isempty(axes)
         _check_unsplittable(own, size_of, limit)
@@ -253,8 +270,8 @@ end
 
 # A split of a query that already is a list of requests: any one over `limit` is split
 # further, the rest are sent as they are. Returns the arguments of every request.
-function _fit_requests(requests, size_of; limit::Integer=URL_BYTE_LIMIT)
-    out = Vector{Vector{Pair{String,Any}}}()
+function _fit_requests(requests, size_of; limit::Integer = URL_BYTE_LIMIT)
+    out = Vector{Vector{Pair{String, Any}}}()
     for args in requests
         append!(out, collect(plan_chunks(args, size_of; limit)))
     end

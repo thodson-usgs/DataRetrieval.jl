@@ -20,9 +20,9 @@
 # API is returned until its file is next written.
 
 import .._key_for, .._combine_chunk_metadata, .._sort_rows, .._sort_order,
-       .._shape_geometry, .._with_crs,
-       ..OgcResultMode, ..Gate, ..with_gate, ..run_together!, .._finalized, ..with_progress,
-       ..completed_chunks, ..partial_results
+    .._shape_geometry, .._with_crs,
+    ..OgcResultMode, ..Gate, ..with_gate, ..run_together!, .._finalized, ..with_progress,
+    ..completed_chunks, ..partial_results
 import DataFrames: AbstractDataFrame, Not
 
 # ── The merge ────────────────────────────────────────────────────────────────
@@ -32,14 +32,14 @@ import DataFrames: AbstractDataFrame, Not
 function _within(api::DataFrame, q::BulkQuery)
     (nrow(api) == 0 || q.start === q.stop === nothing) && return api
     inside(t) = !ismissing(t) && (q.start === nothing || t >= q.start) &&
-                (q.stop === nothing || t <= q.stop)
+        (q.stop === nothing || t <= q.stop)
     return api[map(inside, api.time), :]
 end
 
 # The series with a row at each time in `rows`, to find a record by `(time, series)`. The time
 # is looked up first because most rows of a file match none.
 function _record_index(rows::AbstractDataFrame)
-    index = Dict{Any,Set{String}}()
+    index = Dict{Any, Set{String}}()
     for (time, series) in zip(rows.time, rows.time_series_id)
         (ismissing(time) || ismissing(series)) || push!(get!(Set{String}, index, time), series)
     end
@@ -61,7 +61,7 @@ function _mark_overlap!(keep_new, new::_FileRead, keep_old, old::_FileRead)
     from, to = new.contents.stats.first, old.contents.stats.last
     from <= to || return nothing
     a, b = new.contents.rows, old.contents.rows
-    held = Dict{Any,Int}()
+    held = Dict{Any, Int}()
     for i in findall(t -> !ismissing(t) && t >= from, b.time)
         held[(b.time[i], b.time_series_id[i])] = i
     end
@@ -78,10 +78,16 @@ end
 # record once.
 function _unrevised(files::Vector{_FileRead}, api::DataFrame)
     index = _record_index(api)
-    keeps = [_mark_revised!(trues(nrow(f.contents.rows)), f.contents.rows.time,
-                            f.contents.rows.time_series_id, index) for f in files]
-    current = Dict(f.file.monitoring_location_id => k
-                   for (k, f) in enumerate(files) if f.file.asset == "current")
+    keeps = [
+        _mark_revised!(
+            trues(nrow(f.contents.rows)), f.contents.rows.time,
+            f.contents.rows.time_series_id, index
+        ) for f in files
+    ]
+    current = Dict(
+        f.file.monitoring_location_id => k
+            for (k, f) in enumerate(files) if f.file.asset == "current"
+    )
     for (j, old) in enumerate(files)
         old.file.asset == "historical" || continue
         k = get(current, old.file.monitoring_location_id, 0)
@@ -93,13 +99,17 @@ end
 # Each location's geometry in the form the API functions return, from its catalog item. The
 # catalog rounds coordinates to 9 decimal places, under a millimeter from the API's.
 function _catalog_geometry(items, mode::OgcResultMode)
-    points = DataFrame(location=String[_item_location(item) for item in items],
-                       geometry=Any[something(get(item, "geometry", nothing), missing)
-                                    for item in items])
-    (mode.include_geometry && nrow(points) > 0) || return Dict{String,Any}()
+    points = DataFrame(
+        location = String[_item_location(item) for item in items],
+        geometry = Any[
+            something(get(item, "geometry", nothing), missing)
+                for item in items
+        ]
+    )
+    (mode.include_geometry && nrow(points) > 0) || return Dict{String, Any}()
     shaped = _shape_geometry(points, mode)
-    "geometry" in names(shaped) || return Dict{String,Any}()
-    return Dict{String,Any}(zip(shaped.location, shaped.geometry))
+    "geometry" in names(shaped) || return Dict{String, Any}()
+    return Dict{String, Any}(zip(shaped.location, shaped.geometry))
 end
 
 """
@@ -113,13 +123,13 @@ geometry of the file rows. `reads` is emptied: the files can hold most of the me
 each of their columns is released once it is merged.
 """
 function _merge_bulk!(q::BulkQuery, reads::Vector{_FileRead}, api::DataFrame, items)
-    mode = _result_mode(spatial=true, skip_geometry=q.skip_geometry)
+    mode = _result_mode(spatial = true, skip_geometry = q.skip_geometry)
     api = _within(api, q)
     files = filter(r -> r.contents !== nothing && nrow(r.contents.rows) > 0, reads)
     keeps = push!(_unrevised(files, api), trues(nrow(api)))
     geometry = _catalog_geometry(items, mode)
     parts = DataFrame[_with_geometry(f, geometry, mode) for f in files]
-    push!(parts, copy(api; copycols=false))
+    push!(parts, copy(api; copycols = false))
     empty!(reads); empty!(files)
     for (part, keep) in zip(parts, keeps), (column, accepted) in q.revisable
         keep .&= in.(part[!, column], Ref(Set(accepted)))
@@ -130,7 +140,7 @@ end
 
 # The rows of a file, with its location's geometry when the query asks for one.
 function _with_geometry(read::_FileRead, geometry, mode::OgcResultMode)
-    rows = copy(read.contents.rows; copycols=false)
+    rows = copy(read.contents.rows; copycols = false)
     mode.include_geometry || return rows
     point = get(geometry, read.file.monitoring_location_id, missing)
     rows[!, "geometry"] = fill!(Vector{Any}(undef, nrow(rows)), point)
@@ -149,8 +159,12 @@ function _join_rows!(parts::Vector{DataFrame}, keeps, columns)
         filled = filter(!isempty, pieces)
         return isempty(filled) ? last(pieces) : reduce(vcat, filled)
     end
-    order = _sort_order(DataFrame([n => column(n) for n in OGC_COLUMNS.sort_cols if n in columns];
-                                  copycols=false), OGC_COLUMNS)
+    order = _sort_order(
+        DataFrame(
+            [n => column(n) for n in OGC_COLUMNS.sort_cols if n in columns];
+            copycols = false
+        ), OGC_COLUMNS
+    )
     merged = DataFrame()
     for name in columns
         merged[!, name] = column(name)[something(order, :)]
@@ -199,10 +213,10 @@ mutable struct BulkCall
     # still reaches it.
     const base::String
     # `nothing` until the catalog search ends, when an argument such as `state` selects them.
-    locations::Union{Nothing,Vector{String}}
-    first_records::Union{Nothing,FanOut}
+    locations::Union{Nothing, Vector{String}}
+    first_records::Union{Nothing, FanOut}
     # The change query, once the first records are known, and whether its second round is in it.
-    changes::Union{Nothing,FanOut}
+    changes::Union{Nothing, FanOut}
     complete::Bool
 end
 
@@ -212,9 +226,11 @@ function BulkCall(q::BulkQuery)
         _require_locations(items, condition, q.collection)
         return items, metadata
     end
-    catalog = _catalog_call(q.collection; (Symbol(k) => v for (k, v) in q.selected_by)...,
-                            monitoring_location_id=isempty(q.locations) ? nothing : q.locations,
-                            q.ssl_check, finalize, wrap_fetch=fetch -> _with_remedy(fetch, _api_remedy(q)))
+    catalog = _catalog_call(
+        q.collection; (Symbol(k) => v for (k, v) in q.selected_by)...,
+        monitoring_location_id = isempty(q.locations) ? nothing : q.locations,
+        q.ssl_check, finalize, wrap_fetch = fetch -> _with_remedy(fetch, _api_remedy(q))
+    )
     call = BulkCall(q, catalog, _bulk_file_fanout(q), _ogc_api_url(), nothing, nothing, nothing, false)
     _by_location(q) || _plan!(call, q.locations, _guessed_files(q))
     return call
@@ -238,16 +254,18 @@ completed_chunks(call::BulkCall) = sum(completed_chunks, _parts(call))
 partial_results(call::BulkCall) =
     Any[(r.contents.rows, r.metadata) for r in partial_results(call.files) if r.contents !== nothing]
 
-function resume!(call::BulkCall; gate::Union{Nothing,Gate}=nothing)
+function resume!(call::BulkCall; gate::Union{Nothing, Gate} = nothing)
     gate === nothing || return with_gate(() -> resume!(call), gate)
-    with_progress(_ -> _run_bulk!(call); service="bulk $(call.query.collection)",
-                  target_url=call.catalog.canonical_url)
+    return with_progress(
+        _ -> _run_bulk!(call); service = "bulk $(call.query.collection)",
+        target_url = call.catalog.canonical_url
+    )
 end
 
 # Every step can run again: a part sends only what it has not finished.
 function _run_bulk!(call::BulkCall)
-    run!(parts...) = run_together!(parts...; whole=call)
-    result(part) = _finalized(part; whole=call)
+    run!(parts...) = run_together!(parts...; whole = call)
+    result(part) = _finalized(part; whole = call)
     q = call.query
     if call.locations === nothing
         run!(call.catalog)
@@ -255,7 +273,7 @@ function _run_bulk!(call::BulkCall)
         _plan!(call, unique(_item_location.(items)), _listed_files(q, items))
     end
     request = _request_builder(q.collection, _OUTPUT_ID_BY_COLLECTION[q.collection]; call.base)
-    starts, others = Dict{String,DateTime}(), Metadata[]
+    starts, others = Dict{String, DateTime}(), Metadata[]
     if call.first_records !== nothing
         run!(call.catalog, call.first_records)
         series, meta = result(call.first_records)
@@ -290,16 +308,20 @@ function _run_bulk!(call::BulkCall)
     # Nothing after this sends a request, so nothing can interrupt it. Let the merge release
     # the files' rows as it goes.
     empty!(call.files.completed)
-    return _annotated(_merge_bulk!(q, reads, api, items), _bulk_metadata(searched, others, changes),
-                      OGC_COLUMNS.unit_cols)
+    return _annotated(
+        _merge_bulk!(q, reads, api, items), _bulk_metadata(searched, others, changes),
+        OGC_COLUMNS.unit_cols
+    )
 end
 
 # The requests for what the first round left out, once the files are read.
 function _second_round(q::BulkQuery, locations, complete, starts)
     cutoffs = _cutoffs(complete)
     older = filter(p -> last(p) < _changes_guess(q), cutoffs)
-    return _change_requests(q, older, starts; gaps=_gaps(complete),
-                            without_file=[id for id in locations if !haskey(cutoffs, id)])
+    return _change_requests(
+        q, older, starts; gaps = _gaps(complete),
+        without_file = [id for id in locations if !haskey(cutoffs, id)]
+    )
 end
 
 # ── The functions ────────────────────────────────────────────────────────────
@@ -404,17 +426,25 @@ df, meta = WaterData.bulk_daily(monitoring_location_id=["USGS-01646500", "USGS-0
 # Extended help
 $_BULK_NOTES
 """
-function bulk_daily(; monitoring_location_id=nothing, agency_code=nothing, state=nothing,
-                    state_code=nothing, state_name=nothing, county_code=nothing,
-                    county_name=nothing, site_type_code=nothing, site_type=nothing,
-                    hydrologic_unit_code=nothing, parameter_code=nothing,
-                    statistic_id=nothing, time_series_id=nothing, unit_of_measure=nothing,
-                    approval_status=nothing, time=nothing, skip_geometry::Bool=false,
-                    ssl_check::Bool=true)
-    return resume!(BulkCall(BulkQuery("daily", monitoring_location_id;
-        agency_code, state, state_code, state_name, county_code, county_name, site_type_code,
-        site_type, hydrologic_unit_code, parameter_code, statistic_id, time_series_id,
-        unit_of_measure, approval_status, time, skip_geometry, ssl_check)))
+function bulk_daily(;
+        monitoring_location_id = nothing, agency_code = nothing, state = nothing,
+        state_code = nothing, state_name = nothing, county_code = nothing,
+        county_name = nothing, site_type_code = nothing, site_type = nothing,
+        hydrologic_unit_code = nothing, parameter_code = nothing,
+        statistic_id = nothing, time_series_id = nothing, unit_of_measure = nothing,
+        approval_status = nothing, time = nothing, skip_geometry::Bool = false,
+        ssl_check::Bool = true
+    )
+    return resume!(
+        BulkCall(
+            BulkQuery(
+                "daily", monitoring_location_id;
+                agency_code, state, state_code, state_name, county_code, county_name, site_type_code,
+                site_type, hydrologic_unit_code, parameter_code, statistic_id, time_series_id,
+                unit_of_measure, approval_status, time, skip_geometry, ssl_check
+            )
+        )
+    )
 end
 
 """
@@ -466,15 +496,23 @@ long record at many locations can use much of a key's hourly quota.
 
 $_BULK_NOTES
 """
-function bulk_continuous(; monitoring_location_id=nothing, agency_code=nothing, state=nothing,
-                         state_code=nothing, state_name=nothing, county_code=nothing,
-                         county_name=nothing, site_type_code=nothing, site_type=nothing,
-                         hydrologic_unit_code=nothing, parameter_code=nothing,
-                         statistic_id=nothing, time_series_id=nothing, unit_of_measure=nothing,
-                         approval_status=nothing, method_category=nothing, time=nothing,
-                         skip_geometry::Bool=false, ssl_check::Bool=true)
-    return resume!(BulkCall(BulkQuery("continuous", monitoring_location_id;
-        agency_code, state, state_code, state_name, county_code, county_name, site_type_code,
-        site_type, hydrologic_unit_code, parameter_code, statistic_id, time_series_id,
-        unit_of_measure, approval_status, method_category, time, skip_geometry, ssl_check)))
+function bulk_continuous(;
+        monitoring_location_id = nothing, agency_code = nothing, state = nothing,
+        state_code = nothing, state_name = nothing, county_code = nothing,
+        county_name = nothing, site_type_code = nothing, site_type = nothing,
+        hydrologic_unit_code = nothing, parameter_code = nothing,
+        statistic_id = nothing, time_series_id = nothing, unit_of_measure = nothing,
+        approval_status = nothing, method_category = nothing, time = nothing,
+        skip_geometry::Bool = false, ssl_check::Bool = true
+    )
+    return resume!(
+        BulkCall(
+            BulkQuery(
+                "continuous", monitoring_location_id;
+                agency_code, state, state_code, state_name, county_code, county_name, site_type_code,
+                site_type, hydrologic_unit_code, parameter_code, statistic_id, time_series_id,
+                unit_of_measure, approval_status, method_category, time, skip_geometry, ssl_check
+            )
+        )
+    )
 end

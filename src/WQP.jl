@@ -32,13 +32,13 @@ import .._custom_get as _transport_get
 import ..@_public
 
 @_public data, results, sites, organizations, projects, activities, detection_limits,
-         habitat_metrics, project_weights, activity_metrics, url
+    habitat_metrics, project_weights, activity_metrics, url
 
-_custom_get(url; kwargs...) = _transport_get(url; adapter=:wqp, kwargs...)
+_custom_get(url; kwargs...) = _transport_get(url; adapter = :wqp, kwargs...)
 
 # The service root, which a `with_config` block may redirect (`Configuration(:wqp; base_url=...)`).
 # The portal serves both interfaces from one root, so one value moves both.
-_root() = _base_url(; adapter=:wqp, default="https://www.waterqualitydata.us")
+_root() = _base_url(; adapter = :wqp, default = "https://www.waterqualitydata.us")
 
 # The services each interface offers, in the order the portal documents them.
 const _LEGACY_SERVICES = [
@@ -60,9 +60,9 @@ const _RESULT_PROFILES_WQX3 = ["basicPhysChem", "fullPhysChem", "narrow"]
 const _RESULT_PROFILES_LEGACY = ["biological", "narrowResult", "resultPhysChem"]
 const _ACTIVITY_PROFILES_LEGACY = ["activity", "activityAll"]
 const _PROFILE_RULES = Dict(
-    ("Result", true) => (valid=_RESULT_PROFILES_LEGACY, default=nothing),
-    ("Result", false) => (valid=_RESULT_PROFILES_WQX3, default="fullPhysChem"),
-    ("Activity", true) => (valid=_ACTIVITY_PROFILES_LEGACY, default=nothing),
+    ("Result", true) => (valid = _RESULT_PROFILES_LEGACY, default = nothing),
+    ("Result", false) => (valid = _RESULT_PROFILES_WQX3, default = "fullPhysChem"),
+    ("Activity", true) => (valid = _ACTIVITY_PROFILES_LEGACY, default = nothing),
 )
 
 """
@@ -80,15 +80,15 @@ use of each interface in a session logs a warning about it.
 WQP.url("Station")    # "https://www.waterqualitydata.us/data/Station/search?"
 ```
 """
-function url(service; legacy=true)
+function url(service; legacy = true)
     svc = String(service)
     if legacy
-        _require_one_of(svc, _LEGACY_SERVICES; name="service", context="Legacy")
+        _require_one_of(svc, _LEGACY_SERVICES; name = "service", context = "Legacy")
         _warn_legacy_once!(svc)
         return string(_root(), "/data/", svc, "/search?")
     end
     if svc ∉ _WQX3_SERVICES
-        svc in _LEGACY_SERVICES || _require_one_of(svc, _WQX3_SERVICES; name="service", context="WQX3.0")
+        svc in _LEGACY_SERVICES || _require_one_of(svc, _WQX3_SERVICES; name = "service", context = "WQX3.0")
         @warn "WQX3.0 profile not available for service '$svc'; using the legacy profile."
         return string(_root(), "/data/", svc, "/search?")
     end
@@ -141,8 +141,8 @@ The arguments are sent as given, except that:
 A query that the portal refuses throws a
 [`DataRetrievalError`](@ref DataRetrieval.DataRetrievalError) with the portal's reason.
 """
-function data(service; legacy=true, ssl_check=true, kwargs...)
-    return _generic_call(service, kwargs; legacy=legacy, ssl_check=ssl_check)
+function data(service; legacy = true, ssl_check = true, kwargs...)
+    return _generic_call(service, kwargs; legacy = legacy, ssl_check = ssl_check)
 end
 
 """
@@ -163,8 +163,8 @@ df, meta = WQP.results(siteid="USGS-05427718", characteristicName="Temperature, 
 df, meta = WQP.results(legacy=false, siteid="UTAHDWQ_WQX-4993795", dataProfile="narrow")
 ```
 """
-results(; legacy=true, ssl_check=true, kwargs...) =
-    data("Result"; legacy=legacy, ssl_check=ssl_check, kwargs...)
+results(; legacy = true, ssl_check = true, kwargs...) =
+    data("Result"; legacy = legacy, ssl_check = ssl_check, kwargs...)
 
 """
     sites(; legacy=true, ssl_check=true, kwargs...) -> (DataFrame, Metadata)
@@ -178,8 +178,8 @@ The keyword arguments are the portal's query parameters; see [`data`](@ref).
 df, meta = WQP.sites(siteid="USGS-05427718")
 ```
 """
-sites(; legacy=true, ssl_check=true, kwargs...) =
-    data("Station"; legacy=legacy, ssl_check=ssl_check, kwargs...)
+sites(; legacy = true, ssl_check = true, kwargs...) =
+    data("Station"; legacy = legacy, ssl_check = ssl_check, kwargs...)
 
 """
     organizations(; legacy=true, ssl_check=true, kwargs...) -> (DataFrame, Metadata)
@@ -193,8 +193,8 @@ The keyword arguments are the portal's query parameters; see [`data`](@ref).
 df, meta = WQP.organizations(siteid="USGS-05427718")
 ```
 """
-organizations(; legacy=true, ssl_check=true, kwargs...) =
-    data("Organization"; legacy=legacy, ssl_check=ssl_check, kwargs...)
+organizations(; legacy = true, ssl_check = true, kwargs...) =
+    data("Organization"; legacy = legacy, ssl_check = ssl_check, kwargs...)
 
 """
     projects(; legacy=true, ssl_check=true, kwargs...) -> (DataFrame, Metadata)
@@ -208,8 +208,8 @@ The keyword arguments are the portal's query parameters; see [`data`](@ref).
 df, meta = WQP.projects(organization="NARS_WQX", project="NARS_WSA2006")
 ```
 """
-projects(; legacy=true, ssl_check=true, kwargs...) =
-    data("Project"; legacy=legacy, ssl_check=ssl_check, kwargs...)
+projects(; legacy = true, ssl_check = true, kwargs...) =
+    data("Project"; legacy = legacy, ssl_check = ssl_check, kwargs...)
 
 """
     activities(; legacy=true, ssl_check=true, kwargs...) -> (DataFrame, Metadata)
@@ -225,8 +225,8 @@ df, meta = WQP.activities(siteid="USGS-05427718", startDateLo="01-01-2020",
                           startDateHi="12-31-2020")
 ```
 """
-activities(; legacy=true, ssl_check=true, kwargs...) =
-    data("Activity"; legacy=legacy, ssl_check=ssl_check, kwargs...)
+activities(; legacy = true, ssl_check = true, kwargs...) =
+    data("Activity"; legacy = legacy, ssl_check = ssl_check, kwargs...)
 
 """
     detection_limits(; legacy=true, ssl_check=true, kwargs...) -> (DataFrame, Metadata)
@@ -242,8 +242,8 @@ df, meta = WQP.detection_limits(siteid="USGS-01594440", startDateLo="01-01-2020"
                                 startDateHi="12-31-2020")
 ```
 """
-detection_limits(; legacy=true, ssl_check=true, kwargs...) =
-    data("ResultDetectionQuantitationLimit"; legacy=legacy, ssl_check=ssl_check, kwargs...)
+detection_limits(; legacy = true, ssl_check = true, kwargs...) =
+    data("ResultDetectionQuantitationLimit"; legacy = legacy, ssl_check = ssl_check, kwargs...)
 
 """
     habitat_metrics(; legacy=true, ssl_check=true, kwargs...) -> (DataFrame, Metadata)
@@ -257,8 +257,8 @@ The keyword arguments are the portal's query parameters; see [`data`](@ref).
 df, meta = WQP.habitat_metrics(siteid="NARS_WQX-FW08RND9033")
 ```
 """
-habitat_metrics(; legacy=true, ssl_check=true, kwargs...) =
-    data("BiologicalMetric"; legacy=legacy, ssl_check=ssl_check, kwargs...)
+habitat_metrics(; legacy = true, ssl_check = true, kwargs...) =
+    data("BiologicalMetric"; legacy = legacy, ssl_check = ssl_check, kwargs...)
 
 """
     project_weights(; legacy=true, ssl_check=true, kwargs...) -> (DataFrame, Metadata)
@@ -273,8 +273,8 @@ The keyword arguments are the portal's query parameters; see [`data`](@ref).
 df, meta = WQP.project_weights(siteid="NARS_WQX-WCAP99-0658", project="NARS_WSA2006")
 ```
 """
-project_weights(; legacy=true, ssl_check=true, kwargs...) =
-    data("ProjectMonitoringLocationWeighting"; legacy=legacy, ssl_check=ssl_check, kwargs...)
+project_weights(; legacy = true, ssl_check = true, kwargs...) =
+    data("ProjectMonitoringLocationWeighting"; legacy = legacy, ssl_check = ssl_check, kwargs...)
 
 """
     activity_metrics(; legacy=true, ssl_check=true, kwargs...) -> (DataFrame, Metadata)
@@ -288,8 +288,8 @@ The keyword arguments are the portal's query parameters; see [`data`](@ref).
 df, meta = WQP.activity_metrics(siteid="NARS_WQX-WCAP99-0658")
 ```
 """
-activity_metrics(; legacy=true, ssl_check=true, kwargs...) =
-    data("ActivityMetric"; legacy=legacy, ssl_check=ssl_check, kwargs...)
+activity_metrics(; legacy = true, ssl_check = true, kwargs...) =
+    data("ActivityMetric"; legacy = legacy, ssl_check = ssl_check, kwargs...)
 
 # ---------------------------------------------------------------------------
 # Internal helpers
@@ -303,7 +303,7 @@ const _ALIASES = (
 )
 
 # Whether `v` is several values.
-_is_wqp_list(v) = v isa Union{AbstractVector,Tuple,AbstractSet,AbstractRange,Base.Generator}
+_is_wqp_list(v) = v isa Union{AbstractVector, Tuple, AbstractSet, AbstractRange, Base.Generator}
 
 # One value as the portal spells it: `yes`/`no` for a Boolean (the legacy interface
 # rejects `true`/`false`), `string` for anything else.
@@ -321,7 +321,7 @@ range or generator becomes a vector, and a `bBox` vector becomes one value joine
 the only form that either interface accepts. A `nothing` value is dropped.
 """
 function _check_kwargs(params)
-    pairs = Pair{String,Any}[String(k) => v for (k, v) in params if v !== nothing]
+    pairs = Pair{String, Any}[String(k) => v for (k, v) in params if v !== nothing]
     _refuse_credential_keywords(first.(pairs))
     for (old, new) in _ALIASES
         i = _wqp_key(pairs, old)
@@ -333,14 +333,20 @@ function _check_kwargs(params)
         push!(pairs, "mimeType" => "csv")
     else
         mime = lowercase(string(last(pairs[i])))
-        mime == "geojson" && throw(ArgumentError(
-            "GeoJSON is not supported by this package. Pass mimeType=\"csv\" (the default). " *
-            "Coordinates are not in the default Result profile: get them from WQP.sites " *
-            "(LatitudeMeasure, LongitudeMeasure) or pass legacy=false, whose WQX3.0 " *
-            "profiles include Location_Latitude and Location_Longitude."))
-        mime == "csv" || throw(ArgumentError(
-            "Invalid mimeType: $(repr(last(pairs[i]))). Pass mimeType=\"csv\", or omit it: " *
-            "csv is the only format this package parses."))
+        mime == "geojson" && throw(
+            ArgumentError(
+                "GeoJSON is not supported by this package. Pass mimeType=\"csv\" (the default). " *
+                    "Coordinates are not in the default Result profile: get them from WQP.sites " *
+                    "(LatitudeMeasure, LongitudeMeasure) or pass legacy=false, whose WQX3.0 " *
+                    "profiles include Location_Latitude and Location_Longitude."
+            )
+        )
+        mime == "csv" || throw(
+            ArgumentError(
+                "Invalid mimeType: $(repr(last(pairs[i]))). Pass mimeType=\"csv\", or omit it: " *
+                    "csv is the only format this package parses."
+            )
+        )
         pairs[i] = "mimeType" => "csv"
     end
 
@@ -348,9 +354,12 @@ function _check_kwargs(params)
     j = _wqp_key(pairs, "zip")
     if j !== nothing
         flag = last(pairs[j])
-        (flag === true || lowercase(string(flag)) == "yes") && throw(ArgumentError(
-            "zip=$(repr(flag)) requests a zip archive, which this package cannot parse. " *
-            "Omit zip, or pass zip=\"no\", to receive the CSV."))
+        (flag === true || lowercase(string(flag)) == "yes") && throw(
+            ArgumentError(
+                "zip=$(repr(flag)) requests a zip archive, which this package cannot parse. " *
+                    "Omit zip, or pass zip=\"no\", to receive the CSV."
+            )
+        )
     end
 
     for (k, (name, v)) in enumerate(pairs)
@@ -372,23 +381,28 @@ function _resolve_profile!(pairs, service, legacy)
         return pairs
     end
     profile = last(pairs[i])
-    rule === nothing && throw(ArgumentError(
-        "The $service service does not accept a dataProfile parameter. " *
-        "Remove dataProfile=$(repr(profile)) from the call."))
-    _require_one_of(profile, rule.valid; name="dataProfile",
-                    context="$(legacy ? "legacy" : "WQX3.0") $service service")
+    rule === nothing && throw(
+        ArgumentError(
+            "The $service service does not accept a dataProfile parameter. " *
+                "Remove dataProfile=$(repr(profile)) from the call."
+        )
+    )
+    _require_one_of(
+        profile, rule.valid; name = "dataProfile",
+        context = "$(legacy ? "legacy" : "WQX3.0") $service service"
+    )
     return pairs
 end
 
 # The query as sent: a vector is one value joined with `delimiter`, or one pair per value
 # when `delimiter` is `nothing` (WQX3.0 rejects `;`).
 function _wqp_query(pairs, delimiter)
-    out = Pair{String,String}[]
+    out = Pair{String, String}[]
     for (key, v) in pairs
         if v isa AbstractVector
             values = _wqp_value.(v)
             delimiter === nothing ? append!(out, (key => x for x in values)) :
-                                    push!(out, key => join(values, delimiter))
+                push!(out, key => join(values, delimiter))
         else
             push!(out, key => _wqp_value(v))
         end
@@ -408,22 +422,24 @@ function _error_detail(headers, body::AbstractVector{UInt8})
     isempty(reasons) || return join(reasons, "; ")
     type = something(_header(headers, "Content-Type"), "")
     startswith(lowercase(type), "text/plain") || return nothing
-    first_line = rstrip(first(split(strip(String(copy(body))), '\n'; limit=2)))
+    first_line = rstrip(first(split(strip(String(copy(body))), '\n'; limit = 2)))
     return isempty(first_line) ? nothing : String(first_line)
 end
 
-function _generic_call(service, query_params; legacy=true, ssl_check=true)
+function _generic_call(service, query_params; legacy = true, ssl_check = true)
     svc = String(service)
     pairs = _check_kwargs(query_params)
     _resolve_profile!(pairs, svc, legacy)
 
-    request_url = url(svc; legacy=legacy)
+    request_url = url(svc; legacy = legacy)
     # WQX3.0 repeats a key per value; only the legacy interface joins with `;`.
     wqx3 = !legacy && svc in _WQX3_SERVICES
     query = _wqp_query(pairs, wqx3 ? nothing : ";")
     # WQP answers a rejected query with a 500, so only gateway statuses are re-sent.
-    reply = _custom_get(request_url; query_params=query, ssl_check=ssl_check,
-                        retry_statuses=_GATEWAY_STATUSES, detail_from=_error_detail)
+    reply = _custom_get(
+        request_url; query_params = query, ssl_check = ssl_check,
+        retry_statuses = _GATEWAY_STATUSES, detail_from = _error_detail
+    )
 
     df = _read_code_csv(reply.body)
     svc == "Result" && (df = _attach_datetime_columns(df))
@@ -438,13 +454,13 @@ function _warn_legacy_once!(service)
     LEGACY_WARNING_SHOWN[] = true
     # `legacy=false` is advice only where a WQX3.0 profile exists.
     advice = service in _WQX3_SERVICES ? " Use `legacy=false` for the WQX3.0 profile." :
-                                         " This service has no WQX3.0 profile."
+        " This service has no WQX3.0 profile."
     @warn string("WQP legacy format: USGS data in it have not been updated since March 2024.", advice)
     return nothing
 end
 
 function _warn_wqx3_once!()
-    if !WQX3_WARNING_SHOWN[]
+    return if !WQX3_WARNING_SHOWN[]
         @warn "WQX3.0 support is experimental and queries may be slow or intermittent."
         WQX3_WARNING_SHOWN[] = true
     end

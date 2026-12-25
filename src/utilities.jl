@@ -8,7 +8,7 @@ macro _public(names)
     return esc(Expr(:public, (names isa Symbol ? (names,) : names.args)...))
 end
 
-const _USGS_API_TOKEN_OVERRIDE = Ref{Union{Nothing,String}}(nothing)
+const _USGS_API_TOKEN_OVERRIDE = Ref{Union{Nothing, String}}(nothing)
 
 """
     set_token!(token::AbstractString)
@@ -43,12 +43,14 @@ const _USGS_API_TOKEN_HOST = "api.waterdata.usgs.gov"
 function _is_token_host(url)
     uri = HTTP.URI(url)
     return uri.scheme == "https" && lowercase(uri.host) == _USGS_API_TOKEN_HOST &&
-           uri.port in ("", "443")
+        uri.port in ("", "443")
 end
 
 # Identifies this package to every service, so USGS can attribute traffic by client.
-const _USER_AGENT = string("julia-dataretrieval/",
-                           something(pkgversion(@__MODULE__), "version-unknown"))
+const _USER_AGENT = string(
+    "julia-dataretrieval/",
+    something(pkgversion(@__MODULE__), "version-unknown")
+)
 
 # Path prefixes of the published files and their catalog on the token host. The service
 # counts requests per key, so these get their own key when one is set (`stac_api_key`),
@@ -81,7 +83,7 @@ _key_variables(url) = _is_stac_url(url) ?
 # False with no `api_key` (the no-key hint covers that), with a catalog key, and for any
 # other destination.
 _stac_key_would_help(url) = url !== nothing && _is_stac_url(url) &&
-                            _stac_api_key() === nothing && _api_key() !== nothing
+    _stac_api_key() === nothing && _api_key() !== nothing
 
 function _default_headers(url)
     headers = ["User-Agent" => _USER_AGENT]
@@ -117,23 +119,27 @@ const _RECEIVE_WINDOW = 16 * 1024^2
 
 # The client that keeps the connections of every request, made by the first of them. It shares
 # `HTTP.COOKIEJAR`, as a request without a client does; by default a client has its own jar.
-const _CLIENT = Ref{Union{Nothing,HTTP.Client}}(nothing)
+const _CLIENT = Ref{Union{Nothing, HTTP.Client}}(nothing)
 const _CLIENT_LOCK = ReentrantLock()
 
 _client() = lock(_CLIENT_LOCK) do
     if _CLIENT[] === nothing
-        settings = HTTP.HTTP2Settings(; initial_window_size=_RECEIVE_WINDOW,
-                                      connection_window_size=_RECEIVE_WINDOW)
-        _CLIENT[] = HTTP.Client(; http2_settings=settings, cookiejar=HTTP.COOKIEJAR)
+        settings = HTTP.HTTP2Settings(;
+            initial_window_size = _RECEIVE_WINDOW,
+            connection_window_size = _RECEIVE_WINDOW
+        )
+        _CLIENT[] = HTTP.Client(; http2_settings = settings, cookiejar = HTTP.COOKIEJAR)
     end
     return _CLIENT[]::HTTP.Client
 end
 
 # `HTTP.request` with that client. HTTP.jl makes its own for a request that does not verify
 # certificates.
-_send(args...; require_ssl_verification::Bool=true, kwargs...) =
-    HTTP.request(args...; kwargs..., require_ssl_verification,
-                 client=require_ssl_verification ? _client() : nothing)
+_send(args...; require_ssl_verification::Bool = true, kwargs...) =
+    HTTP.request(
+    args...; kwargs..., require_ssl_verification,
+    client = require_ssl_verification ? _client() : nothing
+)
 
 const _HANDLERS = _Handlers(_send, Base.sleep, _monotonic_seconds)
 
@@ -154,7 +160,7 @@ previous ones. A `nothing` argument leaves that handler as it is. The replacemen
 is visible to every task, including tasks started by `f`. Scopes may nest but
 must not overlap in time. Used by the tests and by precompile.jl only.
 """
-function _with_handlers(f; http=nothing, sleep=nothing, clock=nothing)
+function _with_handlers(f; http = nothing, sleep = nothing, clock = nothing)
     old_http = @atomic _HANDLERS.http
     old_sleep = @atomic _HANDLERS.sleep
     old_clock = @atomic _HANDLERS.clock
@@ -173,5 +179,5 @@ end
 # A query value as sent: a collection is joined with commas, anything else is
 # `string`ed (so `true` is `true` and `44.2` is `44.2`).
 function _query_value(v)
-    v isa AbstractVector ? join(string.(v), ",") : string(v)
+    return v isa AbstractVector ? join(string.(v), ",") : string(v)
 end

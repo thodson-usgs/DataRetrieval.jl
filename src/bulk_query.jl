@@ -15,7 +15,7 @@ Base.@kwdef struct _BulkLayout
     # The widest `time` the API accepts, in days. It answers a wider one, or one with an open
     # start, with HTTP 400, and without a `time` searches only the last year (measured
     # 2026-12-21).
-    max_days::Union{Nothing,Int}
+    max_days::Union{Nothing, Int}
     # Whether the change requests carry the query's `time`. Without it a daily change query is
     # faster and a continuous one far slower (measured 2026-11-24).
     bounds_changes::Bool
@@ -23,17 +23,22 @@ Base.@kwdef struct _BulkLayout
     revisable::Tuple{Vararg{Symbol}}
     # The statistic of the collection's series in `time-series-metadata`, for a collection
     # whose `time` can need more than one request.
-    metadata_statistic::Union{Nothing,String}
+    metadata_statistic::Union{Nothing, String}
 end
 
 const _BULK_LAYOUTS = Dict(
-    "daily" => _BulkLayout(dated=true, has_historical=false, max_days=nothing,
-                           bounds_changes=false, revisable=(:approval_status,),
-                           metadata_statistic=nothing),
-    "continuous" => _BulkLayout(dated=false, has_historical=true, max_days=1100,
-                                bounds_changes=true,
-                                revisable=(:approval_status, :method_category),
-                                metadata_statistic="00011"))
+    "daily" => _BulkLayout(
+        dated = true, has_historical = false, max_days = nothing,
+        bounds_changes = false, revisable = (:approval_status,),
+        metadata_statistic = nothing
+    ),
+    "continuous" => _BulkLayout(
+        dated = false, has_historical = true, max_days = 1100,
+        bounds_changes = true,
+        revisable = (:approval_status, :method_category),
+        metadata_statistic = "00011"
+    )
+)
 
 # The filters on columns that never change once a record is written.
 const _FIXED_FILTERS = (:parameter_code, :statistic_id, :time_series_id, :unit_of_measure)
@@ -60,40 +65,51 @@ struct BulkQuery
     collection::String
     layout::_BulkLayout
     locations::Vector{String}
-    selected_by::Vector{Pair{String,Any}}
-    fixed::Vector{Pair{String,Vector{String}}}
-    revisable::Vector{Pair{String,Vector{String}}}
+    selected_by::Vector{Pair{String, Any}}
+    fixed::Vector{Pair{String, Vector{String}}}
+    revisable::Vector{Pair{String, Vector{String}}}
     time::Any
-    start::Union{Nothing,DateTime}
-    stop::Union{Nothing,DateTime}
+    start::Union{Nothing, DateTime}
+    stop::Union{Nothing, DateTime}
     skip_geometry::Bool
     ssl_check::Bool
     now::DateTime
 end
 
-function BulkQuery(collection::AbstractString, monitoring_location_id; time=nothing,
-                   skip_geometry::Bool=false, ssl_check::Bool=true,
-                   now::DateTime=Dates.now(UTC), filters...)
+function BulkQuery(
+        collection::AbstractString, monitoring_location_id; time = nothing,
+        skip_geometry::Bool = false, ssl_check::Bool = true,
+        now::DateTime = Dates.now(UTC), filters...
+    )
     layout = _BULK_LAYOUTS[collection]
-    unknown = [k for (k, v) in filters if v !== nothing &&
-               !(k in _LOCATION_FILTERS || k in _FIXED_FILTERS || k in layout.revisable)]
-    isempty(unknown) || throw(ArgumentError(
-        "The published $collection files cannot be filtered by $(join(unknown, ", "))."))
+    unknown = [
+        k for (k, v) in filters if v !== nothing &&
+            !(k in _LOCATION_FILTERS || k in _FIXED_FILTERS || k in layout.revisable)
+    ]
+    isempty(unknown) || throw(
+        ArgumentError(
+            "The published $collection files cannot be filtered by $(join(unknown, ", "))."
+        )
+    )
     given(names) = _given_arguments([String(k) => get(filters, k, nothing) for k in names])
     selected_by = given(_LOCATION_FILTERS)
     # An empty vector of ids is refused, also beside another argument: ignoring it would read
     # every location that argument selects.
     ids = _catalog_ids(monitoring_location_id)
-    isempty(selected_by) && _require_argument("monitoring_location_id", ids;
-        context="because the files are published per location",
-        remedy="Pass one or more ids, e.g., monitoring_location_id=\"USGS-01646500\", or " *
-               "select locations with another argument, e.g., state=\"OH\".")
+    isempty(selected_by) && _require_argument(
+        "monitoring_location_id", ids;
+        context = "because the files are published per location",
+        remedy = "Pass one or more ids, e.g., monitoring_location_id=\"USGS-01646500\", or " *
+            "select locations with another argument, e.g., state=\"OH\"."
+    )
     fixed, revisable = given(_FIXED_FILTERS), given(layout.revisable)
     _refuse_comma_joined(["monitoring_location_id" => something(ids, String[]); fixed; revisable])
     start, stop = _bulk_bounds(time, layout.dated)
-    return BulkQuery(collection, layout, something(ids, String[]), selected_by, fixed, revisable,
-                     start === stop === nothing ? nothing : time, start, stop, skip_geometry,
-                     ssl_check, now)
+    return BulkQuery(
+        collection, layout, something(ids, String[]), selected_by, fixed, revisable,
+        start === stop === nothing ? nothing : time, start, stop, skip_geometry,
+        ssl_check, now
+    )
 end
 
 # Refuse one string of comma-joined values. The API splits it and the files are matched with
@@ -101,9 +117,12 @@ end
 # written.
 function _refuse_comma_joined(filters)
     for (name, values) in filters
-        length(values) == 1 && ',' in only(values) && throw(ArgumentError(
-            "$name=$(repr(only(values))) joins several values with commas. Pass a vector, e.g., " *
-            "$name=$(repr(String.(strip.(split(only(values), ',')))))."))
+        length(values) == 1 && ',' in only(values) && throw(
+            ArgumentError(
+                "$name=$(repr(only(values))) joins several values with commas. Pass a vector, e.g., " *
+                    "$name=$(repr(String.(strip.(split(only(values), ',')))))."
+            )
+        )
     end
     return nothing
 end
@@ -114,7 +133,7 @@ _by_location(q::BulkQuery) = !isempty(q.selected_by)
 # The bounds of `time`. A `DateTime` holds milliseconds, so a bound with microseconds is
 # moved inward. The daily API reads the UTC date of a bound, so a time of day is dropped.
 function _bulk_bounds(time, dated::Bool)
-    sides = _date_sides(time; name="time", durations=false)
+    sides = _date_sides(time; name = "time", durations = false)
     sides === nothing && return nothing, nothing
     function bound(side, div)
         _is_open_bound(side) && return nothing

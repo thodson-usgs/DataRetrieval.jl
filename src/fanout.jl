@@ -20,17 +20,17 @@ One `Gate` can be shared by several executors and fan-outs (pass it as `gate=`, 
 install it with `with_gate`), so that together they never exceed the cap.
 """
 struct Gate
-    limit::Union{Nothing,Int}
-    semaphore::Union{Nothing,Base.Semaphore}
+    limit::Union{Nothing, Int}
+    semaphore::Union{Nothing, Base.Semaphore}
 end
-function Gate(limit::Union{Nothing,Integer})
+function Gate(limit::Union{Nothing, Integer})
     limit === nothing && return Gate(nothing, nothing)
     limit >= 1 || throw(ArgumentError("a Gate's limit must be at least 1 (got $limit)."))
     return Gate(Int(limit), Base.Semaphore(Int(limit)))
 end
 
 # The gate for a service: its configured `concurrency`, or `default` when none is set.
-_configured_gate(; adapter=nothing, default::Union{Int,Nothing}=DEFAULT_CONCURRENCY) =
+_configured_gate(; adapter = nothing, default::Union{Int, Nothing} = DEFAULT_CONCURRENCY) =
     Gate(_concurrency(default; adapter))
 
 # Run `f()` holding one permit of `gate`.
@@ -44,7 +44,7 @@ function _gated(f, gate::Gate)
     end
 end
 
-const _GATE = ScopedValue{Union{Nothing,Gate}}(nothing)
+const _GATE = ScopedValue{Union{Nothing, Gate}}(nothing)
 
 """
     with_gate(f, gate::Gate)
@@ -76,7 +76,7 @@ mutable struct Executor
     tasks::Vector{Task}
     @atomic stopped::Bool
 end
-Executor(gate::Gate=Gate(nothing)) = Executor(gate, ReentrantLock(), Task[], false)
+Executor(gate::Gate = Gate(nothing)) = Executor(gate, ReentrantLock(), Task[], false)
 
 """
     submit!(ex::Executor, thunk) -> Task
@@ -121,10 +121,10 @@ Wait for every submitted thunk, including those submitted while waiting. An inte
 """
 function wait_all!(ex::Executor)
     waited = 0
-    try
+    return try
         while true
             batch = lock(ex.lock) do
-                ex.tasks[waited+1:end]
+                ex.tasks[(waited + 1):end]
             end
             isempty(batch) && return ex
             foreach(wait, batch)
@@ -220,8 +220,8 @@ isretryable(::FanOutInterrupted) = true
 # failure is never offered as resumable. One exception: a next-page URL that grew too
 # long (`URLTooLong` after the first page) is offered as resumable, so the chunks that
 # did finish are not lost with it.
-function _transient_cause(e; paged::Bool=false)
-    e isa PaginationError && return _transient_cause(e.cause; paged=true)
+function _transient_cause(e; paged::Bool = false)
+    e isa PaginationError && return _transient_cause(e.cause; paged = true)
     e isa TransientError && return e
     e isa ConnectionError && !e.permanent && return e
     paged && e isa URLTooLong && return e
@@ -231,25 +231,29 @@ end
 # The interruption for `cause`. Used by a fan-out, and by a `finalize` that sends requests
 # of its own: with `call=nothing` the call that runs it fills in the counts and `call` (see
 # `_finalized`).
-function _interruption(cause::Exception; completed::Integer=0, total::Integer=0,
-                       partial::Vector{Any}=Any[], call=nothing)
+function _interruption(
+        cause::Exception; completed::Integer = 0, total::Integer = 0,
+        partial::Vector{Any} = Any[], call = nothing
+    )
     where = "after $completed/$total chunks"
     if status_code(cause) == 429
         msg = "HTTP 429 $where. Wait for the rate-limit window to reset, then call " *
-              "resume!(e.call) to send only the unfinished chunks (or set a lower " *
-              "concurrency first)."
+            "resume!(e.call) to send only the unfinished chunks (or set a lower " *
+            "concurrency first)."
         return QuotaExhausted(msg, cause, completed, total, partial, call)
     end
     msg = "The service failed $where. Wait for it to recover, then call " *
-          "resume!(e.call) to send only the unfinished chunks."
+        "resume!(e.call) to send only the unfinished chunks."
     return ServiceInterrupted(msg, cause, completed, total, partial, call)
 end
 
 _message_of(e) = hasproperty(e, :message) ? string(e.message) : string(nameof(typeof(e)))
 
 function Base.showerror(io::IO, e::FanOutInterrupted)
-    print(io, nameof(typeof(e)), ": ", e.message, " Cause: ", nameof(typeof(e.cause)), ": ",
-          _message_of(e.cause))
+    print(
+        io, nameof(typeof(e)), ": ", e.message, " Cause: ", nameof(typeof(e.cause)), ": ",
+        _message_of(e.cause)
+    )
     return nothing
 end
 
@@ -283,26 +287,33 @@ struct FanOut
     items::Vector{Any}
     fetch::Any
     finalize::Any
-    adapter::Union{Nothing,Symbol}
-    service::Union{Nothing,String}
-    canonical_url::Union{Nothing,String}
-    max_rows::Union{Nothing,Int}
+    adapter::Union{Nothing, Symbol}
+    service::Union{Nothing, String}
+    canonical_url::Union{Nothing, String}
+    max_rows::Union{Nothing, Int}
     rows::Any
-    default_concurrency::Union{Nothing,Int}
-    completed::Dict{Int,Any}
+    default_concurrency::Union{Nothing, Int}
+    completed::Dict{Int, Any}
     lock::ReentrantLock
 end
 
-function FanOut(items, fetch; finalize=identity, adapter=nothing, service=nothing,
-                canonical_url=nothing, max_rows=nothing, rows=Returns(0),
-                default_concurrency::Union{Nothing,Int}=DEFAULT_CONCURRENCY)
-    max_rows === nothing || max_rows >= 1 || throw(ArgumentError(
-        "max_rows must be a positive integer (got $max_rows)."))
-    return FanOut(collect(Any, items), fetch, finalize, adapter,
-                  service === nothing ? nothing : String(service),
-                  canonical_url === nothing ? nothing : String(canonical_url),
-                  max_rows === nothing ? nothing : Int(max_rows), rows, default_concurrency,
-                  Dict{Int,Any}(), ReentrantLock())
+function FanOut(
+        items, fetch; finalize = identity, adapter = nothing, service = nothing,
+        canonical_url = nothing, max_rows = nothing, rows = Returns(0),
+        default_concurrency::Union{Nothing, Int} = DEFAULT_CONCURRENCY
+    )
+    max_rows === nothing || max_rows >= 1 || throw(
+        ArgumentError(
+            "max_rows must be a positive integer (got $max_rows)."
+        )
+    )
+    return FanOut(
+        collect(Any, items), fetch, finalize, adapter,
+        service === nothing ? nothing : String(service),
+        canonical_url === nothing ? nothing : String(canonical_url),
+        max_rows === nothing ? nothing : Int(max_rows), rows, default_concurrency,
+        Dict{Int, Any}(), ReentrantLock()
+    )
 end
 
 Base.length(call::FanOut) = length(call.items)
@@ -335,7 +346,7 @@ partial_results(call::FanOut) =
 # The smallest `k` for which chunks 1..k are all done and hold `max_rows` rows, or `nothing`.
 function _satisfied_prefix(call::FanOut)
     call.max_rows === nothing && return nothing
-    lock(call.lock) do
+    return lock(call.lock) do
         total = 0
         for i in 1:length(call.items)
             haskey(call.completed, i) || return nothing
@@ -367,9 +378,9 @@ catch e
 end
 ```
 """
-function resume!(call::FanOut; gate::Union{Nothing,Gate}=nothing)
-    with_progress(; service=call.service, target_url=call.canonical_url) do _
-        run_together!(call; whole=call, gate)
+function resume!(call::FanOut; gate::Union{Nothing, Gate} = nothing)
+    return with_progress(; service = call.service, target_url = call.canonical_url) do _
+        run_together!(call; whole = call, gate)
         return _finalized(call)
     end
 end
@@ -393,11 +404,13 @@ behind it that have not started are not sent. An interrupt (Ctrl-C) is rethrown 
 `partial_results` and `resume!`. The progress line counts its chunks, and a
 [`FanOutInterrupted`](@ref) describes it and resumes it.
 """
-function run_together!(calls::FanOut...; whole, gate::Union{Nothing,Gate}=nothing)
+function run_together!(calls::FanOut...; whole, gate::Union{Nothing, Gate} = nothing)
     call = first(calls)
-    with_progress(; service=call.service, target_url=call.canonical_url) do reporter
-        cap = @something(gate, _GATE[],
-                         _configured_gate(; adapter=call.adapter, default=call.default_concurrency))
+    with_progress(; service = call.service, target_url = call.canonical_url) do reporter
+        cap = @something(
+            gate, _GATE[],
+            _configured_gate(; adapter = call.adapter, default = call.default_concurrency)
+        )
         _run_chunks!(calls, whole, cap, reporter)
     end
     return nothing
@@ -406,7 +419,7 @@ end
 function _run_chunks!(calls, whole, gate::Gate, reporter::ProgressReporter)
     set_chunks!(reporter, length(whole), completed_chunks(whole))
     report() = start_chunk!(reporter, completed_chunks(whole))
-    ex, tasks = Executor(gate), Tuple{FanOut,Task}[]
+    ex, tasks = Executor(gate), Tuple{FanOut, Task}[]
     # The place, in order, of the first chunk whose failure a resume cannot fix.
     failed = Threads.Atomic{Int}(typemax(Int))
     for call in calls, (i, item) in enumerate(call.items)
@@ -445,7 +458,7 @@ end
 # ones that hold `max_rows` rows. An interruption that `finalize` throws without a call, for
 # a request it sends itself, is thrown as one of `whole`. One with a call is from a fan-out
 # inside `finalize` (the rating downloads), and resuming that call keeps its chunks.
-function _finalized(call::FanOut; whole=call)
+function _finalized(call::FanOut; whole = call)
     count = something(_satisfied_prefix(call), length(call))
     try
         return call.finalize(Any[call.completed[i] for i in 1:count])
@@ -456,8 +469,10 @@ function _finalized(call::FanOut; whole=call)
 end
 
 _interrupted(whole, cause) =
-    _interruption(cause; completed=completed_chunks(whole), total=length(whole),
-                  partial=partial_results(whole), call=whole)
+    _interruption(
+    cause; completed = completed_chunks(whole), total = length(whole),
+    partial = partial_results(whole), call = whole
+)
 
 # Precedence among failures, which are in call then chunk order: an interrupt, then a
 # failure that is not transient (a bug or a refusal, which a resume cannot fix), then the

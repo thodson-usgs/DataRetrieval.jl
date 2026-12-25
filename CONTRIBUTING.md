@@ -62,11 +62,13 @@ two differ.
 
 The `Checks` workflow reads the code without running the tests: JET looks for names and fields that do
 not exist, ExplicitImports for unused imports, and [typos](https://github.com/crate-ci/typos) for
-misspelled words. To run them:
+misspelled words, and [Runic](https://github.com/fredrikekre/Runic.jl) for code that is not formatted.
+To run them:
 
 ```sh
 julia .github/static.jl
 typos --config .github/typos.toml
+julia .github/format.jl            # formats the files; with --check, only reports
 ```
 
 A word that typos should accept goes in `.github/typos.toml`.

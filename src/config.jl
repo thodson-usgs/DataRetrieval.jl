@@ -38,8 +38,10 @@ import ScopedValues: ScopedValue, with
 const ADAPTERS = (:waterdata, :ngwmn, :nwdc, :wqp, :nldi, :streamstats)
 
 # The package-wide settings, in the order `show_configuration` reports them.
-const SETTINGS = (:api_key, :stac_api_key, :concurrency, :retries, :progress,
-                  :target_chunks, :stall_timeout)
+const SETTINGS = (
+    :api_key, :stac_api_key, :concurrency, :retries, :progress,
+    :target_chunks, :stall_timeout,
+)
 # The settings that hold a credential: never printed, and never scoped to a service.
 const KEY_SETTINGS = (:api_key, :stac_api_key)
 # Settings that name one service, so they have no package-wide value. The last two are here
@@ -56,9 +58,11 @@ const _ALL_SETTINGS = (SETTINGS..., ADAPTER_ONLY_SETTINGS...)
 # the caller's terminal, so neither is here. An adapter that makes one request per
 # call has nothing to fan out, so `concurrency` is not a setting for it.
 const _RETRYING = (:retries, :stall_timeout)
-const _ADAPTER_SETTINGS = Dict{Symbol,Tuple{Vararg{Symbol}}}(
-    :waterdata => (:concurrency, _RETRYING..., :target_chunks, :base_url, :api_version,
-                   :max_result_size, :auto_routing),
+const _ADAPTER_SETTINGS = Dict{Symbol, Tuple{Vararg{Symbol}}}(
+    :waterdata => (
+        :concurrency, _RETRYING..., :target_chunks, :base_url, :api_version,
+        :max_result_size, :auto_routing,
+    ),
     :ngwmn => (:concurrency, _RETRYING..., :target_chunks, :base_url),
     :nwdc => (:concurrency, _RETRYING..., :base_url),
     :wqp => (_RETRYING..., :base_url),
@@ -68,7 +72,7 @@ const _ADAPTER_SETTINGS = Dict{Symbol,Tuple{Vararg{Symbol}}}(
 
 # The environment variable behind a setting. `target_chunks` has none: it spends
 # rate-limit quota, so it is deliberately a file or block setting.
-const _ENV_VARS = Dict{Symbol,String}(
+const _ENV_VARS = Dict{Symbol, String}(
     :api_key => "API_USGS_PAT",
     :stac_api_key => "STAC_USGS_PAT",
     :concurrency => "API_USGS_CONCURRENT",
@@ -78,8 +82,9 @@ const _ENV_VARS = Dict{Symbol,String}(
 )
 # A variable that exists only to be refused: exporting `API_USGS_BASE_URL` would
 # otherwise look like it redirected something.
-const _REFUSED_ENV_VARS = Dict{Symbol,String}(
-    name => string("API_USGS_", uppercase(string(name))) for name in ADAPTER_ONLY_SETTINGS)
+const _REFUSED_ENV_VARS = Dict{Symbol, String}(
+    name => string("API_USGS_", uppercase(string(name))) for name in ADAPTER_ONLY_SETTINGS
+)
 
 const CONFIG_PATH_ENV = "DATARETRIEVAL_CONFIG"
 
@@ -102,11 +107,12 @@ const _TOP_LEVEL = "top level"
 
 # `target_chunks` at the top level of the file applies to every query in every
 # process and spends quota; in a named profile it is opt-in per run.
-const _TOP_LEVEL_WARNINGS = Dict{Symbol,String}(
+const _TOP_LEVEL_WARNINGS = Dict{Symbol, String}(
     :target_chunks => "'target_chunks' at top level applies to every query in every " *
         "process and spends rate-limit quota. Prefer a [<service>.<name>] table " *
         "selected per run, or a `with_config` block with " *
-        "`Configuration(:waterdata; target_chunks=n)` for a single call.")
+        "`Configuration(:waterdata; target_chunks=n)` for a single call."
+)
 
 const _PROGRESS_FALSEY = ("", "0", "false", "no", "off")
 const _PROGRESS_TRUTHY = ("1", "true", "yes", "on")
@@ -116,9 +122,12 @@ _accepted_settings(adapter::Symbol) = _ADAPTER_SETTINGS[adapter]
 
 function _check_adapter_known(adapter)
     (adapter === nothing || adapter in ADAPTERS) && return nothing
-    throw(ConfigurationError(
-        "$(repr(adapter)) is not a service that can be configured. The services are " *
-        "$(join(map(repr, ADAPTERS), ", "))."))
+    throw(
+        ConfigurationError(
+            "$(repr(adapter)) is not a service that can be configured. The services are " *
+                "$(join(map(repr, ADAPTERS), ", "))."
+        )
+    )
 end
 
 # ── Value grammar ────────────────────────────────────────────────────────────
@@ -129,7 +138,8 @@ end
 # have supplied, so all three share the parsers below.
 
 _type_error(label, expected, value) = ConfigurationError(
-    "$label must be $expected (got $(typeof(value))).")  # the type only: it may be a key
+    "$label must be $expected (got $(typeof(value)))."
+)  # the type only: it may be a key
 
 _is_count(x) = x isa Integer && !(x isa Bool)
 
@@ -175,24 +185,29 @@ function _coerce_size(value, label, optional)
     return string(value)
 end
 
-const _TYPES = Dict{Symbol,Function}(
+const _TYPES = Dict{Symbol, Function}(
     :api_key => _coerce_string, :stac_api_key => _coerce_string,
     :api_version => _coerce_string,
     :base_url => _coerce_string, :progress => _coerce_progress,
     :concurrency => _coerce_concurrency, :retries => _coerce_count,
     :target_chunks => _coerce_count, :stall_timeout => _coerce_seconds,
-    :max_result_size => _coerce_size, :auto_routing => _coerce_flag)
+    :max_result_size => _coerce_size, :auto_routing => _coerce_flag
+)
 
-_coerce_typed(name::Symbol, value, label::AbstractString; optional::AbstractString="") =
+_coerce_typed(name::Symbol, value, label::AbstractString; optional::AbstractString = "") =
     _TYPES[name](value, label, optional)
 
 # A bounded integer; blank falls through to `default`.
-function _parse_int(raw::AbstractString, label::AbstractString; default::Int, minimum::Int,
-                    examples::Union{Nothing,AbstractString}=nothing)
+function _parse_int(
+        raw::AbstractString, label::AbstractString; default::Int, minimum::Int,
+        examples::Union{Nothing, AbstractString} = nothing
+    )
     value = strip(raw)
     isempty(value) && return default
-    expected = string("an integer >= ", minimum,
-                      examples === nothing ? "" : ", e.g. $examples")
+    expected = string(
+        "an integer >= ", minimum,
+        examples === nothing ? "" : ", e.g. $examples"
+    )
     parsed = tryparse(Int, value)
     parsed === nothing &&
         throw(ConfigurationError("$label must be $expected (got $(repr(String(raw))))."))
@@ -219,16 +234,16 @@ end
 function _parse_concurrency(raw::AbstractString, label::AbstractString)
     lowercase(strip(raw)) == UNBOUNDED && return nothing
     try
-        return _parse_int(raw, label; default=DEFAULT_CONCURRENCY, minimum=1)
+        return _parse_int(raw, label; default = DEFAULT_CONCURRENCY, minimum = 1)
     catch e
         e isa ConfigurationError || rethrow()
         throw(ConfigurationError("$(e.message) Use \"$UNBOUNDED\" for no limit."))
     end
 end
 
-_parse_retries(raw, label) = _parse_int(raw, label; default=DEFAULT_RETRIES, minimum=0)
+_parse_retries(raw, label) = _parse_int(raw, label; default = DEFAULT_RETRIES, minimum = 0)
 _parse_target_chunks(raw, label) =
-    _parse_int(raw, label; default=DEFAULT_TARGET_CHUNKS, minimum=1, examples="2, 8, 32")
+    _parse_int(raw, label; default = DEFAULT_TARGET_CHUNKS, minimum = 1, examples = "2, 8, 32")
 
 # `user:password@` before the host, with or without a scheme: a value that failed the
 # scheme check may be exactly such a mistyped URL, and the message must not echo it.
@@ -240,8 +255,11 @@ _without_userinfo(raw::AbstractString) =
 function _parse_base_url(raw::AbstractString, label::AbstractString)
     value = strip(raw)
     (startswith(value, "http://") || startswith(value, "https://")) ||
-        throw(ConfigurationError(
-            "$label must be an absolute http:// or https:// URL (got $(repr(_without_userinfo(raw))))."))
+        throw(
+        ConfigurationError(
+            "$label must be an absolute http:// or https:// URL (got $(repr(_without_userinfo(raw))))."
+        )
+    )
     return String(rstrip(value, '/'))
 end
 
@@ -249,9 +267,12 @@ end
 # list of versions would reject one the service already serves.
 function _parse_api_version(raw::AbstractString, label::AbstractString)
     value = strip(raw)
-    occursin(r"^v\d+$", value) || throw(ConfigurationError(
-        "$label must be the version segment of the service's path, such as \"v1\" " *
-        "(got $(repr(String(raw))))."))
+    occursin(r"^v\d+$", value) || throw(
+        ConfigurationError(
+            "$label must be the version segment of the service's path, such as \"v1\" " *
+                "(got $(repr(String(raw))))."
+        )
+    )
     return String(value)
 end
 
@@ -263,17 +284,20 @@ function _parse_max_result_size(raw::AbstractString, label::AbstractString)
     lowercase(strip(raw)) == UNBOUNDED && return nothing
     m = match(r"^(\d+(?:\.\d+)?)\s*(TB|GB|MB|KB|B)?$", uppercase(strip(raw)))
     size = m === nothing ? 0.0 :
-           parse(Float64, m[1]) * Dict(_SIZE_UNITS)[something(m[2], "B")]
+        parse(Float64, m[1]) * Dict(_SIZE_UNITS)[something(m[2], "B")]
     1 <= size < typemax(Int) && return floor(Int, size)
-    throw(ConfigurationError(
-        "$label must be a positive size in B, KB, MB, GB or TB, such as \"4 GB\" (got " *
-        "$(repr(String(raw)))). Use \"$UNBOUNDED\" for no limit."))
+    throw(
+        ConfigurationError(
+            "$label must be a positive size in B, KB, MB, GB or TB, such as \"4 GB\" (got " *
+                "$(repr(String(raw)))). Use \"$UNBOUNDED\" for no limit."
+        )
+    )
 end
 
 # `size` bytes to three digits, as `_parse_max_result_size` reads it. It is rounded first, so
 # that 999.9 MB is written "1 GB".
 function _format_size(size::Real)
-    rounded = round(Float64(size); sigdigits=3)
+    rounded = round(Float64(size); sigdigits = 3)
     unit, bytes = first(u for u in _SIZE_UNITS if rounded >= last(u))
     value = rounded / bytes
     return string(isinteger(value) ? Int(value) : value, " ", unit)
@@ -297,14 +321,14 @@ _validate_raw(name::Symbol, raw::AbstractString, label::AbstractString) =
 _validate(::Val, raw, label) = nothing
 _validate(::Val{:concurrency}, raw, label) = _parse_concurrency(raw, label)
 _validate(::Val{:retries}, raw, label) = _parse_retries(raw, label)
-_validate(::Val{:progress}, raw, label) = _parse_progress(raw, label; strict=true)
+_validate(::Val{:progress}, raw, label) = _parse_progress(raw, label; strict = true)
 _validate(::Val{:target_chunks}, raw, label) = _parse_target_chunks(raw, label)
 _validate(::Val{:stall_timeout}, raw, label) = _parse_seconds(raw, label)
 _validate(::Val{:base_url}, raw, label) = _parse_base_url(raw, label)
 _validate(::Val{:api_version}, raw, label) = _parse_api_version(raw, label)
 _validate(::Val{:max_result_size}, raw, label) = _parse_max_result_size(raw, label)
 
-function _validated_raw(name::Symbol, value, label; optional::AbstractString="")
+function _validated_raw(name::Symbol, value, label; optional::AbstractString = "")
     raw = _coerce_typed(name, value, label; optional)
     _validate_raw(name, raw, label)
     return raw
@@ -356,12 +380,14 @@ end
 ```
 """
 struct Configuration
-    adapter::Union{Nothing,Symbol}
-    profile::Union{Nothing,String}
-    values::Dict{Symbol,Any}
+    adapter::Union{Nothing, Symbol}
+    profile::Union{Nothing, String}
+    values::Dict{Symbol, Any}
 
-    function Configuration(adapter::Union{Nothing,Symbol}, profile::Union{Nothing,String},
-                           values::AbstractDict{Symbol})
+    function Configuration(
+            adapter::Union{Nothing, Symbol}, profile::Union{Nothing, String},
+            values::AbstractDict{Symbol}
+        )
         _check_adapter_known(adapter)
         accepted = _accepted_settings(adapter)
         for name in sort!(collect(keys(values)))
@@ -369,15 +395,15 @@ struct Configuration
         end
         for (name, value) in values
             value === nothing ||
-                _validated_raw(name, value, _label(adapter, name); optional=", or nothing")
+                _validated_raw(name, value, _label(adapter, name); optional = ", or nothing")
         end
-        return new(adapter, profile, Dict{Symbol,Any}(values))
+        return new(adapter, profile, Dict{Symbol, Any}(values))
     end
 end
 
-Configuration(; kwargs...) = Configuration(nothing, nothing, Dict{Symbol,Any}(kwargs))
+Configuration(; kwargs...) = Configuration(nothing, nothing, Dict{Symbol, Any}(kwargs))
 Configuration(adapter::Symbol; kwargs...) =
-    Configuration(adapter, nothing, Dict{Symbol,Any}(kwargs))
+    Configuration(adapter, nothing, Dict{Symbol, Any}(kwargs))
 
 _who(::Nothing) = "the package-wide configuration"
 _who(adapter::Symbol) = "the $adapter service"
@@ -389,16 +415,19 @@ function _unaccepted_setting(adapter, name, accepted)
     if adapter === nothing && name in ADAPTER_ONLY_SETTINGS
         return ConfigurationError(
             "'$name' names one service and has no package-wide value. Pass it on a " *
-            "service's configuration, such as Configuration(:waterdata; $name=...).")
+                "service's configuration, such as Configuration(:waterdata; $name=...)."
+        )
     elseif name in _ALL_SETTINGS
         reason = name in KEY_SETTINGS ?
             " An API key belongs to a host, not to a service, so set it package-wide." : ""
         return ConfigurationError(
             "'$name' is not a setting $(_who(adapter)) accepts.$reason " *
-            "It accepts: $(join(accepted, ", ")).")
+                "It accepts: $(join(accepted, ", "))."
+        )
     end
     return ConfigurationError(
-        "'$name' is not a setting. $(_who(adapter)) accepts: $(join(accepted, ", ")).")
+        "'$name' is not a setting. $(_who(adapter)) accepts: $(join(accepted, ", "))."
+    )
 end
 
 # How the report names a value this configuration supplied. A profile is named in the
@@ -418,7 +447,7 @@ function Base.show(io::IO, c::Configuration)
         # The key is never written out, so a log line or a REPL echo cannot leak it.
         print(io, name, "=", name in KEY_SETTINGS && value !== nothing ? "<set>" : repr(value))
     end
-    print(io, ")")
+    return print(io, ")")
 end
 
 # ── Scoped blocks ────────────────────────────────────────────────────────────
@@ -427,8 +456,8 @@ end
 # adapter's by `(adapter, name)`. Each entry is the raw string (or `nothing` to ignore
 # lower sources) and the label of the configuration it came from, which is known only
 # here: once in the frame, a value from a profile and one written in code look alike.
-const _ScopeKey = Union{Symbol,Tuple{Symbol,Symbol}}
-const _Frame = Dict{_ScopeKey,Tuple{Union{Nothing,String},String}}
+const _ScopeKey = Union{Symbol, Tuple{Symbol, Symbol}}
+const _Frame = Dict{_ScopeKey, Tuple{Union{Nothing, String}, String}}
 
 # Frames outermost first. They are kept apart, not merged, because an adapter's value
 # in an outer block must not outrank a package-wide one in a block nested inside it.
@@ -436,19 +465,22 @@ const _SCOPE = ScopedValue(_Frame[])
 
 function _frame(configs)
     frame = _Frame()
-    seen = Set{Union{Nothing,Symbol}}()
+    seen = Set{Union{Nothing, Symbol}}()
     for c in configs
         if c.adapter in seen
-            throw(ConfigurationError(
-                "with_config got two configurations for $(_who(c.adapter)). " *
-                "Precedence between them would be undefined, so combine them into one."))
+            throw(
+                ConfigurationError(
+                    "with_config got two configurations for $(_who(c.adapter)). " *
+                        "Precedence between them would be undefined, so combine them into one."
+                )
+            )
         end
         push!(seen, c.adapter)
         label = _provenance(c)
         for (name, value) in c.values
             key = c.adapter === nothing ? name : (c.adapter, name)
             raw = value === nothing ? nothing :
-                  _coerce_typed(name, value, _label(c.adapter, name))
+                _coerce_typed(name, value, _label(c.adapter, name))
             frame[key] = (raw, label)
         end
     end
@@ -480,7 +512,7 @@ end
 """
 function with_config(f, configurations::Configuration...; kwargs...)
     configs = isempty(kwargs) ? configurations :
-              (configurations..., Configuration(; kwargs...))
+        (configurations..., Configuration(; kwargs...))
     frame = _frame(configs)
     return with(f, _SCOPE => _Frame[_SCOPE[]..., frame])
 end
@@ -490,7 +522,7 @@ end
 # The default path, or one that does not exist when no home directory can be found
 # (a rootless container with no passwd entry). That is not a misconfiguration: such a
 # deployment has no file, and the environment alone works.
-function _default_home_path(home=homedir)
+function _default_home_path(home = homedir)
     root = try
         home()
     catch
@@ -501,14 +533,17 @@ end
 
 # A relative `DATARETRIEVAL_CONFIG` is resolved against the working directory at the
 # time of the call, so a job that changes directory reads its own file.
-function _resolve_against_cwd(relative::AbstractString, cwd=pwd)
+function _resolve_against_cwd(relative::AbstractString, cwd = pwd)
     try
         return joinpath(cwd(), relative)
     catch e
-        e isa Union{SystemError,Base.IOError} || rethrow()
-        throw(ConfigurationError(
-            "cannot resolve the relative $CONFIG_PATH_ENV path $(repr(String(relative))): " *
-            "the working directory is unavailable ($(sprint(showerror, e)))."))
+        e isa Union{SystemError, Base.IOError} || rethrow()
+        throw(
+            ConfigurationError(
+                "cannot resolve the relative $CONFIG_PATH_ENV path $(repr(String(relative))): " *
+                    "the working directory is unavailable ($(sprint(showerror, e)))."
+            )
+        )
     end
 end
 
@@ -532,11 +567,11 @@ end
 # not validated until that adapter resolves a setting, so a bad value in `[nldi]`
 # cannot fail a Water Data call that never reads it.
 struct _ParsedFile
-    base::Dict{Symbol,String}
-    adapters::Dict{Symbol,Dict{String,Any}}
+    base::Dict{Symbol, String}
+    adapters::Dict{Symbol, Dict{String, Any}}
     exists::Bool
 end
-_ParsedFile() = _ParsedFile(Dict{Symbol,String}(), Dict{Symbol,Dict{String,Any}}(), false)
+_ParsedFile() = _ParsedFile(Dict{Symbol, String}(), Dict{Symbol, Dict{String, Any}}(), false)
 
 # The shared stand-in for "no file", the common case.
 const _NO_FILE = _ParsedFile()
@@ -548,10 +583,10 @@ mutable struct _FileState
     stamp::Tuple
     content::Vector{UInt8}
     parsed::_ParsedFile
-    adapters::Dict{Symbol,Dict{Symbol,Tuple{String,String}}}
+    adapters::Dict{Symbol, Dict{Symbol, Tuple{String, String}}}
 end
 
-const _FILE_STATE = Ref{Union{Nothing,_FileState}}(nothing)
+const _FILE_STATE = Ref{Union{Nothing, _FileState}}(nothing)
 # Whether a matching change time proves the file is unchanged. Windows reports the
 # creation time there, so it cannot, and the content is compared instead. A `Ref` so the
 # tests can exercise that branch on any platform.
@@ -582,13 +617,13 @@ function _stat_config_file(path::AbstractString)
 end
 
 function _read_file_content(path::AbstractString)
-    try
+    return try
         open(path) do io
             content = read(io)
             return content, stat(io)
         end
     catch e
-        e isa Union{SystemError,Base.IOError} || rethrow()
+        e isa Union{SystemError, Base.IOError} || rethrow()
         throw(ConfigurationError("could not read $path: $(sprint(showerror, e))"))
     end
 end
@@ -605,26 +640,35 @@ end
 # Split a parsed document into package-wide keys and adapter tables. Only the top level
 # is validated here, because it always applies.
 function _interpret(data::AbstractDict, path::AbstractString)
-    top = Dict{String,Any}()
-    adapters = Dict{Symbol,Dict{String,Any}}()
+    top = Dict{String, Any}()
+    adapters = Dict{Symbol, Dict{String, Any}}()
     names = join(("[$a]" for a in ADAPTERS), ", ")
     for key in sort!(collect(keys(data)))
         value = data[key]
         if Symbol(key) in ADAPTERS
-            value isa AbstractDict || throw(ConfigurationError(
-                "$path: [$key] must be a table of settings for the $key service."))
-            adapters[Symbol(key)] = Dict{String,Any}(value)
+            value isa AbstractDict || throw(
+                ConfigurationError(
+                    "$path: [$key] must be a table of settings for the $key service."
+                )
+            )
+            adapters[Symbol(key)] = Dict{String, Any}(value)
         elseif key == "profiles"
             # A file of python-dataretrieval's earlier design, where one profile switched every
             # service. The message below would send its author looking for a typo.
-            throw(ConfigurationError(
-                "$path: [profiles] is not read. A profile belongs to one service: write " *
-                "[<service>.<name>] and select it with load_profile(:<service>, \"<name>\")."))
+            throw(
+                ConfigurationError(
+                    "$path: [profiles] is not read. A profile belongs to one service: write " *
+                        "[<service>.<name>] and select it with load_profile(:<service>, \"<name>\")."
+                )
+            )
         elseif value isa AbstractDict
-            throw(ConfigurationError(
-                "$path: unknown table [$key]. The tables of the services are $names; a named " *
-                "profile goes under one of them, as [<service>.$key]; top-level keys " *
-                "are the package-wide defaults."))
+            throw(
+                ConfigurationError(
+                    "$path: unknown table [$key]. The tables of the services are $names; a named " *
+                        "profile goes under one of them, as [<service>.$key]; top-level keys " *
+                        "are the package-wide defaults."
+                )
+            )
         else
             top[key] = value
         end
@@ -634,7 +678,7 @@ end
 
 function _warn_on_loose_permissions(path::AbstractString, st, parsed::_ParsedFile)
     (Sys.isunix() && !(path in _FILE_PERMISSION_WARNED) && _holds_api_key(parsed)) || return
-    if (st.mode & 0o077) != 0
+    return if (st.mode & 0o077) != 0
         push!(_FILE_PERMISSION_WARNED, path)
         @warn "$path contains an API key and is readable by other users. Restrict it with: chmod 600 $path"
     end
@@ -657,17 +701,22 @@ function _load_file(path::AbstractString)
     # is a name for the report, not a place: statting it would read a directory that
     # happens to be called `~` in the working directory (a common shell-quoting accident).
     startswith(path, "~") && return _NO_FILE
-    lock(_FILE_LOCK) do
+    return lock(_FILE_LOCK) do
         st = _stat_config_file(path)
         st === nothing && return _NO_FILE
-        isdir(st) && throw(ConfigurationError(
-            "configuration path $path is a directory, not a file."))
+        isdir(st) && throw(
+            ConfigurationError(
+                "configuration path $path is a directory, not a file."
+            )
+        )
         # Only a regular file is parsed. Anything else (a character device, a pipe) is
         # empty configuration, unopened: `DATARETRIEVAL_CONFIG=/dev/null` means "no
         # config", and a stream would give its contents to the first read and nothing to
         # the rest.
-        isfile(st) || return _ParsedFile(Dict{Symbol,String}(),
-                                         Dict{Symbol,Dict{String,Any}}(), true)
+        isfile(st) || return _ParsedFile(
+            Dict{Symbol, String}(),
+            Dict{Symbol, Dict{String, Any}}(), true
+        )
         state = _FILE_STATE[]
         same_path = state !== nothing && state.path == path
         # The change time moves on any change to the file, even one that restores the
@@ -681,7 +730,7 @@ function _load_file(path::AbstractString)
             parsed, adapters = state.parsed, state.adapters
         else
             parsed = _parse_toml(path, content)
-            adapters = Dict{Symbol,Dict{Symbol,Tuple{String,String}}}()
+            adapters = Dict{Symbol, Dict{Symbol, Tuple{String, String}}}()
         end
         _warn_on_loose_permissions(path, opened, parsed)
         _FILE_STATE[] = _FileState(path, _stamp(opened), content, parsed, adapters)
@@ -703,20 +752,23 @@ end
 # this release knows but that table cannot use throws: it can never take effect, and
 # ignoring it would leave the caller believing it had.
 function _accepted_keys(table::AbstractDict, path, at, allowed)
-    out = Dict{Symbol,Any}()
+    out = Dict{Symbol, Any}()
     for key in sort!(collect(keys(table)))
         value = table[key]
         value isa AbstractDict && continue   # a named profile: unused until selected
         name = Symbol(key)
         if name in BLOCK_ONLY_SETTINGS
-            throw(ConfigurationError(
-                "$path: '$name' at $at may only be set in code, in a with_config " *
-                "block, never from a file."))
+            throw(
+                ConfigurationError(
+                    "$path: '$name' at $at may only be set in code, in a with_config " *
+                        "block, never from a file."
+                )
+            )
         end
         if !(name in allowed)
             _reject_known_setting(name, path, at, allowed)
             @warn "$path: unknown setting '$key' at $at (ignored). " *
-                  "Known settings: $(join(allowed, ", "))."
+                "Known settings: $(join(allowed, ", "))."
             continue
         end
         out[name] = value
@@ -726,20 +778,26 @@ end
 
 function _reject_known_setting(name, path, at, allowed)
     if at == _TOP_LEVEL && name in ADAPTER_ONLY_SETTINGS
-        throw(ConfigurationError(
-            "$path: '$name' at $at names one service and has no package-wide value; " *
-            "set it in the table of the service it belongs to, such as [waterdata]."))
+        throw(
+            ConfigurationError(
+                "$path: '$name' at $at names one service and has no package-wide value; " *
+                    "set it in the table of the service it belongs to, such as [waterdata]."
+            )
+        )
     end
-    name in _ALL_SETTINGS && throw(ConfigurationError(
-        "$path: '$name' at $at is not a setting that table accepts. " *
-        "It accepts: $(join(sort!(collect(allowed)), ", "))."))
+    name in _ALL_SETTINGS && throw(
+        ConfigurationError(
+            "$path: '$name' at $at is not a setting that table accepts. " *
+                "It accepts: $(join(sort!(collect(allowed)), ", "))."
+        )
+    )
     return nothing
 end
 
 # Check one table, in the two forms its readers need: the chain takes raw strings, and
 # a profile being loaded takes the TOML values to pass to a `Configuration`.
 function _checked_table(table::AbstractDict, path, at, allowed)
-    checked = Dict{Symbol,Tuple{Any,String}}()
+    checked = Dict{Symbol, Tuple{Any, String}}()
     for (name, value) in _accepted_keys(table, path, at, allowed)
         if at == _TOP_LEVEL && haskey(_TOP_LEVEL_WARNINGS, name)
             @warn "$path: $(_TOP_LEVEL_WARNINGS[name])"
@@ -752,23 +810,25 @@ function _checked_table(table::AbstractDict, path, at, allowed)
     return checked
 end
 
-_scalars(table, path, at, allowed) = Dict{Symbol,String}(
-    name => raw for (name, (_, raw)) in _checked_table(table, path, at, allowed))
+_scalars(table, path, at, allowed) = Dict{Symbol, String}(
+    name => raw for (name, (_, raw)) in _checked_table(table, path, at, allowed)
+)
 
 # The `[<adapter>]` table's own keys: the adapter's default profile. They outrank the
 # top level of the file, within the file. Validated on first use.
 function _adapter_file_settings(adapter::Symbol, path::AbstractString, parsed::_ParsedFile)
     table = get(parsed.adapters, adapter, nothing)
-    (table === nothing || isempty(table)) && return Dict{Symbol,Tuple{String,String}}()
-    lock(_FILE_LOCK) do
+    (table === nothing || isempty(table)) && return Dict{Symbol, Tuple{String, String}}()
+    return lock(_FILE_LOCK) do
         state = _FILE_STATE[]
         cache = state !== nothing && state.parsed === parsed ? state.adapters : nothing
         cache !== nothing && haskey(cache, adapter) && return cache[adapter]
         at = "[$adapter]"
         label = "$path $at"
-        result = Dict{Symbol,Tuple{String,String}}(
+        result = Dict{Symbol, Tuple{String, String}}(
             name => (raw, label) for (name, raw) in
-            _scalars(table, path, at, _accepted_settings(adapter)))
+                _scalars(table, path, at, _accepted_settings(adapter))
+        )
         cache === nothing || (cache[adapter] = result)
         return result
     end
@@ -777,34 +837,45 @@ end
 # The named profiles the file defines for an adapter, by name: the sub-tables of its
 # table. Shared by selecting a profile and by the report, so they cannot disagree about
 # what a profile is. Tables are returned raw.
-_named_profiles(parsed::_ParsedFile, adapter::Symbol) = Dict{String,Dict{String,Any}}(
-    String(name) => Dict{String,Any}(t) for (name, t) in
-    get(parsed.adapters, adapter, Dict{String,Any}()) if t isa AbstractDict)
+_named_profiles(parsed::_ParsedFile, adapter::Symbol) = Dict{String, Dict{String, Any}}(
+    String(name) => Dict{String, Any}(t) for (name, t) in
+        get(parsed.adapters, adapter, Dict{String, Any}()) if t isa AbstractDict
+)
 
 function _named_profile(adapter::Symbol, profile::AbstractString)
     path, parsed = _current_file()
     named = _named_profiles(parsed, adapter)
     if !haskey(named, profile)
-        parsed.exists || throw(ConfigurationError(
-            "profile $(repr(String(profile))) cannot be selected for $adapter: there " *
-            "is no configuration file at $path."))
+        parsed.exists || throw(
+            ConfigurationError(
+                "profile $(repr(String(profile))) cannot be selected for $adapter: there " *
+                    "is no configuration file at $path."
+            )
+        )
         defined = isempty(named) ? "none" : join(sort!(collect(keys(named))), ", ")
-        throw(ConfigurationError(
-            "$path: no [$adapter.$profile] table. Profiles defined for $adapter: $defined."))
+        throw(
+            ConfigurationError(
+                "$path: no [$adapter.$profile] table. Profiles defined for $adapter: $defined."
+            )
+        )
     end
     at = "[$adapter.$profile]"
     table = named[profile]
     # A profile is one flat set of settings for one adapter, so a table inside one has no
     # meaning. Dropping it quietly would leave the author believing they had tuned something.
     nested = sort!([k for (k, v) in table if v isa AbstractDict])
-    isempty(nested) || throw(ConfigurationError(
-        "$path: $at contains a table, [$adapter.$profile.$(first(nested))]. A " *
-        "profile names settings for one service and nothing else; to configure two " *
-        "services for one run, give each its own profile and select both in the same " *
-        "with_config block."))
-    return Dict{Symbol,Any}(
+    isempty(nested) || throw(
+        ConfigurationError(
+            "$path: $at contains a table, [$adapter.$profile.$(first(nested))]. A " *
+                "profile names settings for one service and nothing else; to configure two " *
+                "services for one run, give each its own profile and select both in the same " *
+                "with_config block."
+        )
+    )
+    return Dict{Symbol, Any}(
         name => value for (name, (value, _)) in
-        _checked_table(table, path, at, _accepted_settings(adapter)))
+            _checked_table(table, path, at, _accepted_settings(adapter))
+    )
 end
 
 """
@@ -836,10 +907,13 @@ with_config(load_profile(:waterdata, "bulk")) do
 end
 ```
 """
-function load_profile(adapter::Union{Nothing,Symbol}, name::AbstractString)
-    adapter === nothing && throw(ConfigurationError(
-        "load_profile names a profile for one service, and the package-wide " *
-        "configuration has none. Put shared keys at the top level of the file."))
+function load_profile(adapter::Union{Nothing, Symbol}, name::AbstractString)
+    adapter === nothing && throw(
+        ConfigurationError(
+            "load_profile names a profile for one service, and the package-wide " *
+                "configuration has none. Put shared keys at the top level of the file."
+        )
+    )
     _check_adapter_known(adapter)
     return Configuration(adapter, String(name), _named_profile(adapter, name))
 end
@@ -861,9 +935,12 @@ function _check_env_not_refused(name::Symbol)
         "may only be set in code, in a with_config block, never from the environment" :
         "names one service and has no package-wide value, so the environment cannot set it"
     or_file = block_only ? "" : ", or set the value in that service's table of the file"
-    throw(ConfigurationError(
-        "\$$var is set, but '$name' $fault. Unset it and pass the value in the " *
-        "service's configuration, such as Configuration(:waterdata; $name=...)$or_file."))
+    throw(
+        ConfigurationError(
+            "\$$var is set, but '$name' $fault. Unset it and pass the value in the " *
+                "service's configuration, such as Configuration(:waterdata; $name=...)$or_file."
+        )
+    )
 end
 
 function _resolve_from_block(name::Symbol, scoped)
@@ -908,7 +985,7 @@ end
 # environment, then the file; and within a source an adapter's value outranks a
 # package-wide one. So a variable exported for one run still outranks a stale `[wqp]`
 # table in the file.
-function _resolve(name::Symbol, adapter::Union{Nothing,Symbol}=nothing)
+function _resolve(name::Symbol, adapter::Union{Nothing, Symbol} = nothing)
     _check_adapter_known(adapter)
     _check_env_not_refused(name)
     # `nothing` unless the adapter reads this setting, so one outside its vocabulary
@@ -923,7 +1000,7 @@ function _resolve(name::Symbol, adapter::Union{Nothing,Symbol}=nothing)
     return _resolve_from_file(name, scoped)
 end
 
-_origin_label(name::Symbol, adapter=nothing) = _resolve(name, adapter)[2]
+_origin_label(name::Symbol, adapter = nothing) = _resolve(name, adapter)[2]
 
 # The key `name` (`:api_key` or `:stac_api_key`) resolves to, or `nothing`. Surrounding
 # whitespace is stripped, so a key read from a file with a trailing newline works, and a
@@ -945,12 +1022,12 @@ _stac_api_key() = _resolved_key(:stac_api_key)
 # site's own preference for when nothing is configured: a service stress-tested only to
 # a lower level states it here. A configured value always outranks it, because a
 # service able to override an explicit `concurrency=1` would make that setting untrue.
-function _concurrency(default::Union{Int,Nothing}=DEFAULT_CONCURRENCY; adapter=nothing)
+function _concurrency(default::Union{Int, Nothing} = DEFAULT_CONCURRENCY; adapter = nothing)
     raw, label, _ = _resolve(:concurrency, adapter)
     return raw === nothing ? default : _parse_concurrency(raw, label)
 end
 
-function _retries(; adapter=nothing)
+function _retries(; adapter = nothing)
     raw, label, _ = _resolve(:retries, adapter)
     return raw === nothing ? DEFAULT_RETRIES : _parse_retries(raw, label)
 end
@@ -959,15 +1036,15 @@ end
 function _progress()
     raw, label, source = _resolve(:progress)
     raw === nothing && return nothing
-    return _parse_progress(raw, label; strict=source !== _ENV)
+    return _parse_progress(raw, label; strict = source !== _ENV)
 end
 
-function _target_chunks(; adapter=nothing)
+function _target_chunks(; adapter = nothing)
     raw, label, _ = _resolve(:target_chunks, adapter)
     return raw === nothing ? DEFAULT_TARGET_CHUNKS : _parse_target_chunks(raw, label)
 end
 
-function _stall_timeout(; adapter=nothing)
+function _stall_timeout(; adapter = nothing)
     raw, label, _ = _resolve(:stall_timeout, adapter)
     return raw === nothing ? DEFAULT_STALL_TIMEOUT : _parse_seconds(raw, label)
 end
@@ -975,12 +1052,12 @@ end
 # A service's base URL, or `default` when none is configured. Each service passes its
 # own default, so the URL stays declared in the code that uses it, and this function
 # is the one place that decides how a configured value is chosen.
-function _base_url(; adapter, default::Union{Nothing,String}=nothing)
+function _base_url(; adapter, default::Union{Nothing, String} = nothing)
     raw, label, _ = _resolve(:base_url, adapter)
     return raw === nothing ? default : _parse_base_url(raw, label)
 end
 
-function _api_version(; adapter, default::Union{Nothing,String}=nothing)
+function _api_version(; adapter, default::Union{Nothing, String} = nothing)
     raw, label, _ = _resolve(:api_version, adapter)
     return raw === nothing ? default : _parse_api_version(raw, label)
 end
@@ -1016,7 +1093,7 @@ _display_max_result_size(adapter) =
 # How each setting renders in the report. Every renderer takes the adapter to resolve
 # for, so the adapter-override rows use this same table. `api_key` and `progress`
 # ignore it: neither is scoped to an adapter, and neither are the keys.
-const _DISPLAYS = Dict{Symbol,Function}(
+const _DISPLAYS = Dict{Symbol, Function}(
     :api_key => _display_key(:api_key),
     :stac_api_key => _display_key(:stac_api_key),
     :concurrency => _display_concurrency,
@@ -1034,7 +1111,7 @@ const _DISPLAYS = Dict{Symbol,Function}(
 # the ones that most need explaining, and a repeat of the same message in every row that
 # read the same broken file would bury the rows that did resolve.
 mutable struct _ErrorDeduplicatingCell
-    reported::Union{Nothing,String}
+    reported::Union{Nothing, String}
 end
 
 function (cell::_ErrorDeduplicatingCell)(render)
@@ -1055,6 +1132,7 @@ function _print_aligned(io::IO, rows)
         cells = [rpad(row[i], widths[i]) for i in eachindex(widths)]
         println(io, join(cells, "  "), "  ", row[end])
     end
+    return
 end
 
 function _show_file_status(io::IO, path, cell)
@@ -1072,13 +1150,17 @@ function _show_file_status(io::IO, path, cell)
 end
 
 function _show_adapter_overrides(io::IO, cell, package_wide)
-    overrides = NTuple{4,String}[]
+    overrides = NTuple{4, String}[]
     for adapter in ADAPTERS, name in _ALL_SETTINGS
         name in _accepted_settings(adapter) || continue
         scoped = cell(() -> _origin_label(name, adapter))
         scoped == get(package_wide, name, _BUILT_IN) && continue   # inherited
-        push!(overrides, (string(adapter), string(name),
-                          cell(() -> _DISPLAYS[name](adapter)), scoped))
+        push!(
+            overrides, (
+                string(adapter), string(name),
+                cell(() -> _DISPLAYS[name](adapter)), scoped,
+            )
+        )
     end
     isempty(overrides) && return
     println(io, "\nadapter overrides")
@@ -1086,15 +1168,20 @@ function _show_adapter_overrides(io::IO, cell, package_wide)
     for o in overrides
         println(io, "  ", join((rpad(o[i], widths[i]) for i in 1:3), "  "), "  ", o[4])
     end
+    return
 end
 
 function _show_profiles(io::IO, parsed::_ParsedFile)
-    defined = ["[$adapter.$name]" for adapter in ADAPTERS
-               for name in sort!(collect(keys(_named_profiles(parsed, adapter))))]
+    defined = [
+        "[$adapter.$name]" for adapter in ADAPTERS
+            for name in sort!(collect(keys(_named_profiles(parsed, adapter))))
+    ]
     isempty(defined) && return
     println(io, "\nprofiles in the file: ", join(defined, ", "))
-    println(io, "  A profile applies only where a row above names it; select one in\n",
-            "  code with load_profile(:<adapter>, \"<name>\").")
+    return println(
+        io, "  A profile applies only where a row above names it; select one in\n",
+        "  code with load_profile(:<adapter>, \"<name>\")."
+    )
 end
 
 # The sample in the `show_configuration` docstring and in docs/src/configuration.md. A
@@ -1139,7 +1226,7 @@ only the settings that come from another source than in the rows above it.
 ```
 $(_SHOW_SAMPLE)```
 """
-function show_configuration(io::IO=stdout)
+function show_configuration(io::IO = stdout)
     path = try
         config_path()
     catch e
@@ -1151,12 +1238,18 @@ function show_configuration(io::IO=stdout)
     end
     cell = _ErrorDeduplicatingCell(nothing)
     parsed = _show_file_status(io, path, cell)
-    rows = [(string(name), cell(() -> _DISPLAYS[name](nothing)),
-             cell(() -> _origin_label(name))) for name in SETTINGS]
+    rows = [
+        (
+            string(name), cell(() -> _DISPLAYS[name](nothing)),
+            cell(() -> _origin_label(name)),
+        ) for name in SETTINGS
+    ]
     _print_aligned(io, rows)
     if any(r -> r[3] == _BUILT_IN, rows)
-        println(io, "\nA built-in default is package-wide. An adapter may use its own default for\n",
-                "its own calls; a value from any source above overrides both.")
+        println(
+            io, "\nA built-in default is package-wide. An adapter may use its own default for\n",
+            "its own calls; a value from any source above overrides both."
+        )
     end
     _show_adapter_overrides(io, cell, Dict(Symbol(r[1]) => r[3] for r in rows))
     _show_profiles(io, parsed)

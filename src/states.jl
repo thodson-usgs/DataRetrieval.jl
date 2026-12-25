@@ -65,9 +65,11 @@ const _STATES = (
 
 const _STATE_BY_POSTAL = Dict(p => n for (n, p, _) in _STATES)
 const _STATE_BY_FIPS = Dict(f => n for (n, _, f) in _STATES)
-const _STATE_BY_LOWER = merge(Dict(lowercase(n) => n for (n, _, _) in _STATES),
-                              # The Census Bureau's name for it, accepted as input only.
-                              Dict("us virgin islands" => "Virgin Islands"))
+const _STATE_BY_LOWER = merge(
+    Dict(lowercase(n) => n for (n, _, _) in _STATES),
+    # The Census Bureau's name for it, accepted as input only.
+    Dict("us virgin islands" => "Virgin Islands")
+)
 const _POSTAL_OF = Dict(n => p for (n, p, _) in _STATES)
 const _FIPS_OF = Dict(n => f for (n, _, f) in _STATES)
 
@@ -99,12 +101,12 @@ to_state("wi")                    # "Wisconsin"
 to_state(["WI", "39"], "postal")  # ["WI", "OH"]
 ```
 """
-to_state(value, to::AbstractString="name") = _to_state_one(value, to)
-to_state(values::Union{AbstractVector,Tuple}, to::AbstractString="name") =
+to_state(value, to::AbstractString = "name") = _to_state_one(value, to)
+to_state(values::Union{AbstractVector, Tuple}, to::AbstractString = "name") =
     [_to_state_one(v, to) for v in values]
 
 function _to_state_one(value, to::AbstractString)
-    _require_one_of(to, _STATE_TARGETS; name="to")
+    _require_one_of(to, _STATE_TARGETS; name = "to")
     s = strip(string(value))
     name = if startswith(uppercase(first(s, 3)), "US:")
         get(_STATE_BY_FIPS, lpad(strip(s[4:end]), 2, '0'), nothing)
@@ -115,10 +117,13 @@ function _to_state_one(value, to::AbstractString)
     else
         get(_STATE_BY_LOWER, lowercase(s), nothing)
     end
-    name === nothing && throw(ArgumentError(
-        "$(_render_option(value)) is not a recognized US state, district, or territory. " *
-        "Provide a full name (\"Wisconsin\"), a two-letter postal code (\"WI\"), or a " *
-        "two-digit ANSI/FIPS code (\"55\")."))
+    name === nothing && throw(
+        ArgumentError(
+            "$(_render_option(value)) is not a recognized US state, district, or territory. " *
+                "Provide a full name (\"Wisconsin\"), a two-letter postal code (\"WI\"), or a " *
+                "two-digit ANSI/FIPS code (\"55\")."
+        )
+    )
     to == "name" && return name
     to == "postal" && return _POSTAL_OF[name]
     to == "fips" && return _FIPS_OF[name]
@@ -139,23 +144,32 @@ they are the arguments the caller's function accepts, so the fix can be followed
 written. `into` is offered only when it is among them. An endpoint with an empty
 `reject` has no native name to offer, so the error ends at the unrecognized value.
 """
-function _apply_state(args::AbstractVector{<:Pair}; to::AbstractString, into::AbstractString,
-                      reject=())
+function _apply_state(
+        args::AbstractVector{<:Pair}; to::AbstractString, into::AbstractString,
+        reject = ()
+    )
     i = findfirst(p -> first(p) == "state", args)
     i === nothing && return args
     state = last(args[i])
-    rest = Pair{String,Any}[p for p in args if first(p) != "state"]
+    rest = Pair{String, Any}[p for p in args if first(p) != "state"]
     given(name) = (j = findfirst(p -> first(p) == name, rest); j === nothing ? nothing : last(rest[j]))
-    _reject_together(["state" => state, (String(r) => given(String(r)) for r in reject)...];
-                     context="they filter on the same thing")
+    _reject_together(
+        ["state" => state, (String(r) => given(String(r)) for r in reject)...];
+        context = "they filter on the same thing"
+    )
     converted = try
         to_state(state, to)
     catch e
         (e isa ArgumentError && !isempty(reject)) || rethrow()
         offered = unique(n for n in (into, reject...) if n in reject)
-        throw(ArgumentError(string(
-            e.msg, " Pass ", join(offered, " or "), " directly instead, using the ",
-            "API's native value.")))
+        throw(
+            ArgumentError(
+                string(
+                    e.msg, " Pass ", join(offered, " or "), " directly instead, using the ",
+                    "API's native value."
+                )
+            )
+        )
     end
     filter!(p -> first(p) != into, rest)
     push!(rest, into => converted)

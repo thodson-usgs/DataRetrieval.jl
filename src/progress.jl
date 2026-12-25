@@ -45,34 +45,38 @@ Updates may arrive from several tasks; they are serialized by a lock.
 mutable struct ProgressReporter
     stream::IO
     enabled::Bool
-    logger::Union{Nothing,AbstractLogger}
+    logger::Union{Nothing, AbstractLogger}
     id::UUID
     key_helps::Bool
-    target_url::Union{Nothing,String}
-    service::Union{Nothing,String}
+    target_url::Union{Nothing, String}
+    service::Union{Nothing, String}
     total_chunks::Int
     current_chunk::Int
     pages::Int
     rows::Int
-    rate_remaining::Union{Nothing,String}
-    rate_limit::Union{Nothing,String}
-    retry_note::Union{Nothing,String}
+    rate_remaining::Union{Nothing, String}
+    rate_limit::Union{Nothing, String}
+    retry_note::Union{Nothing, String}
     last_len::Int
     rendered::Bool
     closed::Bool
     lock::ReentrantLock
 end
 
-function ProgressReporter(; service=nothing, stream::IO=stderr, enabled=nothing,
-                          target_url=nothing)
+function ProgressReporter(;
+        service = nothing, stream::IO = stderr, enabled = nothing,
+        target_url = nothing
+    )
     shown = enabled === nothing ? _progress() : Bool(enabled)
     drawn, logger = _progress_output(stream, shown)
-    return ProgressReporter(stream, drawn, logger, uuid4(),
-                            _key_hint_applies(target_url),
-                            target_url === nothing ? nothing : String(target_url),
-                            service === nothing ? nothing : String(service),
-                            1, 0, 0, 0, nothing, nothing, nothing, 0, false, false,
-                            ReentrantLock())
+    return ProgressReporter(
+        stream, drawn, logger, uuid4(),
+        _key_hint_applies(target_url),
+        target_url === nothing ? nothing : String(target_url),
+        service === nothing ? nothing : String(service),
+        1, 0, 0, 0, nothing, nothing, nothing, 0, false, false,
+        ReentrantLock()
+    )
 end
 
 # Where progress goes: whether to draw the status line on `stream`, and the logger to send
@@ -81,7 +85,7 @@ end
 # written to `stderr` only after the cell ends. A script's logger does not take them, so there
 # only `shown=true` draws the line. A Jupyter kernel's does not either, but the output of its
 # cells can show the line.
-function _progress_output(stream::IO, shown::Union{Nothing,Bool})
+function _progress_output(stream::IO, shown::Union{Nothing, Bool})
     shown === false && return false, nothing
     _is_tty(stream) && return true, nothing
     logger = current_logger()
@@ -94,7 +98,7 @@ end
 function _takes_progress(logger::AbstractLogger)
     try
         return min_enabled_level(logger) <= ProgressLevel &&
-               shouldlog(logger, ProgressLevel, @__MODULE__, :progress, uuid4())
+            shouldlog(logger, ProgressLevel, @__MODULE__, :progress, uuid4())
     catch e
         e isa InterruptException && rethrow()
         return false
@@ -114,7 +118,7 @@ end
 
 # Run `f()` under the reporter's lock; a failure writing disables the reporter.
 function _guarded(f, r::ProgressReporter)
-    lock(r.lock) do
+    return lock(r.lock) do
         try
             return f()
         catch e
@@ -131,7 +135,7 @@ end
 Record how many chunks the query was split into, and how many of them are done. This sends the
 first record to a logger; the status line starts with the first page.
 """
-function set_chunks!(r::ProgressReporter, total::Integer, done::Integer=0)
+function set_chunks!(r::ProgressReporter, total::Integer, done::Integer = 0)
     lock(r.lock) do
         r.total_chunks = max(Int(total), 1)
         r.current_chunk = Int(done)
@@ -156,7 +160,7 @@ function start_chunk!(r::ProgressReporter, index::Integer)
 end
 
 "Record one fetched page of `rows` rows and redraw. Rows read from a file are `pages=0`."
-function add_page!(r::ProgressReporter, rows::Integer=0; pages::Integer=1)
+function add_page!(r::ProgressReporter, rows::Integer = 0; pages::Integer = 1)
     lock(r.lock) do
         r.pages += Int(pages)
         r.rows += Int(rows)
@@ -169,7 +173,7 @@ end
 "Show that a request is backing off for `wait` seconds before retry `attempt`."
 function note_retry!(r::ProgressReporter; attempt::Integer, wait::Real)
     lock(r.lock) do
-        w = round(Float64(wait); digits=1)
+        w = round(Float64(wait); digits = 1)
         secs = (w < 1 || !isinteger(w)) ? string(w, "s") : string(Int(w), "s")
         r.retry_note = "retrying (attempt $attempt, waiting $secs)"
         _render!(r)
@@ -183,7 +187,7 @@ end
 Update the quota shown. A missing or empty value keeps the last one, so a page without
 the header does not blank it.
 """
-function set_rate_remaining!(r::ProgressReporter, remaining, limit=nothing)
+function set_rate_remaining!(r::ProgressReporter, remaining, limit = nothing)
     lock(r.lock) do
         (remaining === nothing || remaining == "") || (r.rate_remaining = string(remaining))
         (limit === nothing || limit == "") || (r.rate_limit = string(limit))
@@ -198,13 +202,15 @@ function _format(r::ProgressReporter)
     r.rows > 0 && push!(parts, "$(_group_int(string(r.rows))) rows")
     if r.rate_remaining !== nothing
         left = _group_int(r.rate_remaining)
-        push!(parts, r.rate_limit === nothing ? "$left requests remaining" :
-                     "$left/$(_group_int(r.rate_limit)) requests remaining")
+        push!(
+            parts, r.rate_limit === nothing ? "$left requests remaining" :
+                "$left/$(_group_int(r.rate_limit)) requests remaining"
+        )
     end
     r.retry_note === nothing || push!(parts, r.retry_note)
     body = join(parts, " · ")
     return r.service === nothing || isempty(r.service) ? "Progress: " * body :
-           "Retrieving: $(r.service) · " * body
+        "Retrieving: $(r.service) · " * body
 end
 
 # Send the state to the logger, with `progress` as ProgressLogging.jl defines it: a fraction,
@@ -214,7 +220,7 @@ function _log!(r::ProgressReporter, progress)
     r.rendered = true
     try
         with_logger(r.logger) do
-            @logprogress _format(r) progress _id=r.id
+            @logprogress _format(r) progress _id = r.id
         end
     catch e
         e isa InterruptException && rethrow()
@@ -283,17 +289,21 @@ end
 # Catalog searches and file downloads count against the key's hourly quota. With a key
 # but no second one, say so once. The reporter knows the URL it was opened for.
 function _maybe_hint_stac_key(r::ProgressReporter)
-    (r.target_url === nothing || _STAC_KEY_HINT_SHOWN[] ||
-     !_stac_key_would_help(r.target_url)) && return nothing
-    write(r.stream, "Catalog searches and file downloads count against your API key's ",
-          "hourly quota. A second key from $SIGNUP_URL, set as ",
-          "$(_ENV_VARS[:stac_api_key]), keeps them separate.\n")
+    (
+        r.target_url === nothing || _STAC_KEY_HINT_SHOWN[] ||
+            !_stac_key_would_help(r.target_url)
+    ) && return nothing
+    write(
+        r.stream, "Catalog searches and file downloads count against your API key's ",
+        "hourly quota. A second key from $SIGNUP_URL, set as ",
+        "$(_ENV_VARS[:stac_api_key]), keeps them separate.\n"
+    )
     _STAC_KEY_HINT_SHOWN[] = true
     return nothing
 end
 
 # The reporter active for the current query (and the tasks it starts), or `nothing`.
-const _PROGRESS = ScopedValue{Union{Nothing,ProgressReporter}}(nothing)
+const _PROGRESS = ScopedValue{Union{Nothing, ProgressReporter}}(nothing)
 
 "The reporter active for the current query, or `nothing`."
 current_progress() = _PROGRESS[]
@@ -305,8 +315,10 @@ Call `f(reporter)` with a [`ProgressReporter`](@ref) active for it and the tasks
 starts, and close the reporter afterwards. Inside another `with_progress` the outer
 reporter is reused unchanged and only the outermost call closes it.
 """
-function with_progress(f; service=nothing, stream::IO=stderr, enabled=nothing,
-                       target_url=nothing)
+function with_progress(
+        f; service = nothing, stream::IO = stderr, enabled = nothing,
+        target_url = nothing
+    )
     existing = _PROGRESS[]
     existing === nothing || return f(existing)
     reporter = ProgressReporter(; service, stream, enabled, target_url)
@@ -318,11 +330,13 @@ function with_progress(f; service=nothing, stream::IO=stderr, enabled=nothing,
 end
 
 # Hooks for the transport: no-ops unless a reporter is active.
-function _report_page(rows::Integer, headers; pages::Integer=1)
+function _report_page(rows::Integer, headers; pages::Integer = 1)
     r = _PROGRESS[]
     r === nothing && return nothing
-    set_rate_remaining!(r, _header(headers, "x-ratelimit-remaining"),
-                        _header(headers, "x-ratelimit-limit"))
+    set_rate_remaining!(
+        r, _header(headers, "x-ratelimit-remaining"),
+        _header(headers, "x-ratelimit-limit")
+    )
     add_page!(r, rows; pages)
     return nothing
 end

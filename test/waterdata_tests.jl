@@ -30,21 +30,26 @@
         parsed = JSON.parsefile(fixture_path)
         df, _ = WaterData._finish_ogc(
             (DataRetrieval._feature_page(parsed), DataRetrieval.Metadata("https://x", 0.0, [])),
-            "daily_id"; collection="daily")
+            "daily_id"; collection = "daily"
+        )
 
         @test "daily_id" in string.(names(df))
         @test !("id" in string.(names(df)))
         # value is numeric and a day-long time is a Date after typing
-        @test eltype(df.value) == Union{Missing,Float64}
-        @test eltype(df.time) == Union{Missing,Date}
+        @test eltype(df.value) == Union{Missing, Float64}
+        @test eltype(df.time) == Union{Missing, Date}
     end
 
     @testset "features with different keys share one table" begin
-        parsed = Dict("features" => Any[
-            Dict("id" => "a", "properties" => Dict("x" => 1), "geometry" => nothing),
-            Dict("id" => "b", "properties" => Dict("x" => 2),
-                 "geometry" => Dict("type" => "Point")),
-        ])
+        parsed = Dict(
+            "features" => Any[
+                Dict("id" => "a", "properties" => Dict("x" => 1), "geometry" => nothing),
+                Dict(
+                    "id" => "b", "properties" => Dict("x" => 2),
+                    "geometry" => Dict("type" => "Point")
+                ),
+            ]
+        )
         df = DataRetrieval._feature_page(parsed)
         @test nrow(df) == 2
         @test "geometry" in names(df)
@@ -54,7 +59,7 @@
 
     @testset "Samples CSV parsing" begin
         fixture_path = joinpath(@__DIR__, "fixtures", "waterdata_results.csv")
-        df = DataFrame(CSV.File(fixture_path; comment="#", ignoreemptyrows=true))
+        df = DataFrame(CSV.File(fixture_path; comment = "#", ignoreemptyrows = true))
 
         @test nrow(df) == 3
         @test "Location_Identifier" in names(df)
@@ -66,18 +71,20 @@
     end
 
     @testset "Validation checks" begin
-        @test_throws ArgumentError WaterData.samples(service="foo", profile="bar")
-        @test_throws ArgumentError WaterData.samples(service="results", profile="foo")
+        @test_throws ArgumentError WaterData.samples(service = "foo", profile = "bar")
+        @test_throws ArgumentError WaterData.samples(service = "results", profile = "foo")
         @test_throws ArgumentError WaterData.codes("invalid_service")
         @test_throws ArgumentError WaterData.reference_table("agency-cod")
-        @test_throws ArgumentError WaterData.ogc_requests(endpoint="dayly")
-        @test_throws ArgumentError WaterData.ogc_requests(request_type="items")
+        @test_throws ArgumentError WaterData.ogc_requests(endpoint = "dayly")
+        @test_throws ArgumentError WaterData.ogc_requests(request_type = "items")
     end
 
     @testset "ogc_params describes the parameters in a collection's schema" begin
         with_fake() do fake
-            queue!(fake, reply("""{"properties": {"value": {"description": "The value."}, "time": {}, "id": true}}""");
-                   match="/collections/daily/schema")
+            queue!(
+                fake, reply("""{"properties": {"value": {"description": "The value."}, "time": {}, "id": true}}""");
+                match = "/collections/daily/schema"
+            )
             params, meta = WaterData.ogc_params("daily")
             @test isequal(params, Dict("value" => "The value.", "time" => missing, "id" => missing))
             @test endswith(meta.url, "/collections/daily/schema")

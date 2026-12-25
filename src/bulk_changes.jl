@@ -30,7 +30,7 @@ const _LOCATIONS_PER_CHANGE_REQUEST = 10
 # clause for each, about 130 bytes once encoded, of the 8,000 a request may have.
 const _CUTOFFS_PER_REQUEST = 25
 
-const _RequestArgs = Vector{Pair{String,Any}}
+const _RequestArgs = Vector{Pair{String, Any}}
 
 _changes_guess(q::BulkQuery) = _Instant(floor(q.now - _CHANGES_GUESS, Day), 0)
 
@@ -44,14 +44,22 @@ function _changed_since(cutoffs, locations)
     text = if length(distinct) == 1
         changed(only(distinct))
     else
-        clauses = (string("(", _cql_in_clause("monitoring_location_id",
-                                              [id for id in locations if cutoffs[id] == cutoff],
-                                              _CATALOG_ID_REMEDY), " AND ", changed(cutoff), ")")
-                   for cutoff in distinct)
+        clauses = (
+            string(
+                "(", _cql_in_clause(
+                    "monitoring_location_id",
+                    [id for id in locations if cutoffs[id] == cutoff],
+                    _CATALOG_ID_REMEDY
+                ), " AND ", changed(cutoff), ")"
+            )
+                for cutoff in distinct
+        )
         string("(", join(clauses, " OR "), ")")
     end
-    return Pair{String,Any}["monitoring_location_id" => locations, "filter" => text,
-                            "filter_lang" => "cql-text"]
+    return Pair{String, Any}[
+        "monitoring_location_id" => locations, "filter" => text,
+        "filter_lang" => "cql-text",
+    ]
 end
 
 # How many locations each change request names. Requests over the concurrency cap wait their
@@ -60,7 +68,7 @@ function _change_step(cutoffs)
     n = length(cutoffs)
     most = allequal(values(cutoffs)) ? _LOCATIONS_PER_REQUEST : _CUTOFFS_PER_REQUEST
     step = min(_LOCATIONS_PER_CHANGE_REQUEST, cld(n, _CHANGE_REQUESTS))
-    cap = _concurrency(; adapter=:waterdata)
+    cap = _concurrency(; adapter = :waterdata)
     cap === nothing || (step = max(step, cld(n, cap)))
     return clamp(step, 1, most)
 end
@@ -69,17 +77,19 @@ end
 # and never many. Over an old window the API took 3 s for 1 location, 16 s for 20 and over
 # 58 s for 100.
 function _windowed_step(changing::Integer, windows::Integer)
-    cap = _concurrency(; adapter=:waterdata)
+    cap = _concurrency(; adapter = :waterdata)
     return cap === nothing ? 1 :
-           clamp(cld(changing * windows, cap), 1, _LOCATIONS_PER_CHANGE_REQUEST)
+        clamp(cld(changing * windows, cap), 1, _LOCATIONS_PER_CHANGE_REQUEST)
 end
 
 # The whole query for `locations`, `step` to a request. The filters on revisable columns are
 # sent here only. A change request must also return a record that has just left the filter, so
 # that the merge can drop the file's stale copy.
 _whole_query(q::BulkQuery, locations, step::Integer, time) =
-    [Pair{String,Any}["monitoring_location_id" => collect(part); q.revisable; "time" => time]
-     for part in Iterators.partition(sort!(collect(locations)), step)]
+    [
+    Pair{String, Any}["monitoring_location_id" => collect(part); q.revisable; "time" => time]
+        for part in Iterators.partition(sort!(collect(locations)), step)
+]
 
 # Every record between a location's two files, within `start` and `stop`. The two ends are in
 # the files too, and the merge keeps one copy.
@@ -87,8 +97,12 @@ function _gap_requests(gaps, start, stop)
     requests = _RequestArgs[]
     for (location, after, before) in gaps
         from, to = max(after, something(start, after)), min(before, something(stop, before))
-        from < to && push!(requests, ["monitoring_location_id" => [location],
-                                      "time" => [from, to]])
+        from < to && push!(
+            requests, [
+                "monitoring_location_id" => [location],
+                "time" => [from, to],
+            ]
+        )
     end
     return requests
 end
@@ -104,7 +118,7 @@ when the query needs a request for each window of its `time`.
 A daily change request carries no `time`, so its answer can hold records outside the query's,
 which the merge drops.
 """
-function _change_requests(q::BulkQuery, cutoffs, starts; without_file=String[], gaps=())
+function _change_requests(q::BulkQuery, cutoffs, starts; without_file = String[], gaps = ())
     windowed = _needs_windows(q)
     windows = windowed ? _change_windows(q, starts) : [(q.start, q.stop)]
     step = windowed ? _windowed_step(length(cutoffs), length(windows)) : _change_step(cutoffs)
@@ -134,8 +148,8 @@ end
 # the records can, or the newest would be in the future and miss them.
 function _change_windows(q::BulkQuery, starts)
     stop = _last_record(q)
-    start = something(q.start, minimum(values(starts); init=stop - Day(q.layout.max_days)))
-    windows = Tuple{DateTime,DateTime}[]
+    start = something(q.start, minimum(values(starts); init = stop - Day(q.layout.max_days)))
+    windows = Tuple{DateTime, DateTime}[]
     while isempty(windows) || stop > start
         from = max(min(start, stop), stop - Day(q.layout.max_days))
         push!(windows, (from, stop))
@@ -150,7 +164,7 @@ end
 # service's size limit is split. The caller's `target_chunks` does not apply, because they are
 # divided already.
 function _divided(q::BulkQuery, requests, request)
-    shared = Pair{String,Any}[q.fixed;]
+    shared = Pair{String, Any}[q.fixed;]
     q.skip_geometry && push!(shared, "skip_geometry" => true)
     return _fit_requests([[args; shared] for args in requests], args -> _request_bytes(request(args)))
 end
@@ -159,10 +173,12 @@ end
 # to it. `request(args)` builds one request, to the API at `base`.
 function _changes_call(q::BulkQuery, requests, request, base)
     items = _divided(q, requests, request)
-    return _waterdata_call(items, request, first(items); base, service=q.collection,
-                           output_id=_OUTPUT_ID_BY_COLLECTION[q.collection],
-                           ssl_check=q.ssl_check,
-                           finish=(; skip_geometry=q.skip_geometry, include_id=false))
+    return _waterdata_call(
+        items, request, first(items); base, service = q.collection,
+        output_id = _OUTPUT_ID_BY_COLLECTION[q.collection],
+        ssl_check = q.ssl_check,
+        finish = (; skip_geometry = q.skip_geometry, include_id = false)
+    )
 end
 
 # The call for the first `time` of each series the query asks for at `locations` (see
@@ -172,18 +188,22 @@ end
 function _first_records_call(q::BulkQuery, locations, base)
     _needs_windows(q) || return nothing
     columns = ["monitoring_location_id", "begin"]
-    args = Pair{String,Any}["monitoring_location_id" => locations,
-                            "statistic_id" => _lookup(q.fixed, "statistic_id", q.layout.metadata_statistic),
-                            "properties" => columns, "skip_geometry" => true]
+    args = Pair{String, Any}[
+        "monitoring_location_id" => locations,
+        "statistic_id" => _lookup(q.fixed, "statistic_id", q.layout.metadata_statistic),
+        "properties" => columns, "skip_geometry" => true,
+    ]
     append!(args, (f for f in q.fixed if first(f) == "parameter_code"))
-    return _planned_call("time-series-metadata", "time_series_id", args; base, ssl_check=q.ssl_check,
-                         finish=(; properties=columns, skip_geometry=true))
+    return _planned_call(
+        "time-series-metadata", "time_series_id", args; base, ssl_check = q.ssl_check,
+        finish = (; properties = columns, skip_geometry = true)
+    )
 end
 
 # `location => first record` from the rows of that call. A location without a series, or
 # without a first time, is not in it.
 function _first_records(series::DataFrame)
-    starts = Dict{String,DateTime}()
+    starts = Dict{String, DateTime}()
     for (id, begins) in zip(series.monitoring_location_id, series[!, "begin"])
         (ismissing(id) || ismissing(begins)) && continue
         starts[id] = min(get(starts, id, DateTime(begins)), DateTime(begins))

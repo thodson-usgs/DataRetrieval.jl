@@ -48,7 +48,7 @@ end
 
 # One column of the result, built a piece at a time: `convert` gives each value as DuckDB
 # has it the type the API functions return.
-struct _Column{T,F}
+struct _Column{T, F}
     values::Vector{T}
     convert::F
 end
@@ -70,13 +70,13 @@ _number(x) = (ismissing(x) || isnan(x)) ? missing : x
 # Each distinct text of a column is held once, as in the API's result: a string of its own on
 # every row would triple the memory of a long record.
 function _column(name::AbstractString, dated::Bool)
-    held = Dict{String,String}()
-    name == "value" && return _Column(Union{Missing,Float64}[], _number)
+    held = Dict{String, String}()
+    name == "value" && return _Column(Union{Missing, Float64}[], _number)
     name == "qualifier" &&
-        return _Column(Union{Missing,Vector{String}}[], x -> _share_text!(held, _qualifier(x)))
-    name == "time" && dated && return _Column(Union{Missing,Date}[], identity)
-    name in ("time", "last_modified") && return _Column(Union{Missing,DateTime}[], identity)
-    return _Column(Union{Missing,String}[], x -> _share_text!(held, x))
+        return _Column(Union{Missing, Vector{String}}[], x -> _share_text!(held, _qualifier(x)))
+    name == "time" && dated && return _Column(Union{Missing, Date}[], identity)
+    name in ("time", "last_modified") && return _Column(Union{Missing, DateTime}[], identity)
+    return _Column(Union{Missing, String}[], x -> _share_text!(held, x))
 end
 
 # The memory, in bytes, that `rows` rows take in `columns`, holding `lists` lists of `items`
@@ -85,7 +85,7 @@ end
 # of a list was measured on Julia 1.10, 1.11 and 1.13 (2026-12-24): 64 to 80 bytes for one to
 # three values.
 _rows_size(columns, rows::Integer, lists::Integer, items::Integer) =
-    rows * sum(c -> isbitstype(nonmissingtype(eltype(c.values))) ? 9 : 8, columns; init=0) +
+    rows * sum(c -> isbitstype(nonmissingtype(eltype(c.values))) ? 9 : 8, columns; init = 0) +
     56 * lists + 8 * items
 
 # The one row that `sql` gives.
@@ -98,14 +98,16 @@ _only_row(connection, sql, params) =
 # downloads still arriving) run between pieces.
 function _rows(connection, path::AbstractString, filter::ParquetFilter, admit)
     where, params = _where(filter)
-    counts = _only_row(connection,
+    counts = _only_row(
+        connection,
         "SELECT count(*) AS n, count(\"qualifier\") FILTER (len(\"qualifier\") > 0) AS lists, " *
-        "coalesce(sum(len(\"qualifier\")), 0) AS items FROM read_parquet(?)" * where,
-        Any[path; params])
+            "coalesce(sum(len(\"qualifier\")), 0) AS items FROM read_parquet(?)" * where,
+        Any[path; params]
+    )
     sql = "SELECT * REPLACE (TRY_CAST(\"value\" AS DOUBLE) AS \"value\", " *
-          "$(_time(filter.dated)) AS \"time\", " *
-          "CAST(\"last_modified\" AS TIMESTAMP) AS \"last_modified\") " *
-          "FROM read_parquet(?)" * where
+        "$(_time(filter.dated)) AS \"time\", " *
+        "CAST(\"last_modified\" AS TIMESTAMP) AS \"last_modified\") " *
+        "FROM read_parquet(?)" * where
     statement = DBInterface.prepare(connection, sql, DuckDB.StreamResult)
     result = DBInterface.execute(statement, Any[path; params])
     try
@@ -131,17 +133,21 @@ function _collect(result, dated::Bool, counts, admit)
     # after the last row, so without this check the rows after it would be lost in silence.
     problem = DuckDB.duckdb_result_error(result.handle)
     problem == C_NULL ||
-        error("Reading a published file stopped after $(length(first(columns).values)) rows: " *
-              unsafe_string(problem))
-    return DataFrame([c.values for c in columns], names; copycols=false)
+        error(
+        "Reading a published file stopped after $(length(first(columns).values)) rows: " *
+            unsafe_string(problem)
+    )
+    return DataFrame([c.values for c in columns], names; copycols = false)
 end
 
 # The statistics of the whole file, or `nothing` when it has no rows.
 function _stats(connection, path::AbstractString, dated::Bool)
     time = _time(dated)
-    row = _only_row(connection,
+    row = _only_row(
+        connection,
         "SELECT count(*) AS n, min($time) AS first, max($time) AS last, " *
-        "epoch_us(max(\"last_modified\")) AS newest FROM read_parquet(?)", Any[path])
+            "epoch_us(max(\"last_modified\")) AS newest FROM read_parquet(?)", Any[path]
+    )
     row.n == 0 && return nothing
     seconds, micro = fldmod(row.newest, 1_000_000)
     return _ParquetStats(row.first, row.last, _Instant(unix2datetime(seconds), micro))
@@ -149,7 +155,7 @@ end
 
 # The database of every read, opened by the first. DuckDB would otherwise keep blocks of the
 # temporary files, whose names can come back.
-const _DATABASE = Ref{Union{Nothing,DuckDB.DB}}(nothing)
+const _DATABASE = Ref{Union{Nothing, DuckDB.DB}}(nothing)
 const _DATABASE_LOCK = ReentrantLock()
 _database() = lock(_DATABASE_LOCK) do
     if _DATABASE[] === nothing
@@ -160,12 +166,14 @@ _database() = lock(_DATABASE_LOCK) do
     return _DATABASE[]
 end
 
-function _read_parquet_file(path::AbstractString, filter::ParquetFilter, admit=Returns(nothing))
+function _read_parquet_file(path::AbstractString, filter::ParquetFilter, admit = Returns(nothing))
     connection = DBInterface.connect(_database())
     try
         DBInterface.execute(connection, "SET TimeZone='UTC'")
-        return _ParquetContents(_rows(connection, path, filter, admit),
-                                _stats(connection, path, filter.dated))
+        return _ParquetContents(
+            _rows(connection, path, filter, admit),
+            _stats(connection, path, filter.dated)
+        )
     finally
         DBInterface.close!(connection)
     end

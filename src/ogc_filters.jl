@@ -19,8 +19,12 @@ property, which no value containing `'` can.
 function _cql_text_literal(value::AbstractString, remedy::AbstractString)
     occursin('\'', value) || return string('\'', value, '\'')
     occursin('"', value) || return string('"', value, '"')
-    throw(ArgumentError("$(repr(value)) contains both ' and \", which a CQL-text filter " *
-                        "cannot express. $remedy"))
+    throw(
+        ArgumentError(
+            "$(repr(value)) contains both ' and \", which a CQL-text filter " *
+                "cannot express. $remedy"
+        )
+    )
 end
 
 """
@@ -29,8 +33,10 @@ end
 `property IN ('a', 'b')`, each value a CQL text string literal.
 """
 _cql_in_clause(property::AbstractString, values, remedy::AbstractString) =
-    string(property, " IN (",
-           join((_cql_text_literal(string(v), remedy) for v in values), ", "), ")")
+    string(
+    property, " IN (",
+    join((_cql_text_literal(string(v), remedy) for v in values), ", "), ")"
+)
 
 # ── Splitting at a top-level OR ──────────────────────────────────────────────
 
@@ -53,7 +59,7 @@ after `OR` is required, so `a ORDER BY b` is not split inside `ORDER`, and a tra
 function _resume_after_or(chars::Vector{Char}, i::Int)
     word = _skip_space(chars, i)
     word + 1 <= length(chars) || return nothing
-    lowercase(String(chars[word:word+1])) == "or" || return nothing
+    lowercase(String(chars[word:(word + 1)])) == "or" || return nothing
     after = word + 2
     (after <= length(chars) && isspace(chars[after])) || return nothing
     resume = _skip_space(chars, after)
@@ -122,20 +128,23 @@ const _FIELD_NEGATED = "\\b(?!NOT\\b)(?<field>$_IDENT)\\s+(?<negated>NOT\\s+)?"
 
 const _NUMERIC_COMPARE_RE = Regex(
     "(?:\\b(?<field1>$_IDENT)\\s*(?<op1>$_OP)\\s*(?<num1>$_NUM)\\b" *
-    "|\\b(?<num2>$_NUM)\\s*(?<op2>$_OP)\\s*(?<field2>$_IDENT)\\b)")
+        "|\\b(?<num2>$_NUM)\\s*(?<op2>$_OP)\\s*(?<field2>$_IDENT)\\b)"
+)
 const _IN_NUMERIC_RE = Regex("$_FIELD_NEGATED" * "IN\\s*\\([^)]*\\b$_NUM\\b[^)]*\\)", "i")
 const _BETWEEN_NUMERIC_RE = Regex(
-    "$_FIELD_NEGATED" * "BETWEEN\\s+(?:$_NUM\\b[^)]*?\\bAND\\b|[^)]*?\\bAND\\s+$_NUM\\b)", "i")
+    "$_FIELD_NEGATED" * "BETWEEN\\s+(?:$_NUM\\b[^)]*?\\bAND\\b|[^)]*?\\bAND\\s+$_NUM\\b)", "i"
+)
 
 function _numeric_pitfall_error(field, offense)
     return ArgumentError(
         "Filter uses an unquoted numeric comparison against $(repr(field)) " *
-        "(`$offense`). Put the number in quotes, as in `drainage_area > '1000'`. The " *
-        "service then compares numbers if the property is a number (the `type` in the " *
-        "collection's queryables). A property that is text, such as `value` or a code, " *
-        "gives a lexicographic comparison: `value > '500'` matches 9.15, and " *
-        "`parameter_code = '60'` matches nothing because the code is '00060'. To compare " *
-        "one of those as a number, get a wider result and filter the table.")
+            "(`$offense`). Put the number in quotes, as in `drainage_area > '1000'`. The " *
+            "service then compares numbers if the property is a number (the `type` in the " *
+            "collection's queryables). A property that is text, such as `value` or a code, " *
+            "gives a lexicographic comparison: `value > '500'` matches 9.15, and " *
+            "`parameter_code = '60'` matches nothing because the code is '00060'. To compare " *
+            "one of those as a number, get a wider result and filter the table."
+    )
 end
 
 """
@@ -165,8 +174,12 @@ function _check_numeric_filter_pitfall(filter::AbstractString)
         m = match(re, masked)
         m === nothing && continue
         op = m[:negated] === nothing ? word : "NOT $word"
-        throw(_numeric_pitfall_error(m[:field], word == "IN" ? "$(m[:field]) $op (…)" :
-                                                              "$(m[:field]) $op …"))
+        throw(
+            _numeric_pitfall_error(
+                m[:field], word == "IN" ? "$(m[:field]) $op (…)" :
+                    "$(m[:field]) $op …"
+            )
+        )
     end
     return nothing
 end
