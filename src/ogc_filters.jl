@@ -130,12 +130,12 @@ const _BETWEEN_NUMERIC_RE = Regex(
 function _numeric_pitfall_error(field, offense)
     return ArgumentError(
         "Filter uses an unquoted numeric comparison against $(repr(field)) " *
-        "(`$offense`). Every queryable on the Water Data API is typed as a string, so " *
-        "the server rejects unquoted numeric literals with HTTP 500; even quoting the " *
-        "literal gives a lexicographic comparison (`value > '10'` matches " *
-        "`value='34.52'`, `parameter_code = '60'` matches nothing because the real " *
-        "codes are of the form '00060'). For a true numeric filter, fetch a wider " *
-        "result and reduce it in Julia.")
+        "(`$offense`). Put the number in quotes, as in `drainage_area > '1000'`. The " *
+        "service then compares numbers if the property is a number (the `type` in the " *
+        "collection's queryables). A property that is text, such as `value` or a code, " *
+        "gives a lexicographic comparison: `value > '500'` matches 9.15, and " *
+        "`parameter_code = '60'` matches nothing because the code is '00060'. To compare " *
+        "one of those as a number, fetch a wider result and reduce it in Julia.")
 end
 
 """
@@ -145,11 +145,12 @@ Throw an `ArgumentError` if the CQL text `filter` compares a field with an unquo
 number: `value >= 1000`, `parameter_code = 60`, `parameter_code IN (60, 61)`,
 `value BETWEEN 5 AND 10`.
 
-Every queryable on the Water Data API is typed as a string, including those whose
-values look numeric. An unquoted numeric comparison is either rejected with HTTP 500 or
-compares text (`parameter_code = '60'` matches nothing, as the real codes are
-zero-padded `'00060'`), so it is refused before the request is sent. A quoted literal
-(`value >= '1000'`) is not flagged: the caller has said the column is text.
+Some properties of the Water Data API that hold numbers are text to the service, `value`
+among them, and it answers an unquoted number for one of these with HTTP 500. The package does
+not know which property is which, so it refuses the filter before the request is sent. A
+quoted number is not flagged, and works for both: the service compares numbers for a
+property whose type is a number (`drainage_area > '1000'`) and text for the others
+(`parameter_code = '60'` matches nothing, as the code is `'00060'`).
 """
 function _check_numeric_filter_pitfall(filter::AbstractString)
     # Mask quoted strings so `name = 'value > 5'` is not flagged.

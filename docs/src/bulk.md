@@ -11,6 +11,9 @@ time.
 | every record, with revisions up to now | [`WaterData.bulk_daily`](@ref), [`WaterData.bulk_continuous`](@ref) | yes |
 | the URLs of the files, to read with another tool | [`WaterData.bulk_urls`](@ref) | no |
 
+For example, `WaterData.bulk_urls("daily"; state="Ohio", site_type_code="ST")` returns the files with the
+daily record of the stream sites of Ohio.
+
 ## Load the reader
 
 The files are read with DuckDB, an optional dependency of about 250 MB. Add it to your
@@ -23,13 +26,13 @@ using DataRetrieval, DuckDB
 ```
 
 A bulk getter called without it throws a [`ConfigurationError`](@ref) before any request.
-[Parquet reader for the Water Data bulk files](parquet-reader.md) records why DuckDB was
-chosen.
+[A design note](parquet-reader.md) records why DuckDB was chosen.
 
 ## Get a record
 
 ```julia
-df, meta = WaterData.bulk_daily(monitoring_location_id="USGS-01646500", parameter_code="00060")
+df, meta = WaterData.bulk_daily(monitoring_location_id="USGS-01646500",
+                                parameter_code="00060")
 ```
 
 The result has the columns, types and order of [`WaterData.daily`](@ref), without the record

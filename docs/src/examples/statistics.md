@@ -21,7 +21,8 @@ using DataRetrieval, DataFrames, Dates
 
 site = "USGS-02037500"
 jan, _ = WaterData.stats_por(monitoring_location_id=site, parameter_code="00060",
-                             computation_type="arithmetic_mean", start_date="01-01", end_date="01-02")
+                             computation_type="arithmetic_mean",
+                             start_date="01-01", end_date="01-02")
 select(jan, :time_of_year, :time_of_year_type, :value, :sample_count)
 ```
 
@@ -34,9 +35,11 @@ include its first day. `normal_type="DOY"` asks for days only, and `"MOY"` for m
 minimum and maximum are computations of their own, with 0 and 100 in the column `percentile`:
 
 ```@example statistics
-normals, _ = WaterData.stats_por(monitoring_location_id=site, parameter_code="00060",
-                                 computation_type=["minimum", "maximum", "percentile"],
-                                 normal_type="DOY", start_date="01-01", end_date="12-31")
+normals, _ = WaterData.stats_por(
+    monitoring_location_id=site, parameter_code="00060", normal_type="DOY",
+    computation_type=["minimum", "maximum", "percentile"],
+    start_date="01-01", end_date="12-31")
+sort!(normals, :percentile)
 bands = unstack(normals, :time_of_year, :percentile, :value)
 sort!(bands, :time_of_year)
 first(bands, 3)
@@ -47,20 +50,21 @@ Get the daily means of 2024 and draw them on the bands:
 ```@example statistics
 using Plots
 
-daily, _ = WaterData.daily(monitoring_location_id=site, parameter_code="00060", statistic_id="00003",
-                           time="2024-01-01/2024-12-31")
+daily, _ = WaterData.daily(monitoring_location_id=site, parameter_code="00060",
+                           statistic_id="00003", time="2024-01-01/2024-12-31")
 daily.time_of_year = Dates.format.(daily.time, "mm-dd")
-year = innerjoin(select(daily, :time, :time_of_year, :value), bands; on=:time_of_year)
+year = innerjoin(daily[:, [:time, :time_of_year, :value]], bands; on=:time_of_year)
 sort!(dropmissing!(year), :time)
 
-p = plot(; yscale=:log10, legend=:topright, title="James River near Richmond, Virginia, 2024",
-         ylabel="Discharge (ft³/s)")
-for (low, high, color, label) in [("0.0", "5.0", :sienna, "Minimum to 5th percentile"),
-                                  ("5.0", "25.0", :burlywood, "5th to 25th"),
-                                  ("25.0", "75.0", :gray85, "25th to 75th"),
-                                  ("75.0", "95.0", :lightblue, "75th to 95th"),
-                                  ("95.0", "100.0", :steelblue, "95th to maximum")]
-    plot!(p, year.time, year[!, high]; fillrange=year[!, low], color, linewidth=0, label)
+p = plot(; yscale=:log10, legend=:bottomleft, ylabel="Discharge (ft³/s)",
+         title="James River near Richmond, Virginia, 2024")
+colors = [("95.0", "100.0", :steelblue, "95th percentile to maximum"),
+          ("75.0", "95.0", :lightblue, "75th to 95th"),
+          ("25.0", "75.0", :gray85, "25th to 75th"),
+          ("5.0", "25.0", :burlywood, "5th to 25th"),
+          ("0.0", "5.0", :sienna, "Minimum to 5th")]
+for (low, high, color, label) in colors
+    plot!(p, year.time, year[!, high]; fillrange=year[!, low], linewidth=0, color, label)
 end
 plot!(p, year.time, year.value; color=:black, label="Daily mean")
 ```
@@ -71,9 +75,9 @@ The service returns the whole of each month, calendar year and water year that t
 touch five months, two calendar years and two water years:
 
 ```@example statistics
-means, _ = WaterData.stats_date_range(monitoring_location_id=site, parameter_code="00060",
-                                      computation_type="arithmetic_mean",
-                                      start_date="2023-09-30", end_date="2024-01-01")
+means, _ = WaterData.stats_date_range(
+    monitoring_location_id=site, parameter_code="00060",
+    computation_type="arithmetic_mean", start_date="2023-09-30", end_date="2024-01-01")
 select(means, :start_date, :end_date, :interval_type, :value, :sample_count)
 ```
 

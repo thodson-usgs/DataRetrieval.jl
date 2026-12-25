@@ -14,7 +14,8 @@ using DataRetrieval, DataFrames
 site = "USGS-04183500"
 summary, _ = WaterData.samples_summary(monitoring_location_id=site)
 phosphorus = subset(summary, :characteristic => ByRow(==("Phosphorus")))
-select(sort(phosphorus, :resultCount; rev=true), :characteristicUserSupplied, :resultCount, :firstActivity,
+sort!(phosphorus, :resultCount; rev=true)
+select(phosphorus, :characteristicUserSupplied, :resultCount, :firstActivity,
        :mostRecentActivity)
 ```
 
@@ -27,16 +28,18 @@ select(sort(phosphorus, :resultCount; rev=true), :characteristicUserSupplied, :r
 
 ```@example quality
 unfiltered = "Phosphorus as phosphorus, water, unfiltered"
-results, _ = WaterData.samples(monitoring_location_id=site, characteristic_user_supplied=unfiltered,
-                               profile="narrow", activity_start_date_lower="2015-01-01")
-select(first(results, 3), :Activity_StartDateTime, :Result_Measure, :Result_MeasureUnit)
+results, _ = WaterData.samples(monitoring_location_id=site, profile="narrow",
+                               characteristic_user_supplied=unfiltered,
+                               activity_start_date_lower="2015-01-01")
+results[1:3, [:Activity_StartDateTime, :Result_Measure, :Result_MeasureUnit]]
 ```
 
 ```@example quality
 using Plots
 
-scatter(results.Activity_StartDateTime, results.Result_Measure; markersize=2, legend=false,
-        title="Maumee River at Antwerp, Ohio", ylabel="Unfiltered phosphorus (mg/L)")
+scatter(results.Activity_StartDateTime, results.Result_Measure; markersize=2,
+        legend=false, title="Maumee River at Antwerp, Ohio",
+        ylabel="Unfiltered phosphorus (mg/L)")
 ```
 
 `Activity_StartDateTime` is in UTC. It is made from the date, time and time zone of the sample, which are
@@ -48,7 +51,8 @@ also in the table.
 finds the lakes of Dane County, Wisconsin, where USGS measured phosphorus:
 
 ```@example quality
-lakes, _ = WaterData.locations(county_code="US:55:025", site_type_name="Lake, Reservoir, Impoundment",
+lakes, _ = WaterData.locations(county_code="US:55:025",
+                               site_type_name="Lake, Reservoir, Impoundment",
                                characteristic_user_supplied=unfiltered)
 select(first(lakes, 4), :Location_Identifier, :Location_Name)
 ```
@@ -74,7 +78,8 @@ ones have had no new USGS data since March 2024:
 ```@example quality
 chloride, _ = WQP.results(siteid="USGS-01408029", characteristicName="Chloride",
                           startDateLo="01-01-2020", legacy=false)
-select(first(chloride, 3), :Activity_StartDateTime, :Result_Measure, :Result_MeasureUnit)
+chloride[1:3, [:Activity_StartDateTime, :Result_Measure, :Result_MeasureUnit]]
 ```
 
-`WQP.sites(statecode="US:34", characteristicName="Chloride")` returns the sites of a state in the same way.
+`WQP.sites(statecode="US:34", characteristicName="Chloride", legacy=false)` returns the sites of a state in the
+same way. The dates of `WQP` start with the month.

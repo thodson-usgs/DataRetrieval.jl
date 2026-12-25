@@ -23,7 +23,8 @@ groundwater (`pswdgw`) and surface water (`pswdsw`). This gets each month of 202
 ```@example wateruse
 using DataRetrieval, DataFrames, Dates
 
-use, _ = NWDC.wateruse(model="wu-public-supply-wd", variable=["pswdtot", "pswdgw", "pswdsw"],
+use, _ = NWDC.wateruse(model="wu-public-supply-wd",
+                       variable=["pswdtot", "pswdgw", "pswdsw"],
                        state="RI", time_resolution="monthly",
                        start_date="2020-01", end_date="2020-12")
 first(use, 3)
@@ -33,9 +34,9 @@ There is a row for each HUC12 and month. The name of a column ends with its unit
 The sum over the hydrologic units is the withdrawal of the state:
 
 ```@example wateruse
-state = combine(groupby(use, :year_month),
-                [:pswdgw_mgd, :pswdsw_mgd, :pswdtot_mgd] .=> sum .=> [:groundwater, :surface_water, :total])
-round(100 * sum(state.groundwater) / sum(state.total); digits=1)    # percent from groundwater
+state = combine(groupby(use, :year_month), :pswdgw_mgd => sum => :groundwater,
+                :pswdtot_mgd => sum => :total)
+percent_groundwater = round(100 * sum(state.groundwater) / sum(state.total); digits=1)
 ```
 
 ```@example wateruse
@@ -44,7 +45,8 @@ using Plots
 months = Date.(state.year_month, dateformat"yyyy-mm")
 plot(months, [state.total state.groundwater]; fillrange=0, color=[:steelblue :peru],
      label=["Surface water" "Groundwater"], ylims=(0, Inf),
-     title="Public-supply withdrawals, Rhode Island, 2020", ylabel="Million gallons per day")
+     title="Public-supply withdrawals, Rhode Island, 2020",
+     ylabel="Million gallons per day")
 ```
 
 ## Notes

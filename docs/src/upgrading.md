@@ -36,7 +36,8 @@ A query changes in three ways:
 - A location has its agency prefix: `"USGS-01491000"`, not `"01491000"`.
 - The dates are one argument: `time="2024-01-01/2024-01-31"`.
 - The result has one row for each value, with the columns `time`, `parameter_code` and `value`, and
-  not one column for each parameter.
+  not one column for each parameter. [Working with results](results.md#One-row-for-each-value) shows how
+  to make the columns.
 
 To keep using `NWIS` while its services are online, install the last commit that has it:
 
@@ -49,7 +50,7 @@ The R package has articles on the same change: the
 [new functions](https://doi-usgs.github.io/dataRetrieval/articles/read_waterdata_functions.html) and
 the [status of the services](https://doi-usgs.github.io/dataRetrieval/articles/Status.html).
 
-## Other breaking changes
+## Other changes that can break a script
 
 ### Every service
 
@@ -92,48 +93,23 @@ the [status of the services](https://doi-usgs.github.io/dataRetrieval/articles/S
   `stop` instead, and use `combined_metadata` for state and hydrologic unit.
 - **Each collection's id column is last, and `daily` keeps its.** The service's `id` is
   renamed to the collection's id (`continuous_id`, `latest_daily_id`, `combined_meta_id`
-  and so on) and placed after the other columns, as Python does. `daily` used to drop
+  and so on) and placed after the other columns. `daily` used to drop
   `daily_id`; it now returns it.
 - **An unknown argument throws.** `WaterData.daily(monitoring_location_idd="...")` used to
   send the misspelled filter and receive an HTTP 400 from the service. A name that is not a
   filter of the collection now throws an `ArgumentError`.
-- **`reference_table` takes more collections** (`countries` and the method and citation
-  tables `methods`, `method-categories`, `method-citations`, `citations` and
-  `combined-method-citations`), a `limit` keyword and `max_rows`. The first column of the
-  method and citation tables is named for the column that refers to it, so the tables join.
-  `WaterData.METADATA_COLLECTIONS` and `WaterData.OGC_COLLECTIONS` are derived from the id
-  maps in `src/waterdata_collections.jl`, and `OGC_COLLECTIONS` now also holds
-  `time-series-methods` and `time-series-revisions`.
 - **`field_measurements` returns `time` as a `Date`**, with the time of day beside it as the
   text column `time_of_day` (`"16:00:27+00:00"`, missing when unknown). v1 of the service
-  sends the two separately, and Python's split is kept. `peaks` has the same two columns.
-- **`peaks` and `nearest_continuous` are new** (Python's `get_peaks` and
-  `get_nearest_continuous`). `nearest_continuous` differs from Python in what Julia's types
-  make natural: `on_tie` is a symbol (`:first`, `:last`, `:mean`; a string is accepted),
-  `window` is an ISO 8601 duration, a clock (`"00:07:30"`) or a `Dates` period rather than
-  anything pandas parses, targets are `DateTime`s, `Date`s or ISO 8601 strings, and the
-  positions in an error message count from 1. A failure raises `ArgumentError`, where Python
-  raises `ValueError` or `TypeError`. It also gives a row for each time series and target, where
-  Python gives one for each location and target and leaves out the other series there.
+  sends the two separately.
 - **`qualifier` has the element type `Vector{String}`**, or `missing`, in every collection that
   returns it. It was `Any`. A column of lists that are not all text is still `Any`.
 - **`data` follows the same path as the getters**: it takes `state`, refuses unknown
   arguments, and `cql=` is handled as `cql` handles it.
-- **`ratings` and `search_items` are new.** They read the STAC catalog, which limits a URL to
-  2,094 characters, so a long list of locations is split across several searches.
-- **`stac_api_key`** is a new setting (`STAC_USGS_PAT`). Catalog and file requests (`/stac/`
-  and `/stac-files/`) are sent it in place of `api_key`, and use `api_key` when it is not set.
-  `show_configuration` reports it without its value.
-- **`max_rows` and `convert_type`** are arguments of every collection getter. `max_rows`
-  must be a positive integer.
 - **`samples` has Python's argument names**, for example `bbox` for `bounding_box`. An earlier
   name throws an `ArgumentError` that gives the new one. A list is sent as one parameter for
   each value; it used to be one value joined with commas. The result gains a UTC
   `<prefix>DateTime` column for each date, time and time zone, and is sorted by
   `Activity_StartDateTime`.
-- **Large queries can read published files.** `bulk_daily`, `bulk_continuous` and the settings
-  `max_result_size` and `auto_routing` are new. `auto_routing` is off unless you set it; with it
-  on, `daily` and `continuous` have no id column. See [Bulk data](bulk.md).
 
 ### Water Quality Portal and NLDI
 
@@ -145,3 +121,20 @@ the [status of the services](https://doi-usgs.github.io/dataRetrieval/articles/S
   arguments against a fixed list instead.
 - **`NLDI` data source names are case-sensitive**, as the service lists them: `"WQP"`, not
   `"wqp"`. Any case used to be accepted.
+
+## New functions and settings
+
+- **Time series and measurements:** [`WaterData.peaks`](@ref), [`WaterData.nearest_continuous`](@ref),
+  [`WaterData.ratings`](@ref), [`WaterData.time_series_methods`](@ref) and
+  [`WaterData.time_series_revisions`](@ref).
+- **More reference tables:** `countries` and the method and citation tables; see
+  [`WaterData.reference_table`](@ref).
+- **Published files:** [`WaterData.bulk_daily`](@ref), [`WaterData.bulk_continuous`](@ref),
+  [`WaterData.bulk_urls`](@ref) and [`WaterData.search_items`](@ref). With the setting `auto_routing`,
+  `daily` and `continuous` read large queries from the files; see [Bulk downloads](bulk.md).
+- **Services:** [`NGWMN`](@ref), [`NWDC`](@ref) and [`StreamStats`](@ref).
+- **Large queries:** a query that is too long for one request is split, and one that is interrupted can be
+  resumed; see [Large queries](chunking.md).
+- **Arguments of every Water Data collection:** `max_rows`, `convert_type`, and the date types of Julia; see
+  [Writing queries](queries.md).
+- **Configuration** in code, in the environment or in a file; see [Configuration](configuration.md).

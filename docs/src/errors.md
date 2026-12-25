@@ -5,14 +5,17 @@ CurrentModule = DataRetrieval
 # Errors and retries
 
 A failed request throws a [`DataRetrievalError`](@ref), whichever service was called and whether
-the cause is an error status, the network or a certificate. No function returns part of a result:
-a failure on a later page of a reply throws too.
+the cause is an error status, the network or a certificate. A function does not return part of a
+result: a failure on a later page of a reply throws too. The exception is
+[`WaterData.ratings`](@ref), which leaves out a file that is missing or that it cannot read, with a
+warning.
 
 ```julia
 using DataRetrieval
 
 try
-    df, meta = WaterData.daily(monitoring_location_id="USGS-05427718", time="2024-01-01/..")
+    df, meta = WaterData.daily(monitoring_location_id="USGS-05427718",
+                               time="2024-01-01/..")
 catch e
     e isa DataRetrievalError || rethrow()
     @warn "The query failed" exception=e
@@ -37,9 +40,10 @@ The [API reference](apiref.md#Errors-and-metadata) lists the types.
 ## Retries
 
 The package sends a request again after a rate limit, a server error or a lost connection, up to 4
-times, and waits longer before each. An error that reaches you has used up these retries, or the
-service asked for a longer wait than the package makes. It also stops if no data arrives for 60
-seconds. To change these numbers:
+times. It stops earlier if the service asks for a wait of more than 60 seconds, or if no data arrives
+for 60 seconds. Any other error, such as a 400 or a certificate error, is thrown at once. So is a 500 from
+`WQP`, `NLDI` or `StreamStats`, which can answer a mistake in the query with one. To change the
+number of retries, or the time without data:
 
 ```julia
 with_config(Configuration(retries=8, stall_timeout=300)) do
@@ -50,7 +54,9 @@ end
 The environment variables are `API_USGS_RETRIES` and `API_USGS_STALL_TIMEOUT`; see
 [Configuration](configuration.md).
 
-A script that runs unattended can wait and try again itself. This loop works for every service:
+A script that runs unattended can wait and try again itself. This loop works for every service. It
+starts the query again from the beginning, so for a query of many locations use the loop in
+[Resume a large query](errors.md#Resume-a-large-query) instead:
 
 ```julia
 function with_retries(query; attempts=5)
@@ -81,27 +87,27 @@ is used up. To use fewer requests or raise the limit:
 
 ## Resume a large query
 
-A query that was split keeps the pieces that finished. It throws a [`FanOutInterrupted`](@ref), and
+A long query is split into pieces, and one that fails keeps those that finished. It throws a [`FanOutInterrupted`](@ref), and
 `resume!(e.call)` sends only the rest:
 
 ```julia
-function fetch_all(query; wait=300)
-    result = nothing
+function fetch_all(query; attempts=10, wait=300)
     call = nothing
-    while result === nothing
+    for attempt in 1:attempts
         try
-            result = call === nothing ? query() : resume!(call)
+            return call === nothing ? query() : resume!(call)
         catch e
-            e isa FanOutInterrupted || rethrow()
+            (e isa FanOutInterrupted && attempt < attempts) || rethrow()
             call = e.call
             sleep(something(retry_after(e), wait))
         end
     end
-    return result
 end
 
+sites = readlines("my_5000_sites.txt")        # "USGS-01646500", ...
 df, meta = fetch_all() do
-    WaterData.daily(monitoring_location_id=sites, parameter_code="00060", time="2024-01-01/..")
+    WaterData.daily(monitoring_location_id=sites, parameter_code="00060",
+                    time="2024-01-01/..")
 end
 ```
 

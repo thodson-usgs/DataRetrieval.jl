@@ -8,10 +8,11 @@ water table is higher where the line is higher:
 ```@example groundwater
 using DataRetrieval, DataFrames, Dates, Plots
 
-df, _ = WaterData.daily(monitoring_location_id="USGS-393617075380403", parameter_code="72019",
-                        time="2012-01-01/2012-06-30")
+well = "USGS-452726088434401"      # in Forest County, Wisconsin
+df, _ = WaterData.daily(monitoring_location_id=well, parameter_code="72019",
+                        statistic_id="00003", time="2015-01-01/2024-12-31")
 dropmissing!(df, :value)
-plot(df.time, df.value; yflip=true, legend=false, title="Well USGS-393617075380403",
+plot(df.time, df.value; yflip=true, legend=false, title="Well $well",
      ylabel="Depth to water ($(colmetadata(df, :value, "unit")))")
 ```
 
@@ -21,9 +22,10 @@ Many wells have no sensor, and their record is a list of site visits.
 [`WaterData.field_measurements`](@ref DataRetrieval.WaterData.field_measurements) returns it:
 
 ```@example groundwater
-levels, _ = WaterData.field_measurements(monitoring_location_id="USGS-425957088141001",
+well = "USGS-425957088141001"
+levels, _ = WaterData.field_measurements(monitoring_location_id=well,
                                          parameter_code="72019")
-select(first(levels, 4), :time, :value, :unit_of_measure, :observing_procedure, :approval_status)
+select(first(levels, 4), :time, :value, :unit_of_measure, :observing_procedure)
 ```
 
 `time` is a `Date`. The service gives a full date even where the original record had only a month or a year,
@@ -43,7 +45,8 @@ combine(groupby(wells, :agency_code), nrow => :wells)
 
 ```@example groundwater
 well = "USGS-272838082142201"
-wl, _ = NGWMN.water_level(monitoring_location_id=well, datetime=["2015-01-01", "2020-01-01"])
+wl, _ = NGWMN.water_level(monitoring_location_id=well,
+                          datetime=["2015-01-01", "2020-01-01"])
 dropmissing!(wl, :water_depth_below_land_surface_ft)
 plot(wl.sample_time, wl.water_depth_below_land_surface_ft; yflip=true, legend=false,
      title="Well $well", ylabel="Depth to water (ft)")
@@ -58,5 +61,6 @@ select(construction, :type, :material, :depth_from, :depth_to)
 
 ```@example groundwater
 lithology, _ = NGWMN.lithology(monitoring_location_id="AKDNR-535134236016630")
-select(lithology, :lithology_description, :lithology_depth_from, :lithology_depth_to, :lithology_depth_to_unit)
+select(lithology, :lithology_description, :lithology_depth_from, :lithology_depth_to,
+       :lithology_depth_to_unit)
 ```

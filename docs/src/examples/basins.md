@@ -8,12 +8,18 @@ an id. `nwissite` is the source of USGS streamgages:
 ```@example basins
 using DataRetrieval, DataFrames, GeoDataFrames, Plots
 
-basin, _ = NLDI.basin("nwissite", "USGS-01491000")
-river, _ = NLDI.flowlines("UM"; feature_source="nwissite", feature_id="USGS-01491000", distance=50)
-nrow(river)
+gage = "USGS-01491000"      # Choptank River near Greensboro, Maryland
+basin, _ = NLDI.basin("nwissite", gage)
+river, _ = NLDI.flowlines("UM"; feature_source="nwissite", feature_id=gage, distance=50)
+
+plot(basin.geometry; fillalpha=0.2, color=:steelblue, legend=false,
+     title="Choptank River above Greensboro, Maryland")
+plot!(river.geometry; color=:navy, linewidth=2)
 ```
 
-The second argument of a navigation is its direction:
+`distance` is how far to follow the river, in kilometers. If you leave it out, `flowlines` stops after 5
+kilometers and `features` after 50. The first argument of `flowlines`, which
+`features` calls `navigation_mode`, is the direction:
 
 | Mode | Direction |
 |:--- |:--- |
@@ -21,13 +27,6 @@ The second argument of a navigation is its direction:
 | `"UT"` | Upstream, with tributaries |
 | `"DM"` | Downstream, main stem |
 | `"DD"` | Downstream, with diversions |
-
-`distance` is in kilometers.
-
-```@example basins
-plot(basin.geometry; fillalpha=0.2, color=:steelblue, label="Basin", title="Choptank River near Greensboro")
-plot!(river.geometry; color=:navy, linewidth=2, label="Main stem")
-```
 
 ## Sites along a river
 
@@ -56,13 +55,17 @@ have hundreds of thousands.
 
 ## The watershed above any point
 
-StreamStats draws the watershed of any point on a stream, with or without a gage, and computes its
-characteristics. The point is a longitude and a latitude, and the first argument is the state:
+StreamStats finds the watershed of any point on a stream, with or without a gage, and computes its
+characteristics. The arguments are the state, the longitude and the latitude. This asks for the drainage area
+and the percentage of forest:
 
-```@example basins
-ws, _ = StreamStats.watershed("NY", -76.5, 42.4; basin_characteristics=["DRNAREA"])
-select(ws.parameters, :code, :name, :value, :unit)
+```julia
+ws, _ = StreamStats.watershed("MD", -75.7858, 38.9972;
+                              basin_characteristics=["DRNAREA", "FOREST"])
+ws.parameters            # a row for each characteristic, with its value and unit
+StreamStats.basin(ws)    # the outline of the watershed, as a table
 ```
 
-`StreamStats.basin(ws)` is the outline of the watershed as a table. Without `basin_characteristics` the
-service computes all that it has for the state, which takes longer.
+Compare the outline with a map before you use the numbers: the service can return a basin of a few grid cells
+in place of the whole one. A characteristic that the service could not compute has a `value` of `missing`, and the reason in `msg`. Without
+`basin_characteristics`, the service computes all that it has for the state, which takes longer.

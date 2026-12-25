@@ -14,7 +14,9 @@ were made from the live services when this documentation was built.
 | [Water use](water-use.md) | Public-supply withdrawals of a state by month and source |
 
 The examples use [DataFrames.jl](https://dataframes.juliadata.org/stable/) and
-[Plots.jl](https://docs.juliaplots.org/stable/). To run many of them,
+[Plots.jl](https://docs.juliaplots.org/stable/), and those with maps use
+[GeoDataFrames.jl](https://github.com/evetion/GeoDataFrames.jl). To install them, run
+`Pkg.add(["DataFrames", "Plots", "GeoDataFrames"])`. If you run many examples,
 [set an API key](../getting-started.md#Get-an-API-key).
 
 The Python package has

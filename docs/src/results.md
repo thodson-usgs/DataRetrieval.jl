@@ -12,11 +12,11 @@ request:
 ```julia
 using DataRetrieval, DataFrames
 
-df, meta = WaterData.daily(monitoring_location_id="USGS-01491000", parameter_code="00060",
-                           time="2024-01-01/2024-01-31")
-meta.url                          # the request that was sent
-meta.elapsed                      # the seconds it took
-meta["x-ratelimit-remaining"]     # a header of the reply: the requests left in this hour
+df, meta = WaterData.daily(monitoring_location_id="USGS-01491000",
+                           parameter_code="00060", time="2024-01-01/2024-01-31")
+meta.url                         # the request that was sent
+meta.elapsed                     # the seconds it took
+meta["x-ratelimit-remaining"]    # a header of the reply: the requests left
 ```
 
 A query that matches nothing returns a table with no rows and is not an error, so test
@@ -25,12 +25,28 @@ A query that matches nothing returns a table with no rows and is not an error, s
 `ratings` returns a dictionary of tables, one for each rating file, and `StreamStats.watershed` a
 [`StreamStats.Watershed`](@ref).
 
-Water Data and NGWMN tables also carry the URL, as
+The table carries the URL too, as
 [metadata of DataFrames.jl](https://dataframes.juliadata.org/stable/lib/metadata/), so it is still
 there when only the table is kept:
 
 ```julia
 metadata(df, "url")
+```
+
+The rest of this page describes the tables of the Water Data APIs. Those of `samples` and `WQP` have the
+columns of the Water Quality Exchange, and a UTC time such as `Activity_StartDateTime` for each date, time
+and time zone; see [Water quality](examples/water-quality.md).
+
+## One row for each value
+
+A table has a row for each value, so two parameters at one time are in two rows. To give each parameter a
+column of its own:
+
+```julia
+long, _ = WaterData.daily(monitoring_location_id="USGS-01491000", statistic_id="00003",
+                          parameter_code=["00060", "00010"],
+                          time="2024-01-01/2024-01-31")
+wide = unstack(long, [:monitoring_location_id, :time], :parameter_code, :value)
 ```
 
 ## Units
@@ -40,7 +56,7 @@ carries it too:
 
 ```julia
 colmetadata(df, :value, "unit")             # "ft^3/s"
-colmetadata(df, :value, "unit", nothing)    # `nothing` when the rows have several units
+colmetadata(df, :value, "unit", nothing)    # `nothing` if there are several units
 ```
 
 Selecting columns, filtering and sorting keep it, and `unit(df, :value)` of
@@ -65,8 +81,8 @@ To see times in local time, use [TimeZones.jl](https://github.com/JuliaTime/Time
 ```julia
 using TimeZones
 
-df, _ = WaterData.continuous(monitoring_location_id="USGS-01491000", parameter_code="00060",
-                             time="2024-03-01/2024-03-02")
+df, _ = WaterData.continuous(monitoring_location_id="USGS-01491000",
+                             parameter_code="00060", time="2024-03-01/2024-03-02")
 df.local_time = astimezone.(ZonedDateTime.(df.time, tz"UTC"), tz"America/New_York")
 ```
 
@@ -93,15 +109,15 @@ reference system EPSG:4326:
 using GeoDataFrames
 import GeoDataFrames.GeoInterface as GI
 
-sites, _ = WaterData.monitoring_locations(state="RI", site_type="Stream",
-                                          properties=["monitoring_location_id", "drainage_area"])
+sites, _ = WaterData.monitoring_locations(
+    state="RI", site_type="Stream", properties=["monitoring_location_id", "drainage_area"])
 GI.x.(sites.geometry)                       # longitudes
 GeoDataFrames.write("sites.gpkg", sites)    # a file that GIS programs read
 ```
 
 Plots draws the lines and polygons of `NLDI` directly, as in `plot(basin.geometry)`.
 
-Without it, `geometry` holds the coordinates, such as `[-75.79, 38.997]`.
+Without GeoDataFrames, `geometry` holds the coordinates, such as `[-75.79, 38.997]`.
 
 Rows at one location share one geometry in memory. To change the coordinates of a single row, change
 a copy, `deepcopy(df.geometry[1])`; see [Memory](chunking.md#Memory).

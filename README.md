@@ -6,15 +6,16 @@
 
 DataRetrieval.jl downloads water data from the web services of the U.S. Geological Survey
 (USGS) and its partners: streamflow, groundwater levels, water quality, monitoring locations,
-river networks and water use. Each function sends a query and returns a `DataFrame`. It is
-the Julia counterpart of the R package
+river networks and water use. Each function sends a query and returns a `DataFrame` with a
+description of the request. It is the Julia counterpart of the R package
 [dataRetrieval](https://github.com/DOI-USGS/dataRetrieval) and the Python package
 [dataretrieval](https://github.com/DOI-USGS/dataretrieval-python).
 
 > [!NOTE]
 > This repository is the maintained successor to
 > [DOI-USGS/DataRetrieval.jl](https://github.com/DOI-USGS/DataRetrieval.jl), which was archived
-> in 2026. Development, issues and pull requests are here. If you used that version, see
+> in 2026. Development, issues and pull requests are here. It is a personal project, not a USGS
+> product; see the [disclaimer](#disclaimer). If you used the original, see
 > [Upgrading](https://thodson-usgs.github.io/DataRetrieval.jl/dev/upgrading/): the `NWIS`
 > functions were removed because USGS is retiring the services they called.
 
@@ -30,20 +31,11 @@ Pkg.add(url="https://github.com/thodson-usgs/DataRetrieval.jl")
 
 ## Quick start
 
-The USGS Water Data APIs limit the number of requests in an hour. To raise the limit,
-[register for a free API key](https://api.waterdata.usgs.gov/signup/) and set it as the
-environment variable `API_USGS_PAT` before you start Julia, or for one session:
-
-```julia
-using DataRetrieval
-set_token!("your_api_key")
-```
-
 Get the daily mean discharge (parameter code `00060`, statistic code `00003`) of the Choptank
 River near Greensboro, Maryland, for January 2024:
 
 ```julia
-using Dates
+using DataRetrieval, Dates
 
 df, meta = WaterData.daily(monitoring_location_id="USGS-01491000",
                            parameter_code="00060", statistic_id="00003",
@@ -57,12 +49,16 @@ Find the stream sites of an area, then the latest gage height at each of them:
 
 ```julia
 sites, _ = WaterData.monitoring_locations(state="DE", site_type="Stream")
-latest, _ = WaterData.latest_continuous(monitoring_location_id=sites.monitoring_location_id,
-                                        parameter_code="00065")
+latest, _ = WaterData.latest_continuous(
+    monitoring_location_id=sites.monitoring_location_id, parameter_code="00065")
 ```
 
 A filter takes one value or a list. A list too long for one request is split, and the pieces
 are fetched at the same time.
+
+These queries work without an API key, but USGS limits the number of requests in an hour. To raise
+the limit, [register for a free key](https://api.waterdata.usgs.gov/signup/) and set it as the
+environment variable `API_USGS_PAT`, or for one session with `set_token!("your_api_key")`.
 
 ## Available data services
 
@@ -75,14 +71,20 @@ are fetched at the same time.
 | `StreamStats` | Watershed delineation and basin characteristics | [StreamStats](https://streamstats.usgs.gov/) |
 | `NWDC` | Modeled water use | [National Water Availability Assessment Data Companion](https://water.usgs.gov/nwaa-data/) |
 
+[Data services](https://thodson-usgs.github.io/DataRetrieval.jl/dev/services/) lists the
+function for each kind of data.
+
 ## Documentation
 
-The [documentation](https://thodson-usgs.github.io/DataRetrieval.jl/dev/) has a user guide
+The [documentation](https://thodson-usgs.github.io/DataRetrieval.jl/dev/) starts with
+[Getting started](https://thodson-usgs.github.io/DataRetrieval.jl/dev/getting-started/). It has a
+user guide
 ([queries](https://thodson-usgs.github.io/DataRetrieval.jl/dev/queries/),
 [results](https://thodson-usgs.github.io/DataRetrieval.jl/dev/results/),
 [errors](https://thodson-usgs.github.io/DataRetrieval.jl/dev/errors/),
 [configuration](https://thodson-usgs.github.io/DataRetrieval.jl/dev/configuration/),
-[large queries](https://thodson-usgs.github.io/DataRetrieval.jl/dev/chunking/)),
+[large queries](https://thodson-usgs.github.io/DataRetrieval.jl/dev/chunking/),
+[bulk downloads](https://thodson-usgs.github.io/DataRetrieval.jl/dev/bulk/)),
 [examples](https://thodson-usgs.github.io/DataRetrieval.jl/dev/examples/) for each kind of data,
 the [R and Python names](https://thodson-usgs.github.io/DataRetrieval.jl/dev/python-names/) of
 each function, and the
@@ -102,7 +104,9 @@ Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 Jayaram Hariharan wrote the original package, which the USGS released in 2023. The functions
 are ported from the R and Python packages.
 
-Much of the present code was written with AI coding tools, including GitHub Copilot and Claude
+## Use of generative AI
+
+Much of this package was written with AI coding tools, including GitHub Copilot and Claude
 Code. Automated tests cover it, and a nightly run queries the real services, but not every
 function has been checked by hand against the R and Python packages. If a result looks wrong,
 please [open an issue](https://github.com/thodson-usgs/DataRetrieval.jl/issues).

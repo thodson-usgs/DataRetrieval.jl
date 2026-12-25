@@ -1,7 +1,8 @@
 # Parquet reader for the Water Data bulk files
 
 [`WaterData.bulk_daily`](@ref) and [`WaterData.bulk_continuous`](@ref) read Parquet files with
-DuckDB.jl. This page records why, and what the published files need from a reader.
+DuckDB.jl. This page is a design note for contributors: it records why, and what the published
+files need from a reader. To use the files, see [Bulk downloads](bulk.md).
 
 Measured on 2026-12-23, Julia 1.12.5, macOS arm64. DuckDB was also loaded on
 Julia 1.10.14, where it returned the right row count.

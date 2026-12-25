@@ -84,6 +84,7 @@ error that names its replacement; see [Upgrading](upgrading.md).
 | The basin upstream of a site | [`NLDI.basin`](@ref) |
 | Flowlines upstream or downstream | [`NLDI.flowlines`](@ref) |
 | Sites and other features along the river, or at a point | [`NLDI.features`](@ref) |
+| Any of these as parsed GeoJSON | [`NLDI.search`](@ref) |
 | The watershed above any point on a stream, and its characteristics | [`StreamStats.watershed`](@ref) |
 | Modeled public-supply, irrigation and thermoelectric water use | [`NWDC.wateruse`](@ref) |
 

@@ -6,7 +6,9 @@ CurrentModule = DataRetrieval
 
 The Water Data service refuses a request of more than about 8,200 bytes of URL and body.
 A query that names thousands of locations is longer than that, so the `WaterData` getters
-split it. The split is automatic and the result is the one the unsplit query would give.
+split it, and so do those of `NGWMN`. The split is automatic and the result is the one the unsplit
+query would give. `NWDC.wateruse` sends one request for each area of a list, and can be resumed in the
+same way.
 
 ```julia
 sites = readlines("my_5000_sites.txt")        # "USGS-01646500", ...
@@ -36,8 +38,9 @@ df, meta = WaterData.daily(monitoring_location_id=sites, parameter_code="00060",
 ## Concurrency and `target_chunks`
 
 The pieces run as tasks, with at most `concurrency` requests in flight (default 32).
-`target_chunks` splits a query that would fit into up to that many pieces. It is not on by
-default, since each piece spends rate-limit quota.
+`target_chunks` splits a query that would fit into up to that many pieces, or chunks. The pages of
+one piece are fetched one after another and the pieces at the same time, so more pieces make a
+result of many pages faster. It is not on by default, since each piece costs at least one request.
 
 ```julia
 with_config(Configuration(:waterdata; concurrency=4, target_chunks=8)) do
@@ -62,9 +65,11 @@ catch e
     e isa FanOutInterrupted || rethrow()
     @warn "stopped" e.completed e.total retry_after(e)
     sleep(something(retry_after(e), 60))
-    df, meta = resume!(e.call)       # the full, final table, as an uninterrupted call returns it
+    df, meta = resume!(e.call)    # the whole table, as an uninterrupted call returns it
 end
 ```
+
+[Errors and retries](errors.md#Resume-a-large-query) has a loop that resumes more than once.
 
 - `e.completed` and `e.total` count the pieces, `e.cause` is the failure, and
   `partial_results(e.call)` is the `(DataFrame, Metadata)` of each finished piece, in order.

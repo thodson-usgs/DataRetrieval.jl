@@ -6,13 +6,14 @@ CurrentModule = DataRetrieval
 
 DataRetrieval.jl downloads water data from the web services of the U.S. Geological Survey
 (USGS) and its partners: streamflow, groundwater levels, water quality, monitoring locations,
-river networks and water use. Each function sends a query and returns a `DataFrame`:
+river networks and water use. Each function sends a query and returns a `DataFrame` with a
+description of the request:
 
 ```julia
 using DataRetrieval
 
-df, meta = WaterData.daily(monitoring_location_id="USGS-01491000", parameter_code="00060",
-                           time="2024-01-01/2024-01-31")
+df, meta = WaterData.daily(monitoring_location_id="USGS-01491000",
+                           parameter_code="00060", time="2024-01-01/2024-01-31")
 ```
 
 It is the Julia counterpart of the R package
@@ -21,8 +22,8 @@ It is the Julia counterpart of the R package
 Python package, with the same argument names; see [R and Python names](python-names.md).
 
 !!! note "The maintained successor to DOI-USGS/DataRetrieval.jl"
-    The [original repository](https://github.com/DOI-USGS/DataRetrieval.jl) was archived in
-    2026. Development, issues and pull requests are now in
+    The [original repository](https://github.com/DOI-USGS/DataRetrieval.jl) was archived
+    in 2026. Development, issues and pull requests are now in
     [thodson-usgs/DataRetrieval.jl](https://github.com/thodson-usgs/DataRetrieval.jl). This is a
     personal project, not a USGS product: see the [Disclaimer](disclaimer.md). If you used the
     original, see [Upgrading](upgrading.md).

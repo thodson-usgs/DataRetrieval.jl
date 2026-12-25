@@ -1,4 +1,4 @@
-using Documenter, DataRetrieval
+using Documenter, DataRetrieval, Plots
 
 DocMeta.setdocmeta!(DataRetrieval, :DocTestSetup, :(using DataRetrieval); recursive=true)
 
@@ -17,6 +17,9 @@ for (file, title) in ("CONTRIBUTING.md" => "Contributing", "LICENSE.md" => "Lice
         $text""")
 end
 
+# Room for the last label of a time axis, which is cut off at the default margin.
+Plots.default(right_margin=5Plots.mm)
+
 makedocs(
     modules = [DataRetrieval],
     sitename = "DataRetrieval.jl",
@@ -29,7 +32,7 @@ makedocs(
         "Data services" => "services.md",
         "User guide" => ["queries.md", "results.md", "errors.md", "configuration.md",
                          "chunking.md", "bulk.md"],
-        "Examples" => ["examples/index.md", "examples/sites.md", "examples/streamflow.md",
+        "Examples" => ["Overview" => "examples/index.md", "examples/sites.md", "examples/streamflow.md",
                        "examples/statistics.md", "examples/groundwater.md",
                        "examples/water-quality.md", "examples/basins.md",
                        "examples/water-use.md"],
