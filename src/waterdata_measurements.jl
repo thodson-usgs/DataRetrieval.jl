@@ -1,34 +1,27 @@
-# Values measured in person rather than by a sensor: annual peaks, with the field and
-# channel measurements that share their getters in waterdata_collections.jl. Included by
-# `WaterData` (WaterData.jl).
+# The annual peaks. The other values measured in person, the field and channel measurements, are
+# in waterdata_collections.jl. Included by `WaterData` (WaterData.jl).
 #
-# Ported from python-dataretrieval's `waterdata/measurements.py` (main 40407228). Python
-# writes `get_peaks` out with every filter as a named parameter; here it is a keyword
-# getter like the others, and `_QUERYABLES["peaks"]` says which filters the collection takes.
+# Ported from python-dataretrieval's `waterdata/measurements.py`.
 
 """
-    peaks(; ssl_check=true, kwargs...)
+    peaks(; ssl_check=true, kwargs...) -> (DataFrame, Metadata)
 
-Get the annual peak streamflow and stage record of monitoring locations, from `peaks`.
+Get the annual peaks of streamflow and stage.
 
-A peak is the largest value observed at a location in a water year, and is the standard
-input to flood-frequency analysis (a log-Pearson Type III fit, for example). The
-collection has one row for each location, parameter and water year, with the peak `value`
-and the `time` it occurred. A streamgage typically has a series for stage (`"00065"`, in
-`ft`) and one for discharge (`"00060"`, in `ft^3/s`). The record's id is `peak_id`.
+A peak is the largest value at a location in a water year, which ends on September 30: water year
+2024 is October 1, 2023 to September 30, 2024. There is a row for each location, parameter and
+water year, with the peak in `value` and its `Date` in `time`. `time_of_day` is text, or
+`missing` for a peak recorded only to the day. `peak_since` is the year since which the peak has
+been the record, or `missing`. The last column, `peak_id`, is the service's id for the peak.
 
-`water_year`, `year`, `month`, `day` and `peak_since` take integers or lists of them. The
-water year ends on September 30, so water year 2024 is October 1, 2023 to September 30,
-2024. `peak_since` is the year since which the peak has been the record; many rows have
-none. `time` is a `Date`, and `time_of_day` the time of day as text, which is missing for
-a historical peak recorded only to the day.
+The filters most used are `monitoring_location_id`, `parameter_code` (`"00060"` for discharge,
+`"00065"` for stage) and `water_year`. `water_year`, `year`, `month`, `day` and `peak_since` take
+an integer or a vector of them.
 
+# Examples
 ```julia
-# the whole record at one gage, then discharge peaks of three gages in four water years
-df, _ = WaterData.peaks(monitoring_location_id="USGS-02238500")
-df, _ = WaterData.peaks(monitoring_location_id=["USGS-07069000", "USGS-07064000",
-                                                "USGS-07068000"],
-                        parameter_code="00060", water_year=[2020, 2021, 2022, 2023])
+df, meta = WaterData.peaks(monitoring_location_id=["USGS-07069000", "USGS-07064000"],
+                           parameter_code="00060", water_year=[2020, 2021, 2022, 2023])
 ```
 
 $_GETTER_ARGUMENTS

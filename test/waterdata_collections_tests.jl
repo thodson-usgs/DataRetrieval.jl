@@ -724,8 +724,8 @@ const _BEGIN_AND_END = ("combined-metadata", "field-measurements-metadata",
                 WaterData.time_series_methods(monitoring_location_id=nothing)
                 @test length(requests(inner)) == 1
             end
-            @test occursin("series_metadata(monitoring_location_id=\"USGS-01646500\"); " *
-                           "time_series_methods(time_series_id=", e.msg)
+            @test occursin("WaterData.series_metadata(monitoring_location_id=\"USGS-01646500\"); " *
+                           "WaterData.time_series_methods(time_series_id=", e.msg)
             @test isempty(requests(fake))
         end
     end

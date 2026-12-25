@@ -1,16 +1,11 @@
-# The continuous value nearest to each of a list of times. Included by `WaterData`
+# The continuous value nearest to each of several times. Included by `WaterData`
 # (WaterData.jl).
 #
-# Ported from python-dataretrieval's `waterdata/nearest.py` (main 40407228). One bracketed
-# window `(time >= t-window AND time <= t+window)` is built for each target and the
-# windows are joined by `OR` into one CQL filter, so a list of targets is one query that
-# `continuous` splits and fans out like any other (a long list is many requests). The
-# observation closest to each target is then picked, for each time series (in Python, at
-# that commit, for each location).
-#
-# Python wraps an interrupted call in a `_NearestCall` so that a resume returns the
-# nearest-shaped result. `NearestCall` does the same for `resume!`. Python names the
-# targets' positions from 0; here they count from 1, as a Julia index does.
+# Ported from python-dataretrieval's `waterdata/nearest.py`. One bracketed window
+# `(time >= t-window AND time <= t+window)` is built for each target and the windows are
+# joined by `OR` into one CQL filter, so a vector of targets is one query that is split and
+# fanned out like any other (a long one is many requests). The observation closest to each
+# target is then picked, for each time series.
 
 import DataFrames: AbstractDataFrame
 import ..resume!, ..partial_results, ..completed_chunks, ..FanOutInterrupted,
@@ -20,9 +15,10 @@ import ..resume!, ..partial_results, ..completed_chunks, ..FanOutInterrupted,
 """
     NearestResponseError(message)
 
-The service's answer to a [`nearest_continuous`](@ref) query lacks the `time`,
-`monitoring_location_id` or `time_series_id` column. A [`DataRetrievalError`](@ref); retrying
-the request may help, and a repeat should be reported.
+The service's answer to a [`nearest_continuous`](@ref) query lacks the column `time`,
+`monitoring_location_id` or `time_series_id`. A
+[`DataRetrievalError`](@ref DataRetrieval.DataRetrievalError). Retry the request, and report the
+answer if the problem persists.
 """
 struct NearestResponseError <: DataRetrievalError
     message::String
@@ -35,7 +31,7 @@ const _NEAREST_TIE_RULES = (:first, :last, :mean)
 const _NEAREST_MISSING = "`missing`, `nothing`, `NaN` or `\"\"`"
 const _NEAREST_EXAMPLE = "targets=[\"2024-01-01T12:00:00Z\"]"
 
-# A single value is one target; anything else that iterates is a list of them.
+# A single value is one target; anything else that iterates holds several.
 _nearest_items(x::Union{AbstractString,TimeType,Number,Missing,Nothing}) = Any[x]
 _nearest_items(x) = collect(Any, x)
 
@@ -52,11 +48,11 @@ _nearest_instant(::Any) = nothing
 """
     _nearest_targets(targets) -> Vector{DateTime}
 
-`targets` (one time or a list of them) as UTC `DateTime`s. A `DateTime` or `Date` has no
-zone and is read as UTC, and a string is ISO 8601 (an offset is applied). A number is
-refused, because it has no unit: `1.5e9` could be seconds or milliseconds. An empty list
-and a missing entry (`missing`, `nothing`, `NaN` or `""`) are refused too, with the
-position of the entries to correct.
+`targets` (one time or several) as UTC `DateTime`s. A `DateTime` or `Date` has no zone and is
+read as UTC, and a string is ISO 8601 (an offset is applied). A number is refused, because it
+has no unit: `1.5e9` could be seconds or milliseconds. No targets at all and a missing entry
+(`missing`, `nothing`, `NaN` or `""`) are refused too, with the position of the entries to
+correct.
 """
 function _nearest_targets(targets)
     items = _nearest_items(targets)
@@ -73,7 +69,7 @@ function _nearest_targets(targets)
         parsed[i] === nothing && throw(ArgumentError(string(
             "targets could not be parsed as timestamps: ", repr(x), " (position ", i,
             ", counting from 1). Pass DateTimes or ISO 8601 strings, e.g. ",
-            "'2024-01-01T12:00:00Z'.")))
+            "\"2024-01-01T12:00:00Z\".")))
     end
     isempty(items) && throw(ArgumentError(string(
         "targets is empty; there is nothing to find a nearest value for. Pass at least ",
@@ -130,8 +126,8 @@ _window_ms(x::AbstractString) = _duration_ms(x)
 _window_ms(::Any) = nothing
 
 # `window` as milliseconds, refusing what cannot bound a match: a number (it has no unit),
-# a missing window, a negative one (which inverts every bound and returns an empty frame
-# that looks like a gap in the data) and one that is not a duration.
+# a missing window, a negative one (which inverts every bound and returns an empty table that
+# looks like a gap in the data) and one that is not a duration.
 function _nearest_window(window)
     example = "Pass an ISO 8601 duration, e.g. window=\"PT7M30S\", or a period such as " *
               "Minute(7) + Second(30)."
@@ -173,8 +169,8 @@ end
 # a row is from.
 const _NEAREST_COLUMNS = ("time", "monitoring_location_id", "time_series_id")
 
-# A caller's `properties` gains the columns of `_NEAREST_COLUMNS` it lacks. Without them a
-# list such as `["time", "value"]` would return rows that cannot be told apart.
+# A caller's `properties` gains the columns of `_NEAREST_COLUMNS` it lacks. Without them
+# `["time", "value"]` would return rows that cannot be told apart.
 function _nearest_properties(properties)
     properties === nothing && return nothing
     names = properties isa AbstractString ? [String(properties)] : collect(String, properties)
@@ -285,11 +281,11 @@ _nearest_result(selector::NearestSelector, df, meta) =
 """
     NearestCall
 
-The `call` of a [`FanOutInterrupted`](@ref) raised by [`nearest_continuous`](@ref). It
-wraps the interrupted query so that [`resume!`](@ref) returns the nearest rows, not the
-continuous rows they were chosen from, and so does the next interruption of a resume.
-[`partial_results`](@ref) returns the nearest rows of the finished pieces, as a
-one-element list holding their `(DataFrame, Metadata)`.
+The `call` of a [`FanOutInterrupted`](@ref DataRetrieval.FanOutInterrupted) thrown by
+[`nearest_continuous`](@ref). [`resume!`](@ref DataRetrieval.resume!) sends the requests that did
+not finish and returns the nearest rows.
+[`partial_results`](@ref DataRetrieval.partial_results) returns the nearest rows of the finished
+pieces, a vector with one `(DataFrame, Metadata)`.
 """
 struct NearestCall
     inner::FanOut
@@ -332,58 +328,61 @@ end
 # ── The function ─────────────────────────────────────────────────────────────
 
 """
-    nearest_continuous(targets; monitoring_location_id=nothing, parameter_code=nothing,
-                       window="PT7M30S", on_tie=:first, ssl_check=true, kwargs...)
+    nearest_continuous(targets; window="PT7M30S", on_tie=:first, ssl_check=true,
+                       kwargs...) -> (DataFrame, Metadata)
 
-Get the continuous observation nearest each of the times in `targets`.
+Get the continuous value nearest to each of the times in `targets`.
 
-The continuous service matches `time` exactly, with no tolerance, and cannot sort or
-limit by distance. This function asks for every observation within `window` of any target
-in one query (a long list of targets is split and fetched concurrently, like any other
-query, and resumes the same way), then picks the nearest for each time series and target.
-Each parameter at a location is a time series of its own, and one parameter can have
-several, such as the gage height at two points on a stream.
+There is a row for each time series and target with a value in the window, with the columns of
+[`continuous`](@ref) and `target_time`. Each parameter at a location is a time series of its own,
+and one parameter can have several; choose one with `time_series_id`. A target with no value in
+its window is left out, with no warning.
 
-- `targets`: a `DateTime`, `Date`, ISO 8601 string, or a list of them. Times without a
-  zone are UTC and an offset is applied. A number is refused because it has no unit
-  (convert it with `Dates.unix2datetime`), and so is an empty list or a missing entry,
-  with its position in the message.
-- `window`: how far before and after each target to look, an ISO 8601 duration
-  (`"PT7M30S"`, `"PT1H"`), a clock (`"00:07:30"`) or a period (`Minute(15)`,
-  `Minute(7) + Second(30)`). It must not be negative; zero matches only an observation at
-  the target. The default is half the 15-minute cadence of a typical gage, so that a
-  window holds one observation. Widen it for irregular cadences or gaps in the data.
-- `on_tie`: what to do when two observations are equally near a target, which happens
-  when it lies at the midpoint of two readings (`:first` keeps the earlier, `:last` the
-  later). `:mean` averages the numeric columns and sets `time` to the target, since no
-  observation exists at the midpoint.
-- `monitoring_location_id`, `parameter_code` and every other keyword argument are those
-  of [`continuous`](@ref), except `time`, `filter` and `filter_lang`, which this function
-  sets and which throw an `ArgumentError`. To keep one of several time series, pass its
-  `time_series_id`. A `properties` list gains `time`, `monitoring_location_id` and
-  `time_series_id` when it lacks them, because the match needs them. `max_rows`
-  and `no_paging` limit the observations fetched, not the rows returned, so a result
-  chosen from them can lack a target's nearest observation; leave them unset.
+- `targets`: a `DateTime`, a `Date`, an ISO 8601 string or a vector of them. A time without an
+  offset is UTC.
+- `window`: how far before and after each target to look, as a period (`Minute(15)`), an ISO 8601
+  duration (`"PT15M"`) or a clock (`"00:15:00"`). The default is half of the 15 minutes between
+  the values of a typical gage, so that a window holds one value. Widen it for a gage that
+  records less often.
+- `on_tie`: what to return when two values are equally near a target. `:first` is the earlier and
+  `:last` the later. `:mean` is the mean of the numeric columns, with `time` set to the target.
+- `monitoring_location_id`, `parameter_code` and the other keyword arguments are those of
+  [`continuous`](@ref), except `time`, `filter` and `filter_lang`, which throw an
+  `ArgumentError`.
 
-The result is a `DataFrame` of the columns of `continuous` and a `target_time` column,
-with a row for each time series and target that has an observation in its window, series
-in the order they appear and targets in the order given. A target with none is left out,
-with no warning. The `Metadata` is that of the `continuous` query.
-
-A transient failure partway raises a [`FanOutInterrupted`](@ref) as `continuous` does.
-`resume!(e.call)` returns the nearest rows, and `e.partial` and `partial_results(e.call)`
-hold the nearest rows of the finished pieces. A response without the `time`,
-`monitoring_location_id` or `time_series_id` column raises a [`NearestResponseError`](@ref).
-
+# Examples
 ```julia
+using Dates
+
 targets = [DateTime(2023, 6, 15, 10, 30, 31), DateTime(2023, 6, 15, 14, 7, 12)]
 df, meta = WaterData.nearest_continuous(targets; monitoring_location_id="USGS-02238500",
                                         parameter_code="00060")
 
-# widen the window, and average two readings equally near
+# a wider window, and the mean of two values equally near
 df, meta = WaterData.nearest_continuous(targets; monitoring_location_id="USGS-02238500",
-                                        parameter_code="00060", window="PT30M", on_tie=:mean)
+                                        parameter_code="00060", window=Minute(30), on_tie=:mean)
 ```
+
+# Extended help
+
+The service matches `time` exactly and cannot sort by distance. This function asks for every
+value within `window` of any target in one query, which is split and resumed like any other when
+the targets are many, and picks the nearest. The rows are in order of time series, then of
+`targets`, and the `Metadata` is that of the query.
+
+A window must have a fixed length, so `Month(1)` is refused, and cannot be negative. With a
+window of zero only a value at the target itself matches. A number is refused as a target or a
+window, because it has no unit (`Dates.unix2datetime` converts a time in seconds). An empty vector
+of targets and a missing entry are refused too.
+
+`properties` gains `time`, `monitoring_location_id` and `time_series_id` when it lacks them,
+because the match needs them. `max_rows` and `no_paging` limit the values fetched, not the rows
+returned, so the nearest value can be left out; do not set them.
+
+When a request fails with a 429, a 5xx or a dropped connection, the call throws a
+[`FanOutInterrupted`](@ref DataRetrieval.FanOutInterrupted), and `resume!(e.call)` returns the
+nearest rows (see [`NearestCall`](@ref)). An answer without a column that the match needs throws
+a [`NearestResponseError`](@ref).
 """
 function nearest_continuous(targets; window="PT7M30S", on_tie=:first, kwargs...)
     for forbidden in (:time, :filter, :filter_lang)

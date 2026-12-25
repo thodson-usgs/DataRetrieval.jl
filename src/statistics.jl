@@ -1,6 +1,5 @@
 # The USGS Water Data statistics API: period-of-record normals (`stats_por`) and interval
-# statistics (`stats_date_range`). Included inside the `WaterData` module (see
-# WaterData.jl); the public names stay `WaterData.stats_por` and `WaterData.stats_date_range`.
+# statistics (`stats_date_range`). Included inside the `WaterData` module (see WaterData.jl).
 #
 # Ported from python-dataretrieval's `waterdata/stats.py`. The service is not OGC: a
 # response is a GeoJSON collection whose features nest `data` (one entry per parameter)
@@ -35,66 +34,66 @@ const _STATS_FIXED_PERCENTILES = ("minimum" => 0.0, "median" => 50.0, "maximum" 
 """
     stats_por(; expand_percentiles=true, ssl_check=true, kwargs...) -> (DataFrame, Metadata)
 
-Statistics of a day of the year and a month of the year over the whole record: minimum,
-maximum, mean, median and percentiles (the `observationNormals` endpoint). See the
-[statistics documentation](https://waterdata.usgs.gov/statistics-documentation/). The API
-is in beta and may change.
+Get statistics of each day of the year, or each month of the year, over the whole record.
 
-The filters are `monitoring_location_id`, `parameter_code`, `computation_type`
-(`"arithmetic_mean"`, `"maximum"`, `"median"`, `"minimum"`, `"percentile"`),
-`start_date` and `end_date` (`"MM-DD"`), `normal_type` (`"DOY"` or `"MOY"`),
-`approval_status`, `parent_time_series_id`, `site_type_code`, `site_type_name`,
-`country_code`, `state` (a name, postal code or FIPS code, sent as `state_code`),
-`state_code` (`"US:XX"`), `county_code` (`"US:XX:YYY"`) and `page_size` (locations per
-page, default 1000). Each takes a string or a list of strings; a list returns the rows
-of every value in it. Another argument throws an `ArgumentError` that lists the valid ones.
+There is a row for each location, parameter, day or month, and statistic. A percentile
+computation has a row for each percentile, with the level in the column `percentile` (0 for a
+minimum, 50 for a median, 100 for a maximum and `missing` for a mean). The filters are:
 
-The result has a row for each location, parameter, daily statistic (`parent_statistic_id`
-and `parent_statistic_name`) and computation. All pages are followed, and a failure on any
-page raises a [`PaginationError`](@ref) that names the page's `next_token`, rather than
-returning the pages so far. `value` and `percentile` are numbers.
+- `monitoring_location_id`, `parameter_code`
+- `computation_type`: `"arithmetic_mean"`, `"minimum"`, `"median"`, `"maximum"` or `"percentile"`
+- `normal_type`: `"DOY"` for days of the year or `"MOY"` for months. Without it, both.
+- `start_date`, `end_date`: the days of the year, as `"MM-DD"`
+- `state` (a name, postal code or FIPS code), or `state_code` (`"US:55"`), `county_code`
+  (`"US:55:025"`), `country_code`, `site_type_code`, `site_type_name`
+- `approval_status`, `parent_time_series_id`
 
-With `expand_percentiles=true` (the default) a `percentile` computation, which the service
-sends as lists in `values` and `percentiles`, becomes one row for each of its percentiles,
-and those two columns are removed. A `percentile` column follows `value` for every
-computation: 0 for the minimum, 50 for the median, 100 for the maximum and `missing` for
-the rest. A percentile whose value is `nan` is dropped. With `false` the lists stay as
-the service sent them and there is no `percentile` column.
+Each takes one value or a vector, and a vector returns the rows of every value in it. The service
+is in beta and may change; see its
+[documentation](https://waterdata.usgs.gov/statistics-documentation/).
 
-`metadata(df, "url")` is the request URL, and `colmetadata(df, :value, "unit")` the unit of
-the values when they all have the same, as for the OGC getters.
-
-`geometry` holds each location's GeoJSON coordinates, or with GeoDataFrames loaded,
-GeoInterface geometries with the CRS EPSG:4326, as for the OGC getters.
-
+# Examples
 ```julia
-df, _ = WaterData.stats_por(monitoring_location_id="USGS-05114000", parameter_code="00060",
-                            computation_type="percentile")
-df, _ = WaterData.stats_por(monitoring_location_id="USGS-05114000",
-                            parameter_code=["00060", "00065"],
-                            start_date="01-01", end_date="01-31")
+# the percentiles of discharge on each day of January
+df, meta = WaterData.stats_por(monitoring_location_id="USGS-02037500", parameter_code="00060",
+                               computation_type="percentile", normal_type="DOY",
+                               start_date="01-01", end_date="01-31")
 ```
+
+# Extended help
+
+`parent_statistic_id` and `parent_statistic_name` say which daily statistic a row is computed
+from, such as the daily mean. With `expand_percentiles=false` a percentile computation is one row,
+with vectors in the columns `values` and `percentiles` as the service sends them, and there is no
+column `percentile`. Otherwise a percentile without a value is left out.
+
+Every page is read. `page_size` is the locations in each, 1000 by default. When a page after the
+first fails, the call throws a [`PaginationError`](@ref DataRetrieval.PaginationError) that names
+its `next_token`, and returns none of the pages. An argument that is not a filter throws an
+`ArgumentError` that lists the valid ones.
+
+`geometry` and the metadata of the table are as in [`daily`](@ref).
 """
 stats_por(; kwargs...) = _stats_get("observationNormals", _STATS_POR_ARGUMENTS,
                                     "WaterData.stats_por"; kwargs...)
 
 """
-    stats_date_range(; expand_percentiles=true, ssl_check=true, kwargs...) -> (DataFrame, Metadata)
+    stats_date_range(; expand_percentiles=true, ssl_check=true,
+                     kwargs...) -> (DataFrame, Metadata)
 
-Statistics of whole months and years of the record: minimum, maximum, mean, median and
-percentiles for each month, calendar year and water year (the `observationIntervals`
-endpoint). See the [statistics documentation](https://waterdata.usgs.gov/statistics-documentation/).
-The API is in beta and may change.
+Get statistics of each month, calendar year and water year of the record.
 
-It takes the arguments of [`stats_por`](@ref), except that `start_date` and `end_date`
-are `YYYY-MM-DD` (a `Date` is accepted) and that `interval_type` (`"month"`,
-`"calendar_year"`, `"water_year"`) takes the place of `normal_type`. The result is shaped
-as `stats_por`'s is, with an `interval_type` column.
+The arguments and the result are those of [`stats_por`](@ref), with two differences. `start_date`
+and `end_date` are a `Date` or `"YYYY-MM-DD"`, and every interval that they touch is returned.
+`interval_type` (`"month"`, `"calendar_year"` or `"water_year"`) takes the place of
+`normal_type`, and is a column of the result.
 
+# Examples
 ```julia
-df, _ = WaterData.stats_date_range(monitoring_location_id="USGS-12451000",
-                                   parameter_code="00060", computation_type="maximum",
-                                   start_date="2025-01-01", end_date="2025-01-01")
+# the maximum of January 2025, of 2025 and of water year 2025
+df, meta = WaterData.stats_date_range(monitoring_location_id="USGS-12451000",
+                                      parameter_code="00060", computation_type="maximum",
+                                      start_date="2025-01-01", end_date="2025-01-01")
 ```
 """
 stats_date_range(; kwargs...) = _stats_get("observationIntervals", _STATS_DATE_RANGE_ARGUMENTS,
@@ -109,7 +108,7 @@ function _stats_get(endpoint::String, valid, function_name::String;
     _refuse_credential_keywords(keys(kwargs))
     _reject_unknown_arguments(keys(kwargs), valid; function_name)
     args = _ogc_args(kwargs; state_rule=_STATS_STATE)
-    # The service pages by location; Python sends its default of 1000 explicitly.
+    # The service pages by location.
     any(p -> first(p) == "page_size", args) || push!(args, "page_size" => _STATS_PAGE_SIZE)
     for (i, (key, value)) in enumerate(args)
         key in ("start_date", "end_date") && (args[i] = key => _stats_date(value))
@@ -152,7 +151,7 @@ _nan_to_missing(col::AbstractVector) =
 The rows of one statistics response, and the cursor of the next page. A row is a
 location's properties (without `data`), its `geometry`, one entry of `values`, and the
 parameter keys of the `data` entry it is in. A location with no values is one row of its
-properties alone. A body with no features, or none at all, is an empty frame, so a page
+properties alone. A body with no features, or none at all, is an empty table, so a page
 like that in the middle of a result joins to the others. Every column is a `Vector{Any}`
 holding the values as they came, typed once the pages are joined.
 """
@@ -166,7 +165,7 @@ end
 function _stats_frame(body)
     features = body isa AbstractDict ? get(body, "features", nothing) : nothing
     (features isa AbstractVector && !isempty(features)) || return DataFrame()
-    rows = Vector{Pair{String,Any}}[]       # one list of (column => value) for each row
+    rows = Vector{Pair{String,Any}}[]       # the `column => value` pairs of each row
     outer_order, record_order = String[], String[]
     seen_outer, seen_record = Set{String}(), Set{String}()
     has_geometry = false
@@ -215,7 +214,7 @@ end
 
 # `df` with each `percentile` computation (which the service sends as the lists `values`
 # and `percentiles`) exploded to a row for each percentile, and a `percentile` column
-# after `value`. A row stays where it was. Python moves the exploded rows after the others.
+# after `value`. The new rows take the place of the one they come from.
 function _expand_percentiles(df::DataFrame)
     (nrow(df) > 0 && "computation" in names(df)) || return df
     computation = df.computation
