@@ -48,8 +48,9 @@ these pages, see [Contributing](contributing.md).
 
 Much of this package was written with AI coding tools, including GitHub Copilot and Claude
 Code, by porting the R and Python packages. Automated tests cover it, and a nightly run queries
-the real services, but not every function has been checked by hand against the originals. If a
-result looks wrong, please
+the real services. Before version 1.0.0, a script compared the result of every function that fetches
+data, for one query or more, with that of the R package, or with the service's own reply where R has
+no such function. If a result looks wrong, please
 [open an issue](https://github.com/thodson-usgs/DataRetrieval.jl/issues).
 
 ## Citation
@@ -60,4 +61,5 @@ To cite the original USGS software release, from which this project is derived:
 > from web services: U.S. Geological Survey software release, Julia package, Reston, Va.,
 > <https://doi.org/10.5066/P95XLHUH>.
 
-To identify the version you used, also give the address of this repository and the commit.
+To identify the version you used, also give the address of this repository and the version, which
+`pkgversion(DataRetrieval)` returns.
