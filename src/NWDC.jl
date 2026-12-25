@@ -258,7 +258,7 @@ julia> df, _ = NWDC.wateruse(model="wu-public-supply-wd",
                              variable=["pswdtot", "pswdgw", "pswdsw"], state="RI",
                              start_date="2020-01", time_resolution="monthly")
 
-julia> df, _ = NWDC.wateruse(model="wu-irrigation-wd", variable="iwdtot",
+julia> df, _ = NWDC.wateruse(model="wu-irrigation-wd", variable="irrwdtot",
                              state=["Wisconsin", "Michigan"], time_resolution="annualcy")
 ```
 """

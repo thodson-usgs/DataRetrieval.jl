@@ -461,9 +461,10 @@ express: a top-level `or`, `like` with `%` wildcards, comparisons, nested boolea
 a geometry predicate. Prefer a getter when one fits, because it checks more and names its
 filters. The result has the shape the collection's own getter returns.
 
-`collection` is a collection `data` accepts, such as `"daily"`. `cql` is a `Dict`, which is
-sent as JSON, or a `String`, which is sent as it is. It is one POST, so a body or URL over
-the service's size cap is not split: narrow the query. The grammar is documented at
+`collection` is a collection `data` accepts, such as `"daily"`. `cql` is CQL2 JSON: a
+`Dict`, or a `String`, which is sent as it is. CQL2 text goes in the `filter` of a getter.
+The query is one POST, so a body or URL over the service's size cap is not split: narrow the
+query. The grammar is documented at
 <https://api.waterdata.usgs.gov/docs/ogcapi/complex-queries/>.
 
 `limit` is the number of rows in each page and `max_rows` the most rows returned. The

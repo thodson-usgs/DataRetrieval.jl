@@ -30,8 +30,9 @@ NWDC
 
 ## Errors and metadata
 
-Every failure the package reports on purpose is a `DataRetrievalError`. Branch on
-`isretryable`, `status_code` and `retry_after` rather than on the concrete type.
+Every failed request throws a `DataRetrievalError`, and a mistake in the arguments an
+`ArgumentError`. Branch on `isretryable`, `status_code` and `retry_after` rather than on the
+concrete type; see [Errors and retries](errors.md).
 
 ```@meta
 CurrentModule = DataRetrieval

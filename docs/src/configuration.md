@@ -28,7 +28,7 @@ environment that sets only `API_USGS_PAT` leaves a `concurrency` in the file in 
 |:--- |:--- |:--- |
 | `api_key` | `API_USGS_PAT` | none |
 | `stac_api_key` | `STAC_USGS_PAT` | none (the catalog and files use `api_key`) |
-| `concurrency` | `API_USGS_CONCURRENT` | 32 (`"unbounded"` for no limit) |
+| `concurrency` | `API_USGS_CONCURRENT` | 32, and 4 for `NWDC` (`"unbounded"` for no limit) |
 | `retries` | `API_USGS_RETRIES` | 4 |
 | `stall_timeout` | `API_USGS_STALL_TIMEOUT` | 60 seconds (`0` for no limit) |
 | `progress` | `API_USGS_PROGRESS` | automatic: shown on a terminal and in a [notebook](chunking.md#Progress) |
@@ -113,6 +113,7 @@ reads it.
 [`show_configuration`](@ref) prints each setting, the value in effect, and where it
 came from. It never prints an API key, only whether one is set, and it reports a broken
 file or a bad value in the row it affects instead of raising.
+An *adapter* in its output is the part of the package for one service.
 
 ```
 julia> with_config(load_profile(:waterdata, "bulk")) do
@@ -149,11 +150,11 @@ When a progress line closes after a catalog request that used `api_key`, it says
 
 ## Pinning the Water Data API version
 
-Water Data requests the version in `WaterData`'s default. To use another while both are
-online, set `api_version` for the service, in code or in the `[waterdata]` table:
+Water Data requests `v1` of the API. To use `v0` until USGS retires it, set `api_version` for the
+service, in code or in the `[waterdata]` table:
 
 ```julia
-with_config(Configuration(:waterdata; api_version="v1")) do
+with_config(Configuration(:waterdata; api_version="v0")) do
     WaterData.daily(monitoring_location_id="USGS-05114000")
 end
 ```
