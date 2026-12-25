@@ -6,7 +6,7 @@ and the registered features, such as streamgages, that are linked to it.
 
 - [`flowlines`](@ref): the flowlines upstream or downstream of a place.
 - [`basin`](@ref): the basin that drains to a feature.
-- [`features`](@ref): the features along the river, or at a point.
+- [`features`](@ref): the features along the river, or the flowline at a point.
 - [`features_by_data_source`](@ref): every feature of a source.
 - [`search`](@ref): any of the first three.
 
@@ -58,6 +58,9 @@ const _FEATURE_PAIR_EXAMPLE = "feature_source=\"WQP\", feature_id=\"USGS-0103150
 # Shared by the conflict check and the nothing-supplied check, so both offer the same remedy.
 const _ORIGIN_HINT = "Navigate from a comid, such as comid=13294314, or from a feature, such " *
     "as $_FEATURE_PAIR_EXAMPLE, and not from both."
+# How far `features` and `search` follow the river when no distance is given, in kilometers.
+# Their `distance` is `nothing` by default, so that one given with a point can be refused.
+const _DEFAULT_DISTANCE = 50
 
 # ---------------------------------------------------------------------------
 # Data sources and argument checks
@@ -255,19 +258,22 @@ function _features_request(;
     )
     _require_together(
         ["lat" => lat, "long" => long];
-        context = "to navigate from a point",
+        context = "to name a point",
         remedy = "Pass both, such as lat=43.087, long=-89.509."
     )
     if lat !== nothing
-        # The pair is one origin, so it enters the conflict check as one entry.
+        # The service ignores every other argument beside a point, and the caller would get one
+        # flowline in place of the features asked for.
         _reject_together(
             [
-                "lat/long" => lat, "comid" => comid,
-                "feature_source" => feature_source, "feature_id" => feature_id,
+                "lat/long" => lat, "comid" => comid, "feature_source" => feature_source,
+                "feature_id" => feature_id, "data_source" => data_source,
+                "navigation_mode" => navigation_mode, "distance" => distance,
+                "stop_comid" => stop_comid,
             ];
-            context = "each names a different origin to navigate from",
-            remedy = "Navigate from a point (lat and long), a comid, or a feature " *
-                "(feature_source and feature_id): one origin per call."
+            context = "a point finds only the flowline there",
+            remedy = "Pass lat and long alone to get that flowline. To navigate, pass a comid, " *
+                "such as that flowline's, or feature_source and feature_id in place of lat and long."
         )
         return string(_api_base(), "/comid/position"),
             Pair{String, String}["coords" => string("POINT(", long, " ", lat, ")")]
@@ -303,25 +309,27 @@ function _features_request(;
     )
     url, query = _navigation_request(;
         feature_source, feature_id, comid,
-        navigation_mode = mode, distance, tail = data_source
+        navigation_mode = mode, distance = something(distance, _DEFAULT_DISTANCE),
+        tail = data_source
     )
     stop_comid === nothing || push!(query, "stopComid" => string(stop_comid))
     return url, query
 end
 
 """
-    features(; data_source=nothing, navigation_mode=nothing, distance=50,
+    features(; data_source=nothing, navigation_mode=nothing, distance=nothing,
              feature_source=nothing, feature_id=nothing, comid=nothing, lat=nothing,
              long=nothing, stop_comid=nothing, as_json=false) -> (DataFrame, Metadata)
 
-Get the features of a source along the river, one feature, or the feature at a point.
+Get the features of a source along the river, one feature, or the flowline at a point.
 
 - With a `navigation_mode` (see [`flowlines`](@ref)) and a `data_source`, such as `"nwissite"`
-  or `"huc12pp"`: the features of that source along the river within `distance` kilometers.
-  The start is a `comid`, or a `feature_source` with its `feature_id`, and `stop_comid` is the
-  flowline to stop at.
+  or `"huc12pp"`: the features of that source along the river within `distance` kilometers,
+  50 by default. The start is a `comid`, or a `feature_source` with its `feature_id`, and
+  `stop_comid` is the flowline to stop at.
 - With only a `feature_source` and its `feature_id`: that feature.
-- With `lat` and `long`: the feature at the point. The navigation arguments are not used.
+- With `lat` and `long`: the flowline at the point. No other argument but `as_json` can be given
+  with them. To navigate from the point, pass the `comid` of that flowline in a second call.
 
 The table and `as_json` are as for [`flowlines`](@ref).
 
@@ -329,13 +337,15 @@ The table and `as_json` are as for [`flowlines`](@ref).
 ```julia
 df, meta = NLDI.features(; feature_source="WQP", feature_id="USGS-01031500",
                          navigation_mode="UM", data_source="nwissite")
-df, meta = NLDI.features(; lat=43.087, long=-89.509)
+reach, meta = NLDI.features(; lat=43.087, long=-89.509)
+df, meta = NLDI.features(; comid=only(reach.comid), navigation_mode="UM",
+                         data_source="nwissite")
 ```
 """
 function features(;
         data_source = nothing,
         navigation_mode = nothing,
-        distance = 50,
+        distance = nothing,
         feature_source = nothing,
         feature_id = nothing,
         comid = nothing,
@@ -389,14 +399,14 @@ end
 """
     search(; feature_source=nothing, feature_id=nothing, navigation_mode=nothing,
            data_source=nothing, find="features", comid=nothing, lat=nothing, long=nothing,
-           distance=50, as_json=false) -> (DataFrame, Metadata)
+           distance=nothing, as_json=false) -> (DataFrame, Metadata)
 
 Get the `"features"`, the `"flowlines"` or the `"basin"`, whichever `find` names.
 
 This calls [`features`](@ref), [`flowlines`](@ref) or [`basin`](@ref) with the arguments given,
-and `distance` is 50 kilometers for flowlines too. `as_json=true` returns the parsed GeoJSON in
-place of the table. With `lat` and `long`, `find` must be `"features"` and the other arguments are
-ignored.
+and `distance` is 50 kilometers by default for flowlines too. `as_json=true` returns the parsed
+GeoJSON in place of the table. With `lat` and `long`, `find` must be `"features"`, and the result is
+the flowline at the point.
 
 # Examples
 ```julia
@@ -412,23 +422,18 @@ function search(;
         comid = nothing,
         lat = nothing,
         long = nothing,
-        distance = 50,
+        distance = nothing,
         as_json = false
-    )
-    _require_together(
-        ["lat" => lat, "long" => long];
-        context = "to search from a point",
-        remedy = "Pass both, such as lat=43.087, long=-89.509."
     )
     find = lowercase(string(find))
     _require_one_of(find, ("basin", "flowlines", "features"); name = "find")
-    if lat !== nothing && find != "features"
+    if (lat !== nothing || long !== nothing) && find != "features"
         throw(
             ArgumentError(
                 string(
-                    "find=", repr(find), " cannot be combined with lat and long, which find only ",
-                    "features. Pass find=\"features\" to keep the point, or drop lat ",
-                    "and long and pass feature_source and feature_id",
+                    "find=", repr(find), " cannot be combined with lat and long, because a point ",
+                    "finds only the flowline there. Pass find=\"features\" with lat and long alone ",
+                    "to get that flowline, or drop lat and long and pass feature_source and feature_id",
                     find == "flowlines" ? ", or comid" : "", "."
                 )
             )
@@ -444,20 +449,21 @@ function search(;
         )
     end
 
-    if lat !== nothing
-        return features(; lat, long, as_json)
-    elseif find == "basin"
+    if find == "basin"
         return _search_basin(feature_source, feature_id, as_json)
     elseif find == "flowlines"
         _require_argument(
             "navigation_mode", navigation_mode;
             context = "for find=\"flowlines\"", remedy = _NAVIGATION_MODES_HINT
         )
-        return flowlines(navigation_mode; distance, feature_source, feature_id, comid, as_json)
+        return flowlines(
+            navigation_mode; distance = something(distance, _DEFAULT_DISTANCE),
+            feature_source, feature_id, comid, as_json
+        )
     end
     return features(;
         data_source, navigation_mode, distance, feature_source, feature_id,
-        comid, as_json
+        comid, lat, long, as_json
     )
 end
 

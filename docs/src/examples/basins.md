@@ -50,6 +50,9 @@ reach, _ = NLDI.features(lat=43.073051, long=-89.401230)
 select(reach, :comid, :source)
 ```
 
+To navigate from the point, pass that `comid` in a second call, such as
+`NLDI.flowlines("UM"; comid=only(reach.comid))`.
+
 `NLDI.features_by_data_source("vigil")` returns every feature of a source. Some sources, such as `nwissite`,
 have hundreds of thousands.
 

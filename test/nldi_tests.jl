@@ -180,8 +180,8 @@ nldi_requests(fake) = [r.full_url for r in requests(fake)]
                 ),
                 (
                     "flowlines from a comid",
-                    (; comid = 13294314, navigation_mode = "UM", find = "flowlines"),
-                    "/comid/13294314/navigation/UM/flowlines?distance=50&trimStart=false",
+                    (; comid = 13294314, navigation_mode = "UM", find = "flowlines", distance = 7),
+                    "/comid/13294314/navigation/UM/flowlines?distance=7&trimStart=false",
                     "nldi_get_flowlines_by_comid.json",
                 ),
                 (
@@ -299,14 +299,6 @@ end
                     "Pass both, such as lat=43.087, long=-89.509.",
                 ),
                 (
-                    (; lat = 43.087, long = -89.509, comid = 13294314),
-                    "lat/long and comid cannot be combined", "one origin per call",
-                ),
-                (
-                    (; lat = 43.087, long = -89.509, feature_source = "WQP"),
-                    "lat/long and feature_source cannot be combined", "one origin per call",
-                ),
-                (
                     (; comid = 13294314), "navigation_mode is required",
                     "Pass one of \"UM\", \"DM\", \"UT\", \"DD\".",
                 ),
@@ -315,6 +307,29 @@ end
                 msg = nldi_message(() -> NLDI.features(; kwargs...))
                 @test occursin(problem, msg)
                 @test occursin(remedy, msg)
+                @test isempty(requests(fake))
+            end
+        end
+    end
+
+    @testset "a point takes no other argument" begin
+        # The service answers a point with the flowline there and ignores the rest, so an
+        # argument it cannot use is refused. `distance` is refused at its default value too.
+        point = (; lat = 43.087, long = -89.509)
+        for (call, extra) in [
+                (NLDI.features, (; data_source = "nwissite", navigation_mode = "UM")),
+                (NLDI.features, (; stop_comid = 13294315)),
+                (NLDI.features, (; distance = 50)),
+                (NLDI.search, (; data_source = "nwissite", navigation_mode = "UM")),
+                (NLDI.search, (; distance = 50)),
+                (NLDI.search, (; comid = 13294314)),
+                (NLDI.search, (; feature_source = "WQP", feature_id = "USGS-054279485")),
+            ]
+            with_nldi(; sources = false) do fake
+                msg = nldi_message(() -> call(; point..., extra...))
+                @test all(name -> occursin(string(name), msg), keys(extra))
+                @test occursin("cannot be combined", msg)
+                @test occursin("in place of lat and long", msg)
                 @test isempty(requests(fake))
             end
         end
@@ -413,6 +428,18 @@ end
         @test occursin(
             "find=\"basin\" cannot be combined with lat and long",
             nldi_message(() -> NLDI.search(find = "basin", lat = 1.0, long = 2.0))
+        )
+        # Half a point too: completing it would only lead to the conflict.
+        @test occursin(
+            "find=\"flowlines\" cannot be combined with lat and long",
+            nldi_message(() -> NLDI.search(find = "flowlines", long = 2.0))
+        )
+        # The navigation_mode that find="flowlines" needs must be dropped too.
+        @test occursin(
+            "Pass find=\"features\" with lat and long alone",
+            nldi_message(
+                () -> NLDI.search(find = "flowlines", navigation_mode = "UM", lat = 1.0, long = 2.0)
+            )
         )
         @test occursin(
             "must be given together",
