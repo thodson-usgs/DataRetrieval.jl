@@ -935,7 +935,8 @@ end
                 for f in readdir(joinpath(pkgdir(DataRetrieval), "src")) if endswith(f, ".jl")
         )
         for adapter in CFG.ADAPTERS
-            wired = any(((f, text),) -> f != "config.jl" && occursin("adapter=:$adapter", text), sources)
+            passes = Regex("adapter\\s*=\\s*:$adapter\\b")
+            wired = any(((f, text),) -> f != "config.jl" && occursin(passes, text), sources)
             @test wired
         end
         # And the policy each module's requests use really is that adapter's.
