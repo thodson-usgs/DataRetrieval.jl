@@ -5,8 +5,8 @@ CurrentModule = DataRetrieval
 # Upgrading
 
 This page is for users of [DOI-USGS/DataRetrieval.jl](https://github.com/DOI-USGS/DataRetrieval.jl),
-which was archived in 2026. This package continues it, with some changes that are not backward
-compatible.
+which was archived in 2026 as version 1.0.0. This package continues it from version 2.0.0, because
+some changes are not backward compatible.
 
 ## Change the source
 

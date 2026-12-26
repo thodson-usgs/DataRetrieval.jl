@@ -1,6 +1,6 @@
 name = "DataRetrieval"
 uuid = "97bef6ac-f0d5-476a-827f-d1c55abd1767"
-version = "1.0.0"
+version = "2.0.0"
 authors = ["Jayaram Hariharan", "Timothy Hodson", "Laura DeCicco"]
 
 [deps]
