@@ -644,14 +644,28 @@ function _json_object(reply::_Reply)
         e isa InterruptException && rethrow()
         nothing
     end
-    body isa AbstractDict || throw(
-        ResponseError(
-            "The service sent a reply that is not a JSON object, which usually means an outage. " *
-                "Try again later. (URL: $(reply.url))"
-        )
-    )
+    body isa AbstractDict || throw(_not_an_object(reply))
     return body
 end
+
+# The same object before it is read, for a caller that takes its values one at a time. A lazy
+# value shows a fault only when reading gets there, so the whole text is checked first: a reply
+# that was cut off could otherwise pass for a last page.
+function _lazy_json_object(reply::_Reply)
+    JSON.isvalidjson(reply.body) || throw(_not_an_object(reply))
+    body = JSON.lazy(reply.body)
+    _is_json_object(body) || throw(_not_an_object(reply))
+    return body
+end
+
+_not_an_object(reply::_Reply) = ResponseError(
+    "The service sent a reply that is not a JSON object, which usually means an outage. " *
+        "Try again later. (URL: $(reply.url))"
+)
+
+# Whether a lazy JSON value is an object, or a list.
+_is_json_object(x) = JSON.StructUtils.structlike(JSON.StructUtils.DefaultStyle(), x)
+_is_json_list(x) = JSON.StructUtils.arraylike(JSON.StructUtils.DefaultStyle(), x)
 
 # ── Next-page links ──────────────────────────────────────────────────────────
 

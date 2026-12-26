@@ -17,7 +17,7 @@ const GI = GEO.GeoInterface
 const _geo_meta = DataRetrieval.Metadata("https://example.test/q", 0.1, Pair{String, String}[])
 const _geo_mode = DataRetrieval._result_mode(spatial = true)
 _geo_result(body; kwargs...) = DataRetrieval._finalize_ogc(
-    DataRetrieval._feature_page(body), _geo_meta; mode = _geo_mode, output_id = "x_id", kwargs...
+    page_rows(body), _geo_meta; mode = _geo_mode, output_id = "x_id", kwargs...
 )[1]
 
 # Properties in the order the service sends them. A `Dict` has no fixed order (it changed
@@ -110,7 +110,7 @@ _props(id, v) = JSON.parse("{\"monitoring_location_id\": \"$id\", \"v\": $v}")
             )
             @test !mode.geo && !mode.include_geometry
             df, _ = DataRetrieval._finalize_ogc(
-                DataRetrieval._feature_page(located), _geo_meta;
+                page_rows(located), _geo_meta;
                 mode = mode, output_id = "x_id"
             )
             @test names(df) == ["monitoring_location_id", "v", "x_id"]

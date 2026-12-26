@@ -26,7 +26,7 @@ using Dates
 import .._query_value, .._header, .._json_object, .._metadata, .._annotated,
     .._paginate, .._resolve_next_url, .._read_code_csv,
     ..OgcDialect, .._ogc_args, .._ogc_request, .._ogc_cql_request, .._send_ogc,
-    .._send_ogc_next, .._feature_page, .._finalize_ogc, .._result_mode, ..OgcColumns
+    .._send_ogc_next, .._finalize_ogc, .._result_mode, ..OgcColumns
 
 # Chunking and fan-out (chunking.jl, fanout.jl, combining.jl).
 import .._request_bytes, .._url_with_query, .._target_chunks, .._combine_chunks, .._interruption,

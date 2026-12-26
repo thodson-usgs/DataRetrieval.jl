@@ -8,8 +8,7 @@
 
     @testset "OGC JSON flattening (daily)" begin
         fixture_path = joinpath(@__DIR__, "fixtures", "waterdata_daily.json")
-        parsed = JSON.parsefile(fixture_path)
-        df = DataRetrieval._feature_page(parsed)
+        df = page_rows(read(fixture_path, String))
 
         @test nrow(df) == 3
         @test "monitoring_location_id" in string.(names(df))
@@ -27,9 +26,8 @@
 
     @testset "OGC rename/cast pipeline" begin
         fixture_path = joinpath(@__DIR__, "fixtures", "waterdata_daily.json")
-        parsed = JSON.parsefile(fixture_path)
         df, _ = WaterData._finish_ogc(
-            (DataRetrieval._feature_page(parsed), DataRetrieval.Metadata("https://x", 0.0, [])),
+            (page_rows(read(fixture_path, String)), DataRetrieval.Metadata("https://x", 0.0, [])),
             "daily_id"; collection = "daily"
         )
 
@@ -50,7 +48,7 @@
                 ),
             ]
         )
-        df = DataRetrieval._feature_page(parsed)
+        df = page_rows(parsed)
         @test nrow(df) == 2
         @test "geometry" in names(df)
         @test ismissing(df.geometry[1])
