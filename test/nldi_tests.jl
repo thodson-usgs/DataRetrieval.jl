@@ -312,7 +312,6 @@ end
 
     @testset "a query refuses an argument it cannot use" begin
         # The service ignores these too, so the result would not be what the caller asked for.
-        # `distance` is refused at its default value as well.
         feature = (; feature_source = "WQP", feature_id = "USGS-054279485")
         needs_navigation = "navigation_mode is required when comid, data_source or distance is given"
         for (call, extra, problem) in [
@@ -321,6 +320,7 @@ end
                 (NLDI.search, (; find = "basin", navigation_mode = "UM"), "find=\"basin\" and navigation_mode cannot be combined"),
                 (NLDI.search, (; find = "basin", data_source = "nwissite"), "find=\"basin\" and data_source cannot be combined"),
                 (NLDI.search, (; find = "basin", distance = 50), "find=\"basin\" and distance cannot be combined"),
+                (NLDI.search, (; find = "basin", comid = 13294314, distance = 50), "find=\"basin\", comid and distance cannot be combined"),
                 (
                     NLDI.search, (; find = "flowlines", navigation_mode = "UM", data_source = "nwissite"),
                     "find=\"flowlines\" and data_source cannot be combined",
@@ -417,7 +417,7 @@ end
 
     @testset "search rejects a basin lookup by comid" begin
         msg = nldi_message(() -> NLDI.search(find = "basin", comid = 13294314))
-        @test occursin("find=\"basin\" cannot be combined with comid", msg)
+        @test occursin("find=\"basin\" and comid cannot be combined", msg)
         @test occursin("feature_source", msg)
         @test occursin("find=\"flowlines\"", msg)
     end

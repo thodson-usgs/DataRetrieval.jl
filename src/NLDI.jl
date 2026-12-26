@@ -59,7 +59,7 @@ const _FEATURE_PAIR_EXAMPLE = "feature_source=\"WQP\", feature_id=\"USGS-0103150
 const _ORIGIN_HINT = "Navigate from a comid, such as comid=13294314, or from a feature, such " *
     "as $_FEATURE_PAIR_EXAMPLE, and not from both."
 # How far `features` and `search` follow the river when no distance is given, in kilometers.
-# Their `distance` is `nothing` by default, so that one given with a point can be refused.
+# Their `distance` is `nothing` by default, so that one the query cannot use can be refused.
 const _DEFAULT_DISTANCE = 50
 
 # ---------------------------------------------------------------------------
@@ -278,7 +278,8 @@ function _features_request(;
         _require_argument(
             "navigation_mode", navigation_mode;
             context = "when comid, data_source or distance is given",
-            remedy = _NAVIGATION_MODES_HINT
+            remedy = "$_NAVIGATION_MODES_HINT A navigation also needs a data_source; for one " *
+                "feature, pass feature_source and feature_id alone."
         )
     end
     _validate_feature_source_comid(feature_source, feature_id, comid)
@@ -433,25 +434,15 @@ function search(;
             )
         )
     end
-    if comid !== nothing && find == "basin"
-        throw(
-            ArgumentError(
-                "find=\"basin\" cannot be combined with comid, because a basin is found from a " *
-                    "feature and not from a flowline. Pass feature_source and feature_id instead, or " *
-                    "keep comid and pass find=\"flowlines\" or find=\"features\"."
-            )
-        )
-    end
-
     if find == "basin"
         _reject_together(
             [
-                "find=\"basin\"" => find, "navigation_mode" => navigation_mode,
+                "find=\"basin\"" => find, "comid" => comid, "navigation_mode" => navigation_mode,
                 "data_source" => data_source, "distance" => distance,
             ];
-            context = "a basin is the whole area upstream of the feature",
-            remedy = "Pass feature_source and feature_id alone to get it. To navigate, pass " *
-                "find=\"flowlines\" or find=\"features\"."
+            context = "a basin is the whole area upstream of a feature",
+            remedy = "Pass feature_source and feature_id alone to get it. To navigate, pass a " *
+                "navigation_mode with find=\"flowlines\", or with find=\"features\" and a data_source."
         )
         return _search_basin(feature_source, feature_id, as_json)
     elseif find == "flowlines"
