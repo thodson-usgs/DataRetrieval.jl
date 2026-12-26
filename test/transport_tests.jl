@@ -664,17 +664,44 @@ end
     end
 
     @testset "the OGC pager finds the link, and stops on a page with no features" begin
-        page(features, links) = JSON.json(Dict("features" => features, "links" => links))
-        feature(i) = Dict("id" => "$i", "properties" => Dict("val" => i))
         url = "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items?limit=1"
         nxt = "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items?offset=1"
-        @test WaterData._next_link(Dict("features" => [feature(1)], "links" => [Dict("rel" => "next", "href" => nxt)]), url) == nxt
-        @test WaterData._next_link(Dict("features" => [], "links" => [Dict("rel" => "next", "href" => nxt)]), url) === nothing
-        @test WaterData._next_link(Dict("features" => [feature(1)], "links" => []), url) === nothing
-        @test WaterData._next_link(Dict("features" => [feature(1)], "links" => [Dict("rel" => "next", "href" => "")]), url) === nothing
-        @test_throws LinkError WaterData._next_link(
-            Dict("features" => [feature(1)], "links" => [Dict("rel" => "next", "href" => "https://evil.example.org/secret")]), url
+        link(href) = Any[Dict("rel" => "next", "href" => href)]
+        @test WaterData._next_link(link(nxt), url) == nxt
+        @test WaterData._next_link([Any[3, Dict("rel" => "self", "href" => url)]; link(nxt)], url) == nxt
+        @test WaterData._next_link(Any[], url) === nothing
+        @test WaterData._next_link(link(""), url) === nothing
+        @test_throws LinkError WaterData._next_link(link("https://evil.example.org/secret"), url)
+        page(text) = WaterData._parse_ogc_page(
+            DataRetrieval._Reply(200, Vector{UInt8}(text), Pair{String, String}[], url, 0.1), false
         )
+        links = JSON.json(link(nxt))
+        @test page("""{"features": [{"id": "1"}], "links": $links}""")[2] == nxt
+        # the members of an object have no order
+        @test page("""{"links": $links, "features": [{"id": "1"}]}""")[2] == nxt
+        @test page("""{"features": [], "links": $links}""")[2] === nothing
+        @test page("""{"features": [{"id": "1"}], "links": null}""")[2] === nothing
+        @test page("""{"features": [{"id": "1"}]}""")[2] === nothing
+    end
+
+    @testset "a page that is damaged is refused, and not read in part" begin
+        read_text(text) = WaterData._parse_ogc_page(
+            DataRetrieval._Reply(200, Vector{UInt8}(text), Pair{String, String}[], "https://x.example/1", 0.1), false
+        )
+        whole = """{"features": [{"id": "1", "properties": {"v": 1.5, "w": "a"}}], "links": []}"""
+        @test nrow(first(read_text(whole))) == 1
+        @test nrow(first(read_text(" \n$whole\n"))) == 1
+        # Cut anywhere, also after the last feature, where the rows are whole and the link to the
+        # next page is lost.
+        for n in 0:(ncodeunits(whole) - 1)
+            @test_throws ResponseError read_text(whole[1:n])
+        end
+        for after in ("}", "x", ",", " {}", "\0")
+            @test_throws ResponseError read_text(whole * after)
+        end
+        for text in ("null", "[1]", "\"text\"", "<html>503</html>", replace(whole, "1.5" => "1.5.1"), replace(whole, "a" => "\\q"))
+            @test_throws ResponseError read_text(text)
+        end
     end
 end
 

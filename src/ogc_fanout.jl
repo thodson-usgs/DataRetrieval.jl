@@ -100,19 +100,19 @@ function _ogc_pages(first_page, next_page, no_paging, max_rows = nothing)
 end
 
 # One page: its rows and the cursor (the next-page URL, or `nothing`).
+# A page with no features ends the paging: a `next` link past the end would loop, and NGWMN
+# sends one on its last page.
 function _parse_ogc_page(reply, no_paging)
-    parsed = _json_object(reply)
-    cursor = no_paging ? nothing : _next_link(parsed, reply.url)
-    return _feature_page(parsed), cursor
+    rows, links = _read_page(_lazy_json_object(reply))
+    cursor = no_paging || isempty(rows) ? nothing : _next_link(links, reply.url)
+    return rows, cursor
 end
 
-# The next-page URL of an OGC page, or `nothing` on the last page. A page with no
-# features ends the paging (a `next` link past the end would loop; NGWMN sends one on its
-# last page). The link is response data, so it is checked before it is followed (see
-# `_resolve_next_url`): the same host, no downgrade from https, no embedded credentials.
-function _next_link(parsed, page_url)
-    isempty(get(parsed, "features", Any[])) && return nothing
-    for link in get(parsed, "links", Any[])
+# The next-page URL among the `links` of an OGC page, or `nothing` on the last page. The link is
+# response data, so it is checked before it is followed (see `_resolve_next_url`): the same
+# host, no downgrade from https, no embedded credentials.
+function _next_link(links, page_url)
+    for link in links
         link isa AbstractDict || continue
         get(link, "rel", nothing) == "next" || continue
         href = get(link, "href", nothing)
