@@ -1236,8 +1236,8 @@ end
     end
 
     @testset "an empty next link ends the paging" begin
-        parsed = Dict("features" => [Dict("id" => "1")], "links" => [Dict("rel" => "next", "href" => "")])
-        @test DataRetrieval.WaterData._next_link(parsed, "https://api.waterdata.usgs.gov/items") === nothing
+        links = [Dict("rel" => "next", "href" => "")]
+        @test DataRetrieval.WaterData._next_link(links, "https://api.waterdata.usgs.gov/items") === nothing
         with_fake() do fake
             queue!(fake, reply("one"))
             df, _ = FO._paginate(

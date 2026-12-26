@@ -32,16 +32,17 @@ _point(x, y) = Dict{String, Any}("type" => "Point", "coordinates" => [x, y])
 
     @testset "features" begin
         @testset "a missing, empty or malformed body has no features" begin
-            extract = DataRetrieval._extract_features
-            @test extract(nothing) === nothing
-            @test extract(Dict("features" => [])) === nothing
-            @test extract(Dict{String, Any}()) === nothing
-            @test extract([1, 2]) === nothing
-            @test extract(Dict("features" => [Dict("id" => 1)])) == [Dict("id" => 1)]
+            @test size(page_rows("{\"features\": []}")) == (0, 0)
+            @test size(page_rows("{}")) == (0, 0)
+            # Read as no rows, these would end the paging, and a part would pass for the whole.
+            for features in ("null", "{}", "{\"id\": 1}", "3")
+                @test_throws ResponseError page_rows("{\"features\": $features}")
+            end
+            @test page_rows(Dict("features" => [Dict("id" => 1)])).id == [1]
         end
 
         @testset "a body with no features key is an empty frame" begin
-            df = DataRetrieval._feature_page(Dict("numberReturned" => 1, "links" => []))
+            df = page_rows(Dict("numberReturned" => 1, "links" => []))
             @test df isa DataFrame && isempty(df) && ncol(df) == 0
         end
 
@@ -50,7 +51,7 @@ _point(x, y) = Dict{String, Any}("type" => "Point", "coordinates" => [x, y])
                 Dict("properties" => Dict("val" => "a")),
                 Dict("properties" => Dict("val" => "b"))
             )
-            df = DataRetrieval._feature_page(body)
+            df = page_rows(body)
             @test "id" in names(df)
             @test all(ismissing, df.id)
             @test df.val == ["a", "b"]
@@ -58,21 +59,72 @@ _point(x, y) = Dict{String, Any}("type" => "Point", "coordinates" => [x, y])
 
         @testset "nested properties are flattened with underscores" begin
             body = _page(_feature("feature-1", Dict("station" => Dict("code" => "A"), "value" => 1)))
-            df = DataRetrieval._feature_page(body)
+            df = page_rows(body)
             @test names(df) == ["value", "station_code", "id"]
             @test df[1, :] |> NamedTuple == (value = 1, station_code = "A", id = "feature-1")
         end
 
         @testset "null becomes missing" begin
             body = _page(_feature("a", Dict("v" => nothing, "w" => 1)))
-            df = DataRetrieval._feature_page(body)
+            df = page_rows(body)
             @test isequal(df.v, [missing])
         end
 
         @testset "a feature that lacks a property has it missing" begin
             body = _page(_feature("a", Dict("v" => 1)), _feature("b", Dict("w" => 2)))
-            df = DataRetrieval._feature_page(body)
+            df = page_rows(body)
             @test isequal(df.v, [1, missing]) && isequal(df.w, [missing, 2])
+        end
+
+        @testset "each value stays in the row of its feature" begin
+            # A column that starts late, one that ends early, an object in one feature only, and
+            # features with no properties.
+            df = page_rows(
+                """{"features": [
+                {"id": "1", "properties": {"a": 1, "b": "x"}},
+                {"id": "2", "properties": null}, null, {"properties": {"c": true}},
+                {"id": "5", "properties": {"s": {"code": "A", "t": {"u": 2.5}}, "b": "y"}},
+                {"properties": {"b": "x", "a": 6}, "id": "6"}]}"""
+            )
+            @test names(df) == ["a", "b", "c", "s_code", "s_t_u", "id"]
+            @test isequal(df.id, ["1", "2", missing, missing, "5", "6"])
+            @test isequal(df.a, [1, missing, missing, missing, missing, 6])
+            @test isequal(df.b, ["x", missing, missing, missing, "y", "x"])
+            @test isequal(df.c, [missing, missing, missing, true, missing, missing])
+            @test isequal(df.s_code, [missing, missing, missing, missing, "A", missing])
+            @test isequal(df.s_t_u, [missing, missing, missing, missing, 2.5, missing])
+            @test df.b[1] === df.b[6]
+        end
+
+        @testset "a name that is repeated has its last value, and no row moves" begin
+            df = page_rows(
+                """{"features": [{"id": "0", "properties": {"v": 9, "z": 9},
+                "properties": {"v": 1, "v": 2, "w": 3}, "id": "1"},
+                {"id": "2", "properties": {"v": 4, "w": 5}}]}"""
+            )
+            @test names(df) == ["v", "w", "id"]
+            @test df.v == [2, 4] && df.w == [3, 5] && df.id == ["1", "2"]
+            # also when only one of the two is an object
+            @test names(page_rows("""{"features": [{"properties": {"v": 1, "v": {"u": 2}}}]}""")) == ["v_u", "id"]
+            @test names(page_rows("""{"features": [{"properties": {"v": {"u": 2}, "v": 1}}]}""")) == ["v", "id"]
+        end
+
+        @testset "escaped names and text are read as JSON says" begin
+            df = page_rows(
+                """{"features": [{"id": "a\\"b", "properties": {"\\u0076": "\\u00e9\\n", "w": "v"}},
+                {"properties": {"v": "\u00e9\\n"}}]}"""
+            )
+            @test names(df) == ["v", "w", "id"]
+            @test df.v == ["é\n", "é\n"] && df.id[1] == "a\"b"
+        end
+
+        @testset "properties called id and geometry give way to the feature's own" begin
+            df = page_rows(
+                """{"features": [{"id": "a", "geometry": {"type": "Point", "coordinates": [1, 2]},
+                "properties": {"geometry": "text", "id": "b", "v": 1}}]}"""
+            )
+            @test names(df) == ["geometry", "id", "v"]
+            @test df.id == ["a"] && df.geometry[1]["coordinates"] == [1, 2]
         end
 
         @testset "geometry is kept as sent, and only if a feature has one" begin
@@ -80,11 +132,11 @@ _point(x, y) = Dict{String, Any}("type" => "Point", "coordinates" => [x, y])
                 _feature("a", Dict("v" => 1); geometry = _point(-89.4, 43.1)),
                 _feature("b", Dict("v" => 2))
             )
-            df = DataRetrieval._feature_page(with_geometry)
+            df = page_rows(with_geometry)
             @test names(df) == ["v", "id", "geometry"]
             @test df.geometry[1] == _point(-89.4, 43.1) && ismissing(df.geometry[2])
             without = _page(_feature("a", Dict("v" => 1)))
-            @test names(DataRetrieval._feature_page(without)) == ["v", "id"]
+            @test names(page_rows(without)) == ["v", "id"]
         end
     end
 
@@ -93,7 +145,7 @@ _point(x, y) = Dict{String, Any}("type" => "Point", "coordinates" => [x, y])
             _feature("a", Dict("v" => 1); geometry = _point(-89.4, 43.1)),
             _feature("b", Dict("v" => 2))
         )
-        frame = DataRetrieval._feature_page(body)
+        frame = page_rows(body)
         plain_mode = DataRetrieval.OgcResultMode(true, false)
         out, _ = DataRetrieval._finalize_ogc(frame, _meta; mode = plain_mode, output_id = "x_id")
         # the coordinate list, after the properties and the id
@@ -104,21 +156,21 @@ _point(x, y) = Dict{String, Any}("type" => "Point", "coordinates" => [x, y])
         @test names(out) == ["v", "x_id"]
         # no feature has geometry: no column
         out, _ = DataRetrieval._finalize_ogc(
-            DataRetrieval._feature_page(_page(_feature("a", Dict("v" => 1)))),
+            page_rows(_page(_feature("a", Dict("v" => 1)))),
             _meta; mode = plain_mode, output_id = "x_id"
         )
         @test names(out) == ["v", "x_id"]
     end
 
     @testset "a result has the same types however it was paged" begin
-        page1 = DataRetrieval._feature_page(
+        page1 = page_rows(
             _page(_feature("1", Dict("val" => "a", "unit" => "ft")))
         )
-        page2 = DataRetrieval._feature_page(
+        page2 = page_rows(
             _page(_feature("2", Dict("val" => nothing, "unit" => nothing)))
         )
         paged = DataRetrieval._concat_pages([page1, page2])
-        one_page = DataRetrieval._feature_page(
+        one_page = page_rows(
             _page(
                 _feature("1", Dict("val" => "a", "unit" => "ft")),
                 _feature("2", Dict("val" => nothing, "unit" => nothing))
@@ -137,8 +189,8 @@ _point(x, y) = Dict{String, Any}("type" => "Point", "coordinates" => [x, y])
         @test eltype(out.val) == Union{Missing, String}
 
         # a column of numbers: whole on one page, fractional on another
-        a = DataRetrieval._feature_page(_page(_feature("1", Dict("n" => 1))))
-        b = DataRetrieval._feature_page(_page(_feature("2", Dict("n" => 2.5))))
+        a = page_rows(_page(_feature("1", Dict("n" => 1))))
+        b = page_rows(_page(_feature("2", Dict("n" => 2.5))))
         out, _ = DataRetrieval._finalize_ogc(
             DataRetrieval._concat_pages([a, b]), _meta;
             mode = _plain, output_id = "thing_id"
@@ -155,10 +207,10 @@ _point(x, y) = Dict{String, Any}("type" => "Point", "coordinates" => [x, y])
         a = _feature("1", Dict("val" => "a", "code" => nothing, "thresholds" => Any[Any[1, 2.5]]))
         b = _feature("2", Dict("val" => "b", "code" => nothing, "thresholds" => Any[Any[3, 4.5]], "n" => 1))
         finished(frame) = first(DataRetrieval._finalize_ogc(frame, _meta; mode = _plain, output_id = "thing_id"))
-        whole = finished(DataRetrieval._feature_page(_page(a, b)))
+        whole = finished(page_rows(_page(a, b)))
         split = finished(
             DataRetrieval._combine_chunk_frames(
-                [DataRetrieval._feature_page(_page(a)), DataRetrieval._feature_page(_page(b))]
+                [page_rows(_page(a)), page_rows(_page(b))]
             )
         )
         @test eltype.(eachcol(split[!, names(whole)])) == eltype.(eachcol(whole))
@@ -305,7 +357,7 @@ _point(x, y) = Dict{String, Any}("type" => "Point", "coordinates" => [x, y])
     @testset "the Python fixtures give typed results" begin
         fixtures = JSON.parsefile(joinpath(@__DIR__, "fixtures", "waterdata_ogc_fixtures.json"))
         out(name) = DataRetrieval._finalize_ogc(
-            DataRetrieval._feature_page(fixtures[name]), _meta; mode = _plain,
+            page_rows(fixtures[name]), _meta; mode = _plain,
             output_id = "x_id", columns = _water_columns
         )[1]
 

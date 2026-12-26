@@ -2,7 +2,7 @@
 #
 # This file is below the service adapters and names no service. What differs between
 # services (which columns are times or numbers, how to sort, which ids are internal) is
-# passed in as `OgcColumns`. It does no I/O: the page parser turns one decoded response
+# passed in as `OgcColumns`. It does no I/O: the page parser turns the text of one response
 # into a table, and `_finalize_ogc` shapes the combined pages. Ported from
 # python-dataretrieval's `ogc/shaping.py`.
 #
@@ -79,18 +79,6 @@ _geo_available() = Base.get_extension(@__MODULE__, :OgcGeoDataFramesExt) !== not
 
 # ── One page ─────────────────────────────────────────────────────────────────
 
-"""
-    _extract_features(body) -> Union{Vector,Nothing}
-
-The `features` of a decoded response, or `nothing` when `body` has none: not an object,
-no `features` key, or an empty list. An empty list is a real shape for the last page.
-"""
-function _extract_features(body)
-    body isa AbstractDict || return nothing
-    features = get(body, "features", nothing)
-    return features isa AbstractVector && !isempty(features) ? features : nothing
-end
-
 # Call `f(name, value)` for each leaf value of nested objects, named by its path joined with
 # `_` (`station: {code: "A"}` is `station_code`). A feature's own values come first, then those
 # of the nested objects.
@@ -135,45 +123,117 @@ function _shape_geometry(df::DataFrame, mode::OgcResultMode)
     return df
 end
 
-"""
-    _feature_page(body) -> DataFrame
+# One column of a page while it is read: its values so far, and the texts among them, each once.
+# (Mutable, so that looking one up for every value does not allocate.)
+mutable struct _PageColumn
+    const values::Vector{Any}
+    const held::Dict{String, String}
+end
 
-The rows of one decoded response: a column for each property (nested objects flattened
-with `_`), an `id` column that is always there (missing when no feature has one), and
-`geometry`, the GeoJSON geometry object of each feature, when any feature has one. Every
-column is a `Vector{Any}` holding the values as they came, a JSON `null` being `missing`,
-and rows that repeat a text or a geometry share it. A response with no features is a table
-with no columns. How geometry is returned is decided later, by [`_finalize_ogc`](@ref).
+# The columns found so far, the order they were found in, and the row being filled.
+mutable struct _PageColumns
+    const found::Dict{String, _PageColumn}
+    const order::Vector{String}
+    row::Int
+end
+_PageColumns() = _PageColumns(Dict{String, _PageColumn}(), String[], 0)
+
+# Put `value` in the current row of the column `name`. The rows since its last value are
+# `missing`. A name that an object repeats replaces the value, so no later row can move.
+# (`value` is of any type, and compiling a method for each would only cost time.)
+function _put!(page::_PageColumns, name::String, @nospecialize(value))
+    column = get(page.found, name, nothing)
+    if column === nothing
+        column = page.found[name] = _PageColumn(Any[], Dict{String, String}())
+        push!(page.order, name)
+    end
+    _fill_to!(column.values, page.row)
+    column.values[page.row] = _share_text!(column.held, _missing_for_null(value))
+    return nothing
+end
+
+function _fill_to!(values::Vector{Any}, rows::Integer)
+    while length(values) < rows
+        push!(values, missing)
+    end
+    return values
+end
+
+# The members of the lazy object `x` that are called one of `names`, still unread, in `held`.
+function _members!(held::AbstractDict, x, names)
+    empty!(held)
+    foreach(x) do (name, value)
+        name in names && (held[name] = value)
+        nothing
+    end
+    return held
+end
+
 """
-function _feature_page(body)
-    features = _extract_features(body)
+    _feature_page(features) -> DataFrame
+
+The rows of one response, `features` being the list of that name in it, not yet read (see
+`_lazy_json_object`), or `nothing`: a column for each property (nested objects flattened with
+`_`), an `id` column that is always there (missing when no feature has one), and `geometry`, the
+GeoJSON geometry object of each feature, when any feature has one. Every column is a
+`Vector{Any}` holding the values as they came, a JSON `null` being `missing`, and rows that
+repeat a text or a geometry share it. A response with no features is a table with no columns.
+How geometry is returned is decided later, by [`_finalize_ogc`](@ref).
+
+Each value goes from the text to its column. Decoding the whole response first would hold a
+dictionary for every feature, several times the size of the table.
+"""
+function _feature_page(features)
     features === nothing && return DataFrame()
-    n = length(features)
-    columns = Dict{String, Vector{Any}}()
-    order = String[]
-    column(name) = get!(columns, name) do
-        push!(order, name)
-        Vector{Any}(missing, n)
-    end
-    ids = Vector{Any}(missing, n)
-    geometry = Vector{Any}(missing, n)
-    for (i, feature) in enumerate(features)
-        feature isa AbstractDict || continue
-        props = get(feature, "properties", nothing)
-        props isa AbstractDict && _each_property(props) do name, value
-            column(name)[i] = _missing_for_null(value)
+    columns = _PageColumns()
+    ids, geometry, shapes = Any[], Any[], Dict{Any, Any}()
+    members = Dict{String, typeof(features)}()
+    room = Pair{String, Any}[]
+    foreach(features) do feature
+        columns.row += 1
+        push!(ids, missing)
+        push!(geometry, missing)
+        _is_json_object(feature) || return nothing
+        _members!(members, feature, ("id", "geometry", "properties"))
+        if haskey(members, "id")
+            ids[end] = _missing_for_null(JSON.parse(members["id"]))
         end
-        ids[i] = _missing_for_null(get(feature, "id", nothing))
-        geometry[i] = _missing_for_null(get(feature, "geometry", nothing))
+        if haskey(members, "geometry")
+            geometry[end] = _share_geometry!(shapes, _missing_for_null(JSON.parse(members["geometry"])))
+        end
+        if haskey(members, "properties") && _is_json_object(members["properties"])
+            _read_properties(members["properties"], room) do name, value
+                _put!(columns, name, value)
+            end
+        end
+        return nothing
     end
-    # The feature's `id` takes the place of a property called `id`.
-    "id" in order || push!(order, "id")
-    columns["id"] = ids
-    if any(!ismissing, geometry)
-        push!(order, "geometry")
-        columns["geometry"] = geometry
+    isempty(ids) && return DataFrame()
+
+    # The feature's `id` takes the place of a property called `id`, and its geometry of one
+    # called `geometry`.
+    table = Dict(name => _fill_to!(column.values, columns.row) for (name, column) in columns.found)
+    order = columns.order
+    for (name, own) in ("id" => ids, "geometry" => geometry)
+        name == "geometry" && all(ismissing, own) && continue
+        haskey(table, name) || push!(order, name)
+        table[name] = own
     end
-    return _share_repeats!(DataFrame(Any[columns[name] for name in order], order; copycols = false))
+    return DataFrame(Any[table[name] for name in order], order; copycols = false)
+end
+
+# Call `f(name, value)` for each property in the lazy object `props`, as `_each_property` does.
+# `values` is only room to work in. Nothing is passed on until every value is read, because an
+# object among them changes the order. Few collections have one, so it is simply decoded again.
+function _read_properties(f::F, props, values::Vector{Pair{String, Any}}) where {F}
+    empty!(values)
+    foreach(props) do (name, value)
+        push!(values, Pair{String, Any}(name, JSON.parse(value)))
+        nothing
+    end
+    any(p -> last(p) isa AbstractDict, values) && return _each_property(f, JSON.parse(props))
+    foreach(p -> f(first(p), last(p)), values)
+    return nothing
 end
 
 # ── Repeated values ──────────────────────────────────────────────────────────
