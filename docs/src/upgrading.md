@@ -126,6 +126,11 @@ the [status of the services](https://doi-usgs.github.io/dataRetrieval/articles/S
   `long`**, which find the flowline at a point. The point used to be ignored beside a `comid` or a
   feature, and `navigation_mode`, `data_source` and `distance` were ignored beside a point alone. To
   navigate from the point, pass the `comid` of that flowline in a second call.
+- **`NLDI.features` and `NLDI.search` refuse other arguments that a query cannot use**, which used to
+  be ignored: `distance` for one feature without a `navigation_mode`; `navigation_mode`,
+  `data_source` and `distance` for a basin; and `data_source` for flowlines.
+- **`NLDI.flowlines` has no `stop_comid`.** The service does not read it, so it had no effect. Use
+  `distance` to limit a navigation.
 
 ## New functions and settings
 

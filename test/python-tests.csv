@@ -667,9 +667,9 @@ ticket,file,test,live,source,changed_by,status,julia_test,reason
 04,nldi_test.py,test_a_configured_base_url_redirects_every_nldi_request,,main,,ported,nldi_tests.jl::a configured base_url redirects every NLDI request,
 13,nldi_test.py,test_get_features_by_data_source_returns_the_whole_catalog,,main,,ported,nldi_tests.jl::features_by_data_source returns the whole catalog,
 13,nldi_test.py,test_get_features_by_data_source_validates_the_source,,main,,ported,nldi_tests.jl::features_by_data_source validates the source,
-13,nldi_test.py,test_get_features_includes_stop_comid,,main,,ported,nldi_tests.jl::stop_comid is sent,
+13,nldi_test.py,test_get_features_includes_stop_comid,,main,,n/a,,"The stop_comid argument is not ported: the NLDI service does not read it, so a navigation never stops there"
 13,nldi_test.py,test_get_features_rejects_ambiguous_origins,,main,,ported,nldi_tests.jl::get_features rejects ambiguous origins,
-13,nldi_test.py,test_get_flowlines_forwards_stop_comid,,main,,ported,nldi_tests.jl::stop_comid is sent,
+13,nldi_test.py,test_get_flowlines_forwards_stop_comid,,main,,n/a,,"The stop_comid argument is not ported: the NLDI service does not read it, so a navigation never stops there"
 13,nldi_test.py,test_getter_requests_its_url_and_returns_a_frame,,main,,ported,nldi_tests.jl::getter requests its url and returns a frame,
 13,nldi_test.py,test_half_a_feature_pair_beside_a_comid_is_reported_as_a_conflict,,main,,ported,nldi_tests.jl::half a feature pair beside a comid is a conflict,
 13,nldi_test.py,test_navigation_without_a_data_source_says_what_to_add,,main,,ported,nldi_tests.jl::navigation without a data source says what to add,

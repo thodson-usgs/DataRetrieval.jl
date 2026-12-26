@@ -231,30 +231,6 @@ nldi_requests(fake) = [r.full_url for r in requests(fake)]
         end
     end
 
-    @testset "stop_comid is sent" begin
-        with_nldi() do fake
-            queue!(
-                fake, nldi_fixture("nldi_get_features_by_comid.json");
-                match = NLDI_URL * "/comid/13294314/navigation/UM/WQP?distance=5&stopComid=13294315"
-            )
-            result, _ = NLDI.features(;
-                comid = 13294314, data_source = "WQP",
-                navigation_mode = "UM", distance = 5,
-                stop_comid = 13294315, as_json = true
-            )
-            @test result isa AbstractDict
-        end
-        with_nldi() do fake
-            queue!(
-                fake, nldi_fixture("nldi_get_flowlines_by_comid.json");
-                match = NLDI_URL * "/comid/13294314/navigation/UM/flowlines?distance=50&trimStart=false&stopComid=13294312"
-            )
-            df, _ = NLDI.flowlines("UM"; comid = 13294314, distance = 50, stop_comid = 13294312)
-            @test df isa DataFrame
-            @test occursin("stopComid=13294312", last_request(fake).full_url)
-        end
-    end
-
     @testset "features_by_data_source returns the whole catalog" begin
         with_nldi() do fake
             queue!(fake, nldi_fixture("nldi_get_features_by_comid.json"); match = NLDI_URL * "/WQP")
@@ -318,7 +294,6 @@ end
         point = (; lat = 43.087, long = -89.509)
         for (call, extra) in [
                 (NLDI.features, (; data_source = "nwissite", navigation_mode = "UM")),
-                (NLDI.features, (; stop_comid = 13294315)),
                 (NLDI.features, (; distance = 50)),
                 (NLDI.search, (; data_source = "nwissite", navigation_mode = "UM")),
                 (NLDI.search, (; distance = 50)),
@@ -330,6 +305,30 @@ end
                 @test all(name -> occursin(string(name), msg), keys(extra))
                 @test occursin("cannot be combined", msg)
                 @test occursin("in place of lat and long", msg)
+                @test isempty(requests(fake))
+            end
+        end
+    end
+
+    @testset "a query refuses an argument it cannot use" begin
+        # The service ignores these too, so the result would not be what the caller asked for.
+        # `distance` is refused at its default value as well.
+        feature = (; feature_source = "WQP", feature_id = "USGS-054279485")
+        needs_navigation = "navigation_mode is required when comid, data_source or distance is given"
+        for (call, extra, problem) in [
+                (NLDI.features, (; distance = 50), needs_navigation),
+                (NLDI.search, (; distance = 50), needs_navigation),
+                (NLDI.search, (; find = "basin", navigation_mode = "UM"), "find=\"basin\" and navigation_mode cannot be combined"),
+                (NLDI.search, (; find = "basin", data_source = "nwissite"), "find=\"basin\" and data_source cannot be combined"),
+                (NLDI.search, (; find = "basin", distance = 50), "find=\"basin\" and distance cannot be combined"),
+                (
+                    NLDI.search, (; find = "flowlines", navigation_mode = "UM", data_source = "nwissite"),
+                    "find=\"flowlines\" and data_source cannot be combined",
+                ),
+            ]
+            with_nldi(; sources = false) do fake
+                msg = nldi_message(() -> call(; feature..., extra...))
+                @test occursin(problem, msg)
                 @test isempty(requests(fake))
             end
         end
