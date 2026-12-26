@@ -170,29 +170,26 @@ function _members!(held::AbstractDict, x, names)
 end
 
 """
-    _read_page(page) -> (DataFrame, links)
+    _feature_page(features) -> DataFrame
 
-The rows of one response, `page` being its JSON object, not yet read (see
-`_lazy_json_object`), and its `links`. The table has a column for each property (nested objects
-flattened with `_`), an `id` column that is always there (missing when no feature has one), and
-`geometry`, the GeoJSON geometry object of each feature, when any feature has one. Every column
-is a `Vector{Any}` holding the values as they came, a JSON `null` being `missing`, and rows that
+The rows of one response, `features` being the list of that name in it, not yet read (see
+`_lazy_json_object`), or `nothing`: a column for each property (nested objects flattened with
+`_`), an `id` column that is always there (missing when no feature has one), and `geometry`, the
+GeoJSON geometry object of each feature, when any feature has one. Every column is a
+`Vector{Any}` holding the values as they came, a JSON `null` being `missing`, and rows that
 repeat a text or a geometry share it. A response with no features is a table with no columns.
 How geometry is returned is decided later, by [`_finalize_ogc`](@ref).
 
 Each value goes from the text to its column. Decoding the whole response first would hold a
 dictionary for every feature, several times the size of the table.
 """
-function _read_page(page)
-    members = _members!(Dict{String, typeof(page)}(), page, ("features", "links"))
-    links = haskey(members, "links") ? JSON.parse(members["links"]) : nothing
-    links isa AbstractVector || (links = Any[])
-    haskey(members, "features") && _is_json_list(members["features"]) || return DataFrame(), links
-
+function _feature_page(features)
+    features === nothing && return DataFrame()
     columns = _PageColumns()
     ids, geometry, shapes = Any[], Any[], Dict{Any, Any}()
+    members = Dict{String, typeof(features)}()
     room = Pair{String, Any}[]
-    foreach(members["features"]) do feature
+    foreach(features) do feature
         columns.row += 1
         push!(ids, missing)
         push!(geometry, missing)
@@ -211,7 +208,7 @@ function _read_page(page)
         end
         return nothing
     end
-    isempty(ids) && return DataFrame(), links
+    isempty(ids) && return DataFrame()
 
     # The feature's `id` takes the place of a property called `id`, and its geometry of one
     # called `geometry`.
@@ -222,7 +219,7 @@ function _read_page(page)
         haskey(table, name) || push!(order, name)
         table[name] = own
     end
-    return DataFrame(Any[table[name] for name in order], order; copycols = false), links
+    return DataFrame(Any[table[name] for name in order], order; copycols = false)
 end
 
 # Call `f(name, value)` for each property in the lazy object `props`, as `_each_property` does.

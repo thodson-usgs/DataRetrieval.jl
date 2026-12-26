@@ -32,10 +32,12 @@ _point(x, y) = Dict{String, Any}("type" => "Point", "coordinates" => [x, y])
 
     @testset "features" begin
         @testset "a missing, empty or malformed body has no features" begin
-            for features in ("[]", "null", "{}", "{\"id\": 1}", "3")
-                @test size(page_rows("{\"features\": $features}")) == (0, 0)
-            end
+            @test size(page_rows("{\"features\": []}")) == (0, 0)
             @test size(page_rows("{}")) == (0, 0)
+            # Read as no rows, these would end the paging, and a part would pass for the whole.
+            for features in ("null", "{}", "{\"id\": 1}", "3")
+                @test_throws ResponseError page_rows("{\"features\": $features}")
+            end
             @test page_rows(Dict("features" => [Dict("id" => 1)])).id == [1]
         end
 

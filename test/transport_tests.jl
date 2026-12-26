@@ -672,35 +672,30 @@ end
         @test WaterData._next_link(Any[], url) === nothing
         @test WaterData._next_link(link(""), url) === nothing
         @test_throws LinkError WaterData._next_link(link("https://evil.example.org/secret"), url)
-        page(text) = WaterData._parse_ogc_page(
-            DataRetrieval._Reply(200, Vector{UInt8}(text), Pair{String, String}[], url, 0.1), false
-        )
+        page(text) = parse_page(text; url)
         links = JSON.json(link(nxt))
         @test page("""{"features": [{"id": "1"}], "links": $links}""")[2] == nxt
         # the members of an object have no order
         @test page("""{"links": $links, "features": [{"id": "1"}]}""")[2] == nxt
         @test page("""{"features": [], "links": $links}""")[2] === nothing
-        @test page("""{"features": [{"id": "1"}], "links": null}""")[2] === nothing
+        @test_throws ResponseError page("""{"features": [{"id": "1"}], "links": null}""")
         @test page("""{"features": [{"id": "1"}]}""")[2] === nothing
     end
 
     @testset "a page that is damaged is refused, and not read in part" begin
-        read_text(text) = WaterData._parse_ogc_page(
-            DataRetrieval._Reply(200, Vector{UInt8}(text), Pair{String, String}[], "https://x.example/1", 0.1), false
-        )
         whole = """{"features": [{"id": "1", "properties": {"v": 1.5, "w": "a"}}], "links": []}"""
-        @test nrow(first(read_text(whole))) == 1
-        @test nrow(first(read_text(" \n$whole\n"))) == 1
+        @test nrow(first(parse_page(whole))) == 1
+        @test nrow(first(parse_page(" \n$whole\n"))) == 1
         # Cut anywhere, also after the last feature, where the rows are whole and the link to the
         # next page is lost.
         for n in 0:(ncodeunits(whole) - 1)
-            @test_throws ResponseError read_text(whole[1:n])
+            @test_throws ResponseError parse_page(whole[1:n])
         end
         for after in ("}", "x", ",", " {}", "\0")
-            @test_throws ResponseError read_text(whole * after)
+            @test_throws ResponseError parse_page(whole * after)
         end
         for text in ("null", "[1]", "\"text\"", "<html>503</html>", replace(whole, "1.5" => "1.5.1"), replace(whole, "a" => "\\q"))
-            @test_throws ResponseError read_text(text)
+            @test_throws ResponseError parse_page(text)
         end
     end
 end
