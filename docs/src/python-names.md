@@ -138,5 +138,6 @@ Python's attributes of an error are functions here: `isretryable(e)`, `status_co
   location and target. `on_tie` is a symbol (`:first`, `:last` or `:mean`; a string works too), `window` is
   an ISO 8601 duration, a clock (`"00:07:30"`) or a period such as `Minute(7)`, and a position in an error message
   counts from 1.
+- **`NLDI.flowlines` and `NLDI.features`** have no `stop_comid`, because the service does not read it.
 
 [Upgrading](upgrading.md) lists the changes from the archived DOI-USGS/DataRetrieval.jl.

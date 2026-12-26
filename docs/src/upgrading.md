@@ -122,10 +122,13 @@ the [status of the services](https://doi-usgs.github.io/dataRetrieval/articles/S
   arguments against a fixed list instead.
 - **`NLDI` data source names are case-sensitive**, as the service lists them: `"WQP"`, not
   `"wqp"`. Any case used to be accepted.
-- **`NLDI.features` and `NLDI.search` refuse an origin or a navigation argument beside `lat` and
-  `long`**, which find the flowline at a point. The point used to be ignored beside a `comid` or a
-  feature, and `navigation_mode`, `data_source` and `distance` were ignored beside a point alone. To
-  navigate from the point, pass the `comid` of that flowline in a second call.
+- **`NLDI.features` and `NLDI.search` refuse the arguments that a query cannot use**, which used to
+  be ignored. `lat` and `long` find the flowline at a point, and take no origin or navigation
+  argument; to navigate from the point, pass the `comid` of that flowline in a second call.
+  `distance` needs a `navigation_mode`. In `search`, a basin takes no `navigation_mode`,
+  `data_source` or `distance`, and flowlines take no `data_source`.
+- **`NLDI.flowlines` has no `stop_comid`.** The service does not read it, so it had no effect. Use
+  `distance` to limit a navigation.
 
 ## New functions and settings
 
